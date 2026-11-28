@@ -76,3 +76,66 @@ official reviewer feedback. Do not equate passing repository CI with Hub approva
 
 ## Wave 1 transport follow-up
 All nine v1 HTTP path patterns match Django's URL configuration; redirects are disabled. The inherited push ticket fetch and WebSocket handshake are explicitly disabled on the canonical site, and production never schedules a legacy push scope. The active v1 board/evidence/notification polling is unchanged. Legacy development-only transport remains quarantined. Official Hub packaging and manual client/privacy verification remain outstanding.
+
+
+## Offline release audit — 2026-11-28
+
+Rechecked the official rejected-feature list (revision dated 2026-11-23),
+Plugin Hub review guidance, Jagex macro/client rules and the Hub template
+guidance. The source audit found unused HeaderButton (in-game collection-log/
+clan header controls) and ChatFlairTooltip (supporter chat hover) classes;
+remove these rather than ship dormant interface modifications. Ordinary
+sidebar controls and post-completion overlays are retained. The packaged
+constant-pool guard also rejects restricted script/world-hop APIs, direct
+client variable writes, widget construction/listeners, unchecked Filepath,
+direct socket/HTTP server classes, and development scenario packages.
+This is a conservative project guard, not the Hub's verifier. Existing
+development-only scenario code is not part of the production plugin; never
+run simulated game content or synthetic game inputs on live accounts.
+Pure parser and transport tests use synthetic messages without live play.
+
+The canonical network boundary and consent flow remain unchanged. Combat
+facts represent completed personal runs, not attack predictions, party
+tracking or inferred deathless/raid-level facts. Activity upload readiness
+remains hard-off. ID-based selectors, screenshot uploads and external
+network access still require explicit Hub reviewer consideration. No
+official packaging or review acceptance is implied. Owner reports audio
+rights are covered; source/permission records remain an owner-controlled
+publication prerequisite rather than a code change.
+
+### Real-client acceptance (after the game returns)
+
+Use a disposable test event and explicitly authorized pilot configuration,
+not a live competition. Do not flip the global gates simply to exercise
+the test; use an isolated instance and development build of the exact
+reviewed revisions. Do not paste credentials, tokens or unredacted chat
+into reports. For each check record objective, character/account type,
+client revision, fixed/resizable/stretched mode, expected and actual
+delta, and a redacted screenshot if appropriate.
+
+- Login, accidental browser closure/reopen, deny/accept screenshot consent,
+  disable/re-enable, account switch and sign-out/revocation; verify no
+  evidence before consent and no cross-session retry.
+- Confirm NPC and reward-window drops, multi-item set/quantity/GP rules,
+  noted and unnoted normalization and frozen server prices; reject an
+  already counted contribution and verify the exact correction.
+- Vorkath, Zulrah, normal/corrupted Gauntlet, CoX normal/challenge,
+  ToB normal/hard, ToA normal/expert: only genuine post-clear signals;
+  repeated messages, stale counter, missing timing and aborted runs do not
+  credit. Deathless and raid-level requirements remain manual unless a
+  separately reviewed reliable detector exists.
+- Hallowed Sepulchre floors 1–5 and Grand Hallowed Coffin, hunter rumours,
+  Guardians of the Rift, advanced Colossal Wyrm and bird egg offerings:
+  establish a baseline; verify an actual new completion, then duplicate,
+  reconnect, counter query and historical message negatives. Do not
+  credit an ambiguous counter query. Leave unsupported activities disabled.
+  Foundry and Tithe quantities are manual unless independently verified.
+- Two teammates and a second team: contributor minima, solo versus team,
+  secret/final unlock, hidden objectives, correction, offline retry and
+  no other-team sidebar or private contribution leaks.
+- Inspect screenshots in fixed/resizable/stretched layouts for chat,
+  private messages, input and prompts, and verify objective evidence
+  remains legible. Check notifications, progress/bingo sound and ordering.
+- Record failures by detector; keep unverified detectors unavailable.
+  Only the owner can authorize rollout after these checks, and only
+  RuneLite reviewers can approve a Hub submission.
