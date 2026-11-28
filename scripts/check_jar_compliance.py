@@ -23,14 +23,17 @@ CLASS_DENY = re.compile(
     r"^(?:java/lang/reflect/|java/lang/management/|com/sun/jna/|sun/misc/Unsafe$|"
     r"jdk/internal/misc/Unsafe$|java/lang/(?:Runtime|ProcessBuilder|ClassLoader)$|"
     r"java/awt/(?:Robot|KeyboardFocusManager)$|java/net/(?:HttpURLConnection|URLClassLoader)$|"
-    r"java/net/http/HttpClient$|java/io/(?:File|FileInputStream|FileOutputStream|FileReader|FileWriter|"
+    r"java/net/(?:Socket|ServerSocket|DatagramSocket)$|com/sun/net/httpserver/|"
+    r"net/runelite/client/util/Filepath\$Unchecked$|java/net/http/HttpClient$|java/io/(?:File|FileInputStream|FileOutputStream|FileReader|FileWriter|"
     r"RandomAccessFile|ObjectInputStream|ObjectOutputStream)$|java/nio/file/Files$)"
 )
 MEMBER_DENY = re.compile(
     r"^(?:java/lang/Thread\.(?:sleep|interrupt)|java/util/concurrent/TimeUnit\.sleep|"
     r"java/lang/Class\.(?:forName|getDeclaredMethods?|getDeclaredFields?|getDeclaredConstructors?|newInstance)|"
     r"java/awt/Desktop\.(?:open|browse)|net/runelite/client/util/LinkBrowser\.open|"
-    r"net/runelite/api/Client\.menuAction|"
+    r"net/runelite/api/Client\.(?:menuAction|hopToWorld|runScript|setVarbit|setVarp|setVarcIntValue|setVarcStrValue)|"
+    r"net/runelite/api/widgets/Widget\.(?:createChild|deleteAllChildren|setOnOpListener)|"
+    r"net/runelite/api/ScriptEventBuilder\.setCanSendPackets|"
     r"(?:okhttp3/OkHttpClient|com/google/gson/Gson)\.\"?<init>\"?)$"
 )
 
@@ -47,12 +50,14 @@ def main(path):
         classes = []
         for name in names:
             if name.endswith(".class"):
-                if not name.startswith(PACKAGE):
+                if not name.startswith(PACKAGE) or name.startswith(PACKAGE + "scenario/"):
                     errors.append("Unexpected bundled class: " + name)
                 classes.append(name[:-6].replace("/", "."))
                 header = jar.read(name)[:8]
                 if len(header) != 8 or header[:4] != b"\xca\xfe\xba\xbe" or int.from_bytes(header[6:8], "big") > 55:
                     errors.append("Not Java 11 compatible: " + name)
+            elif name.startswith(PACKAGE + "scenario/") or name.startswith("scenarios/"):
+                errors.append("Unexpected bundled development scenario: " + name)
             elif name.lower().endswith((".jar", ".so", ".dll", ".dylib", ".exe")):
                 errors.append("Unexpected bundled executable: " + name)
         if not classes:
