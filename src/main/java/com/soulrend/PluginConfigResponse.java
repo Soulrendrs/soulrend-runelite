@@ -41,12 +41,6 @@ public class PluginConfigResponse {
 	static class ClanRef {
 		/** gameName: the verified in-game clan-channel name; may differ from the site's display name. */
 		String slug, name, gameName;
-		/** Clan boost level in force; zero on older sites. */
-		int boostLevel;
-		/** Clan-admin chosen boosted-name palette; null on older sites or the default look. */
-		List<String> boostNameStops;
-		/** The clan's own look for dark / light surfaces (null: adapt boostNameStops). Drawn as-is. */
-		List<String> boostNameDarkStops;
 		/** 'member' or 'guest' — a dropdown says which of these is your home. Null on activeClan. */
 		String kind;
 		/** The most relevant thing running here, or null. */
@@ -237,7 +231,7 @@ public class PluginConfigResponse {
 		long dropMin, keyMin;
 		/** CombatAchievementTier names that post; quest difficulties that post ("*" = all). */
 		List<String> ca = new ArrayList<>(), quests = new ArrayList<>();
-		/** Screenshot privacy: {pm, public, clanOthers, clanSelf, channel, group} (ChatFlair.hideMask). */
+		/** Screenshot privacy preferences for the legacy notification configuration. */
 		Map<String, Boolean> hide;
 		/** Game lines that post, as the site resolved them (NotifyFacts.glob). */
 		List<Watch> watch = new ArrayList<>();

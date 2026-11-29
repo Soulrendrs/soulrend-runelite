@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired supporter cosmetics": r"\b(?:ChatFlair|GradientLabel|tenureSprite|tenureArt|tenureInk|tenureStep|TENURE_\w+|flairOf|flairChanged|boostNameStops|boostNameDarkStops|boostLevel|CHAT_FLAIR)\b",
     "retired starting-location proof": r"\b(?:StartProof\w*|startProof\w*|captureStartProof\w*|needsStartProof|autoStartShot\w*|startSpotGuide|submitStartProof|START_PROOF_REQUIRED|sessionLoginAtMs|maybeAutoStartProof|maybeNudgeStartProof|warnStartProofBeforeCredit)\b",
     "retired legacy socket and pushed configuration": r"\b(?:PushTicket|fetchPushTicket|openPush|withTicket|PushMerge|applyPush|adoptPushed|feedOnScreen)\b",
     "retired generic game-value reads and collection-log announcements": r"\b(?:GameValueCounters|gameValueCounters|tickGameCounters|maybeNotifyClogSlot|maybeNotifyCollectionUnlock|recordClogUnlockMoment|clogSlots|clogSlotsMax|maybeNudgeClogNotifications)\b",

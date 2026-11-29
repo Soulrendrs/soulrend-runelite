@@ -167,3 +167,7 @@ Removed the legacy ticket endpoint, externally supplied WebSocket URL, board/tea
 ### Wave 5A — starting-location proof retirement
 
 Removed the inherited starting-location screenshot capture, automatic capture trigger, position/session checklist, server configuration, UI card and overlay, upload endpoint and special retry exception. Native evidence capture and retry handling remain independent. The existing login-transition refresh for pinned objectives remains; no change to native pre-event WOM baseline verification. General HTTP submission-error tests are retained separately. The source guard rejects reintroduction of the retired starting-location implementation.
+
+### Wave 5A — supporter cosmetics retirement
+
+Removed inherited supporter name styles, tier and tenure art, chat-widget formatting code, feed name gradients, wire boost fields and the stale supporter cache key. The account label is plain; team labels remain. The client window focus gate for ordinary animated artwork is retained separately from cosmetic name animation. Local objective chat parsing and first-party notification rendering are unaffected. Source guards prevent reintroduction.

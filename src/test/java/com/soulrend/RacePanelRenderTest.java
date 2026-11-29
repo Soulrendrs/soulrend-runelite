@@ -248,10 +248,6 @@ public class RacePanelRenderTest {
 				return "Drenvox";
 			}
 
-			@Override
-			public ChatFlair.Entry flairOf(String rsn) {
-				return null;
-			}
 		};
 		BufferedImage[] img = new BufferedImage[1];
 		SwingUtilities.invokeAndWait(() -> {

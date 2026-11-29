@@ -645,9 +645,7 @@ final class UiView extends JPanel {
 		var s = n.has("at") ? ago(str(n, "at")) : str(n, "s");
 		var ink = color(str(n, "color"), Color.WHITE);
 		var chip = color(str(n, "chip"), null);
-		var grad = arr(n, "grad");
-		JLabel l = grad != null ? gradient(grad, ink, bool(n, "move"))
-			: chip != null ? new ClipLabel() {
+		JLabel l = chip != null ? new ClipLabel() {
 				protected void paintComponent(Graphics g) {
 					var g2 = smooth(g);
 					g2.setColor(chip);
@@ -668,9 +666,6 @@ final class UiView extends JPanel {
 			if (!draw(l, spec) && !str(spec, "alt").isEmpty()) {
 				// No picture for it: the name has to carry it, or it's an unlabelled number.
 				s = str(spec, "alt") + " " + s;
-			} else if (l instanceof GradientLabel && "star".equals(str(spec, "glyph"))) {
-				// A supporter's star is part of their name: the gradient runs through it.
-				((GradientLabel) l).setTintIcon(true);
 			}
 		}
 		// wrap: true, or the width in pt where the text sits deeper in than a card.
@@ -703,14 +698,6 @@ final class UiView extends JPanel {
 		return l;
 	}
 
-	/** A Supporter's name: up to four "#rrggbb" stops ({@code move}: sliding); else the plain colour. */
-	static JLabel gradient(JsonArray grad, Color fallback, boolean move) {
-		List<Color> stops = new ArrayList<>();
-		for (var e : grad) {
-			if (stops.size() < 4 && e.isJsonPrimitive()) stops.add(ChatPalette.readableColor(e.getAsString(), false, fallback));
-		}
-		return stops.size() < 2 ? new ClipLabel() : new GradientLabel(stops.toArray(new Color[0]), move);
-	}
 
 	JComponent icon(JsonObject n) {
 		var dim = bool(n, "dim");
@@ -900,13 +887,6 @@ final class UiView extends JPanel {
 		int size = num(spec, "w", 12);
 		if ("swatch".equals(str(spec, "glyph"))) {
 			l.setIcon(swatch(color(str(spec, "color"), MUTED), size));
-			return true;
-		}
-		var tenure = tenureStep(str(spec, "glyph"));
-		if (tenure > 0) {
-			// The Supporter tenure badge: the chat's pixel sprite, shaded in the name's colour.
-			// The site picks the size: a whole multiple of the 11px art keeps it crisp.
-			l.setIcon(new ImageIcon(SoulrendPlugin.tenureSprite(tenure, color(str(spec, "color"), Color.WHITE).getRGB() & 0xffffff, -1, max(SoulrendPlugin.TENURE_PX, min(39, size)))));
 			return true;
 		}
 		if (spec.has("glyph")) {
@@ -1487,10 +1467,6 @@ final class UiView extends JPanel {
 		};
 	}
 
-	/** "tenure-1".."tenure-6" (a Supporter's tenure badge), else 0. */
-	static int tenureStep(String g) {
-		return g != null && g.length() == 8 && g.startsWith("tenure-") && g.charAt(7) >= '1' && g.charAt(7) <= '6' ? g.charAt(7) - '0' : 0;
-	}
 
 	static final Map<String, GlyphIcon.Shape> GLYPHS = Map.of("check", CHECK, "chevron-right", CHEVRON_RIGHT, "chevron-left", CHEVRON_LEFT,
 		"external", EXTERNAL, "close", CLOSE, "star", STAR, "up", UP, "down", DOWN);

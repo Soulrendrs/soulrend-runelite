@@ -934,7 +934,7 @@ public class SoulrendPlugin extends Plugin {
 		apiClient.setChosenClan(cfgGet(CFG_ACTIVE_CLAN));
 		overlayManager.add(overlay);
 		overlayManager.add(clogBanner);
-		invokeLater(() -> GradientLabel.watch(client.getCanvas() == null ? null : SwingUtilities.getWindowAncestor(client.getCanvas())));
+		invokeLater(() -> ClientWindowActivity.watch(client.getCanvas() == null ? null : SwingUtilities.getWindowAncestor(client.getCanvas())));
 		// A count the site lowered (a deleted submission): the panel asks for its views again now,
 		// not at the 15s catch-up, so the old number doesn't sit on screen.
 		optimistic.onDrop(this::boardChanged);
@@ -1177,7 +1177,7 @@ public class SoulrendPlugin extends Plugin {
 		automaticEvidence.clear();
 		npcKillEvidenceSignals.clear();
 		sessionGains.reset();
-		invokeLater(() -> GradientLabel.watch(null));
+		invokeLater(() -> ClientWindowActivity.watch(null));
 		overlayManager.remove(overlay);
 		overlayManager.remove(clogBanner);
 		tileTracker.shutDown();
@@ -4123,7 +4123,17 @@ public class SoulrendPlugin extends Plugin {
 
 	/** A chat line Soulrend wrote itself: "[Soulrend] …", after any timestamp (no player can write a non-sender line). */
 	static boolean soulrendLine(String raw) {
-		return SOULREND_LINE.matcher(ChatFlair.shown(raw).text).lookingAt();
+		if (raw == null) return false;
+		var plain = new StringBuilder(raw.length());
+		for (int i = 0; i < raw.length(); i++) {
+			char ch = raw.charAt(i);
+			if (ch == '<') {
+				int close = raw.indexOf('>', i);
+				if (close < 0) break;
+				i = close;
+			} else plain.append(ch == '\u00A0' ? ' ' : ch);
+		}
+		return SOULREND_LINE.matcher(plain).lookingAt();
 	}
 
 	static final Pattern SOULREND_LINE = Pattern.compile("^(?:\\s*\\[[^\\]]*\\])*?\\s*\\[Soulrend\\] ");
@@ -4400,10 +4410,6 @@ public class SoulrendPlugin extends Plugin {
 		return apiClient != null && apiClient.isConfigured() && pluginConfig == null && lastConfigAttemptAt == 0;
 	}
 
-	/** The sidebar uses plain account names; keep its existing data interface. */
-	ChatFlair.Entry flairOf(String rsn) {
-		return null;
-	}
 
 	boolean opaqueChatbox() {
 		return !client.isResized() || client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) == 0;
@@ -6532,61 +6538,6 @@ public class SoulrendPlugin extends Plugin {
 
 	/** How Soulrend lines are coloured; replaced by the site's look with each login brief. */
 	volatile ChatPalette chatPalette = ChatPalette.SOULREND;
-	/** Tenure steps (Apprentice … Legend); their chat sprites sit side by side in tenure.png, 13px each. */
-	static final int TENURE_STEPS = 6, TENURE_PX = 13;
-	/** Pixel art as tone keys (red / 16, made by Soulrend/tenure-sheet.py); chat icons keep only solid pixels. */
-	static final BufferedImage TENURE_SHEET = ImageUtil.loadImageResource(SoulrendPlugin.class, "/com/soulrend/tenure.png");
-	/** Per tone key 1..13: mix the name's colour towards white (> 0) or black (< 0) by this much. */
-	static final double[] TENURE_TONE = {-0.72, 0, 0.5, -0.2, -0.45, -0.28, -0.58, -0.25, 0.15, -0.42, 0.6, 0.8, 0.4};
-
-	/** How far below its usual place the chat icon is drawn (the sprite's own offset, so every step moves alike). */
-	static final int TENURE_DROP = 2;
-
-	/** The chat icon: the 13px art and a 2px gap before the name. */
-	static BufferedImage tenureSprite(int t, int ink, int glint) {
-		return tenureArt(t, ink, glint, 0);
-	}
-
-	/** The art in tones of the name's colour, {@code top} clear rows above, a 2px gap after. A Legend's glint brightens a sweeping band. */
-	static BufferedImage tenureArt(int t, int ink, int glint, int top) {
-		ink = tenureInk(ink);
-		var img = new BufferedImage(TENURE_PX + 2, TENURE_PX + top, BufferedImage.TYPE_INT_ARGB);
-		for (int y = 0; y < TENURE_PX; y++)
-			for (int x = 0; x < TENURE_PX; x++) {
-				int p = TENURE_SHEET.getRGB((t - 1) * TENURE_PX + x, y), key = (p >> 16 & 255) / 16;
-				if (p >>> 24 == 0 || key < 1 || key > TENURE_TONE.length) continue;
-				double f = TENURE_TONE[key - 1];
-				if (glint >= 0 && key > 1 && Math.abs(x + y - glint * 7 - 3) <= 1) f = Math.min(0.85, Math.max(f, 0) + 0.5);
-				int c = f >= 0 ? ChatPalette.mix(ink, 0xffffff, f) : ChatPalette.mix(ink, 0, -f);
-				// Pure black can read as see-through in the game's icon palette: a hole that blinks.
-				img.setRGB(x, y + top, 0xff000000 | (c == 0 ? 0x010101 : c));
-			}
-		return img;
-	}
-
-	/**
-	 * The badge colour from the name's, never a Jagex mod's: yellows lean amber, light greys/silver/
-	 * white turn icy blue at the same brightness (dark greys and black are no mod's, so they stay). All
-	 * smooth, never stepped: a moving gradient sweeps through these colours, and a step flickered.
-	 */
-	static int tenureInk(int rgb) {
-		float[] h = Color.RGBtoHSB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, null);
-		if (h[0] > 0.075f && h[0] < 0.22f) {
-			double u = (h[0] - 0.075) / 0.145;
-			rgb = Color.HSBtoRGB((float) (0.075 + 0.145 * u * u * u), h[1], h[2]);
-		}
-		double w = Math.max(0, 1 - h[1] / 0.3) * Math.max(0, Math.min(1, (h[2] - 0.35) / 0.3));
-		if (w > 0) rgb = ChatPalette.mix(rgb, Color.HSBtoRGB(0.58f, 0.55f, h[2]), w);
-		return rgb & 0xffffff;
-	}
-
-	/** The sprite {@code size} px tall for the panel, where we choose the size: crisp at whole multiples, smooth between. */
-	static BufferedImage tenureSprite(int t, int ink, int glint, int size) {
-		var one = tenureArt(t, ink, glint, 0);
-		int k = Math.max(1, (size + TENURE_PX - 1) / TENURE_PX);
-		var img = scaled(one, one.getWidth() * k, one.getHeight() * k, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR, BufferedImage.TYPE_INT_ARGB);
-		return size == img.getHeight() ? img : scaled(img, img.getWidth() * size / img.getHeight(), size, RenderingHints.VALUE_INTERPOLATION_BICUBIC, BufferedImage.TYPE_INT_ARGB);
-	}
 
 	private static BufferedImage scaled(BufferedImage src, int w, int h, Object how, int type) {
 		var img = new BufferedImage(w, h, type);
@@ -6660,7 +6611,7 @@ public class SoulrendPlugin extends Plugin {
 		sendChatLine(tag, message, tone, lead, null);
 	}
 
-	/** {@code tail}: already-safe markup after the message (a flaired name), e.g. "<col=…>N</col>!". */
+	/** {@code tail}: already-safe markup after the message. */
 	void sendChatLine(String tag, String message, ChatPalette.Tone tone, String lead, String tail) {
 		if (empty(message)) return;
 		// A raw '|' in a chat line gets mangled by the chat pipeline (an event named

@@ -109,7 +109,6 @@ final class FeedList extends JPanel {
 	final Map<String, Held> held = new HashMap<>();
 	final Timer flush = new Timer(FLUSH_MS, e -> flush());
 	/** Repaints only the visible rows with a sliding name, ~25 times a second, and only while there are any. */
-	final Timer slide = new Timer(40, e -> slideVisible());
 	int unseen;
 	final Map<Integer, Icon> icons = new HashMap<>();
 	final Map<Integer, Icon> spriteIcons = new HashMap<>();
@@ -130,7 +129,7 @@ final class FeedList extends JPanel {
 		chat = isObj(n, "send");
 		me = host == null ? null : host.myName();
 		if (isArr(n, "mine")) {
-			for (var e : n.getAsJsonArray("mine")) if (e.isJsonPrimitive()) mineNames.add(ChatFlair.normalize(e.getAsString()));
+			for (var e : n.getAsJsonArray("mine")) if (e.isJsonPrimitive()) mineNames.add(Rsn.normalize(e.getAsString()));
 		}
 
 		List<JsonObject> kept = new ArrayList<>();
@@ -470,27 +469,8 @@ final class FeedList extends JPanel {
 
 	void stop() {
 		flush.stop();
-		slide.stop();
 	}
 
-	public void addNotify() {
-		super.addNotify();
-		// Chat lines and Feed rows both slide a Patron's gradient; slideVisible repaints only the
-		// visible rows that move, and nothing while the list is hidden or "Animated names" is off.
-		slide.start();
-	}
-
-	public void removeNotify() {
-		super.removeNotify();
-		slide.stop();
-	}
-
-	void slideVisible() {
-		if (!list.isShowing() || !GradientLabel.animate || !GradientLabel.clientActive()) return;
-		for (int i = Math.max(0, list.getFirstVisibleIndex()), last = list.getLastVisibleIndex(); i >= 0 && i <= last && i < model.getSize(); i++) {
-			if (moves(model.getElementAt(i))) repaintRow(i);
-		}
-	}
 
 	void repaintRow(int i) {
 		var b = list.getCellBounds(i, i);
@@ -1005,37 +985,14 @@ final class FeedList extends JPanel {
 			if (!grouped) {
 				y = 6;
 				int x = PAD_X;
-				// A name in its team's colour; a Supporter keeps their own colour or gradient (their perk) with
-				// a dot of their team's colour in front. Only a role (HOST / MOD / TEAM-only) is spelled out.
+				// Names use plain text or the team's colour; roles are labelled separately.
 				var tag = fontSafe(str(r, "tag"));
 				var role = isRole(tag);
 				var team = !role && !tag.isEmpty();
-				var grad = stops(r);
-				var whoColor = str(r, "whoColor");
-				var supporter = grad != null || (!whoColor.isEmpty() && !"white".equals(whoColor));
-				if (supporter && team) {
-					g.setColor(color(str(r, "tagColor"), MUTED));
-					g.fillOval(x, y + fm.getAscent() - 7, 6, 6);
-					x += 10;
-				}
-				// A Supporter's tenure badge in front of the name, in their colour.
-				int step = tenureStep(str(r, "whoGlyph"));
-				if (step > 0 && supporter) {
-					// Centred on the name's capitals, measured off the font: the 13px badge's middle on theirs.
-					badge(g, BOLD, step, grad, color(whoColor, Color.WHITE), x, y + fm.getAscent());
-					x += 15;
-				}
 				g.setFont(BOLD);
 				var who = fontSafe(str(r, "who"));
 				int nameW = g.getFontMetrics().stringWidth(who);
-				if (grad != null) {
-					var at = new float[grad.length];
-					for (int i = 0; i < grad.length; i++) at[i] = (float) i / (grad.length - 1);
-					// A Patron's gradient slides along (reflecting back), like everywhere else, unless the
-					// player turned "Animated names" off.
-					var shift = phase(r) * Math.max(1, nameW);
-					g.setPaint(new LinearGradientPaint(x - shift, 0, x - shift + Math.max(1, nameW), 0, at, grad, MultipleGradientPaint.CycleMethod.REFLECT));
-				} else g.setColor(supporter || !team ? color(whoColor, Color.WHITE) : color(str(r, "tagColor"), Color.WHITE));
+				g.setColor(team ? color(str(r, "tagColor"), Color.WHITE) : Color.WHITE);
 				g.drawString(who, x, y + fm.getAscent());
 				x += nameW + 6;
 				g.setFont(SMALL);
@@ -1057,56 +1014,20 @@ final class FeedList extends JPanel {
 		}
 	}
 
-	/**
-	 * A moment's name line: the name in a Supporter's gradient (letter by letter; the panel's static
-	 * form of it) or in {@code whoColor}, and "· Team" after it in the team's colour. A site that only
-	 * sent the team (whoColor "muted") gets the name in the team's colour, as before.
-	 */
+	/** Plain player name with an optional team label. */
 	static String whoHtml(JsonObject r, String who, String tag, Color whoInk, Color tagInk) {
 		var sb = new StringBuilder("<html>");
 		whoRuns(r, who, tag, whoInk, tagInk, (text, ink) -> sb.append(font(ink, text)));
 		return sb.toString();
 	}
 
-	/**
-	 * The name line as coloured runs, in order: one per letter for a gradient (sliding like the chat
-	 * lines: the same 6s cycle, reflecting back), else the whole name; then "· Team". Shared by
-	 * {@link #whoHtml} and {@link WhoLine}, which paints the runs straight onto the row.
-	 */
+	/** Emit the plain name and team label as coloured runs. */
 	static void whoRuns(JsonObject r, String who, String tag, Color whoInk, Color tagInk, BiConsumer<String, Color> out) {
-		var grad = stops(r);
-		var whoColor = str(r, "whoColor");
-		var nameInk = !tag.isEmpty() && (whoColor.isEmpty() || "muted".equals(whoColor)) ? tagInk : whoInk;
-		var name = fontSafe(who);
-		if (grad != null && name.length() > 1) {
-			var phase = phase(r);
-			for (int i = 0; i < name.length(); i++) {
-				var t = reflect((float) i / (name.length() - 1) + phase) * (grad.length - 1);
-				int k = Math.min((int) t, grad.length - 2);
-				out.accept(String.valueOf(name.charAt(i)), mix(grad[k], grad[k + 1], t - k));
-			}
-		} else out.accept(name, nameInk);
+		out.accept(fontSafe(who), tag.isEmpty() ? Color.WHITE : tagInk);
 		if (!tag.isEmpty()) out.accept(" \u00b7 " + fontSafe(tag), tagInk);
 	}
 
-	/** Where a sliding gradient is in its 6s cycle (0 to 2, reflecting back), or 0 when it doesn't slide. */
-	static float phase(JsonObject r) {
-		return moves(r) ? (GradientLabel.animationTimeMillis() % 6000) / 6000f * 2 : 0;
-	}
-
-	/** A Supporter's tenure badge in their first colour, centred on {@code f}'s capitals at baseline {@code y}; its width. */
-	static int badge(Graphics2D g, Font f, int step, Color[] grad, Color ink, int x, int y) {
-		var b = SoulrendPlugin.tenureSprite(step, (grad != null ? grad[0] : ink).getRGB() & 0xffffff, -1, SoulrendPlugin.TENURE_PX);
-		var cap = f.createGlyphVector(g.getFontRenderContext(), "H").getVisualBounds().getHeight();
-		g.drawImage(b, x, y - (int) Math.round(cap / 2 + b.getHeight() / 2.0), null);
-		return b.getWidth();
-	}
-
-	/**
-	 * A moment's name line, painted directly. It was an HTML label, and a sliding gradient changes
-	 * its text every 40ms frame, so Swing re-parsed the markup 25 times a second for each visible
-	 * moving row; drawing the same letters in the same colours costs only the drawString calls.
-	 */
+	/** A compact player name and team label, painted directly. */
 	static final class WhoLine extends JComponent {
 		JsonObject r;
 		String who = "", tag = "";
@@ -1123,8 +1044,7 @@ final class FeedList extends JPanel {
 
 		public Dimension getPreferredSize() {
 			var fm = getFontMetrics(SMALL);
-			// Tall enough for a tenure badge beside the name.
-			return new Dimension(0, Math.max(fm.getHeight(), tenureStep(r == null ? null : str(r, "whoGlyph")) > 0 ? SoulrendPlugin.TENURE_PX : 0));
+			return new Dimension(0, fm.getHeight());
 		}
 
 		protected void paintComponent(Graphics g0) {
@@ -1135,10 +1055,6 @@ final class FeedList extends JPanel {
 			int y = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
 			int[] x = {0};
 			int max = getWidth();
-			// A Supporter's tenure badge in front of the name, at the art's own 13px.
-			int step = tenureStep(str(r, "whoGlyph"));
-			// Centred on the name's capitals, measured off the font (its box has leading on top).
-			if (step > 0) x[0] = badge(g, g.getFont(), step, stops(r), whoInk, 0, y);
 			whoRuns(r, who, tag, whoInk, tagInk, (text, ink) -> {
 				if (x[0] >= max) return;
 				g.setColor(ink);
@@ -1152,34 +1068,6 @@ final class FeedList extends JPanel {
 		return String.format("<font color='#%06x'>%s</font>", c.getRGB() & 0xffffff, esc(text));
 	}
 
-	static Color mix(Color a, Color b, float t) {
-		return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
-				Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
-				Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
-	}
-
-	/** A Supporter's name gradient ({@code grad}: 2+ "#rrggbb"), or null. */
-	static Color[] stops(JsonObject r) {
-		if (!isArr(r, "grad") || r.getAsJsonArray("grad").size() < 2) return null;
-		List<Color> out = new ArrayList<>();
-		for (var e : r.getAsJsonArray("grad")) {
-			var hex = ChatPalette.nameColor(e.isJsonPrimitive() ? e.getAsString() : null);
-			if (hex == null) return null;
-			out.add(new Color(Integer.parseInt(hex, 16)));
-		}
-		return out.toArray(new Color[0]);
-	}
-
-	/** A position along a reflecting gradient (0→1→0 every 2), as CycleMethod.REFLECT paints it. */
-	static float reflect(float p) {
-		var m = p % 2f;
-		return m > 1f ? 2f - m : m;
-	}
-
-	/** A row whose name gradient should be sliding right now. */
-	static boolean moves(JsonObject r) {
-		return GradientLabel.animate && flag(r, "move") && stops(r) != null;
-	}
 
 	/** A see-through panel stacking its parts {@code vgap} apart. */
 	static JPanel clear(int vgap) {
@@ -1294,7 +1182,7 @@ JsonObject o, String k) {
 
 		boolean mine(JsonObject r) {
 			return flag(r, "mine") || (me != null && !me.isEmpty() && Rsn.same(me, str(r, "who")))
-					|| (!mineNames.isEmpty() && mineNames.contains(ChatFlair.normalize(str(r, "who"))));
+				|| (!mineNames.isEmpty() && mineNames.contains(Rsn.normalize(str(r, "who"))));
 		}
 
 		public Component getListCellRendererComponent(JList<? extends JsonObject> l, JsonObject r, int index, boolean selected, boolean focus) {
@@ -1307,7 +1195,7 @@ JsonObject o, String k) {
 			icon.setVisible(ic != null);
 
 			var who = str(r, "who");
-			var whoInk = color(str(r, "whoColor"), Color.WHITE);
+			var whoInk = Color.WHITE;
 			var tag = str(r, "tag");
 			var tagInk = color(str(r, "tagColor"), MUTED);
 			var when = when(r);
@@ -1316,7 +1204,7 @@ JsonObject o, String k) {
 				// A moment: the item on top, who got it (and their team) under it.
 				line1.setText(plainText(title));
 				line1.setForeground(color(str(r, "textColor"), Color.WHITE));
-				// Who got it, in the colours the site picked (a Supporter's own, else their team's), then
+			// Who got it, with their team label.
 				// "· Team" in the team's colour on a board.
 				line2.show(r, who, tag, whoInk, tagInk);
 				line2.setVisible(true);

@@ -42,10 +42,6 @@ public class SoulrendSidebarDataSource {
 		return fromPlugin(SoulrendPlugin::accountRow, null);
 	}
 
-	/** A character's Supporter look from the plugin's own list (ChatFlair), or null. */
-	ChatFlair.Entry flairOf(String rsn) {
-		return fromPlugin(p -> p.flairOf(rsn), null);
-	}
 
 	/** Run a row action; {@code done} gets a one-line outcome, off the EDT. */
 	void accountAction(AccountRow.Action action, Consumer<String> done) {

@@ -41,34 +41,6 @@ public class ChatPaletteTest
 		assertEquals("ff7ab8", ChatPalette.nameColor("#FF7AB8"));
 	}
 
-	@Test
-	public void gradientNameColoursEachLetterAcrossTheStops()
-	{
-		java.util.List<String> two = java.util.Arrays.asList("#ff0000", "#0000ff");
-		assertEquals("<col=ff0000>A</col><col=800080>b</col><col=0000ff>c</col>", ChatPalette.gradientName("Abc", two));
-		// Spaces take no colour of their own; the ends still land on the first and last stops.
-		assertEquals("<col=ff0000>A </col><col=0000ff>c</col>", ChatPalette.gradientName("A c", two));
-		assertNull(ChatPalette.gradientName("Abc", java.util.Arrays.asList("#ff0000", "red")));
-		assertNull(ChatPalette.gradientName("", two));
-	}
-
-	@Test
-	public void gradientNameCanMoveAlongAReflectingCycle()
-	{
-		java.util.List<String> two = java.util.Arrays.asList("#ff0000", "#0000ff");
-		assertEquals("<col=800080>A</col><col=0000ff>b</col><col=800080>c</col>",
-			ChatPalette.gradientName("Abc", two, 0.5));
-		assertEquals("one full reflecting period loops exactly",
-			ChatPalette.gradientName("Abc", two), ChatPalette.gradientName("Abc", two, 2));
-	}
-
-	@Test
-	public void oneNameRendererHandlesStaticAndMovingPalettes()
-	{
-		assertEquals("<col=123456>Static</col>", ChatPalette.paintName("Static", "#123456", null, 1));
-		assertEquals(ChatPalette.gradientName("Moving", java.util.Arrays.asList("#ff0000", "#0000ff"), 0.5),
-			ChatPalette.paintName("Moving", "#123456", java.util.Arrays.asList("#ff0000", "#0000ff"), 0.5));
-	}
 
 	@Test
 	public void theOpaqueChatboxGetsDarkInksButACustomPaletteStaysTheirs()
@@ -140,40 +112,4 @@ public class ChatPaletteTest
 			Math.max(Math.abs((a >> 8 & 0xff) - (b >> 8 & 0xff)), Math.abs((a & 0xff) - (b & 0xff))));
 	}
 
-	@Test
-	public void aSupportersSenderColumnNamesTheirTier()
-	{
-		ChatFlair.Entry patron = new ChatFlair.Entry();
-		patron.c = "#ff7ab8";
-		patron.g = java.util.Arrays.asList("#ffd27a", "#ff7ab8");
-		patron.s = true;
-		ChatFlair.Entry supp = new ChatFlair.Entry();
-		supp.c = "#ffd35c";
-		ChatFlair.Wire w = new ChatFlair.Wire();
-		w.v = 1;
-		w.styles = java.util.Arrays.asList(patron, supp);
-		w.names = new String[]{"drenvox", "rikkert"};
-		w.ix = new int[]{0, 1};
-		ChatFlair f = new ChatFlair();
-		f.adopt(w);
-		assertEquals("Soulrend Patron", f.tierOfSender("[02:25] <img=12><col=ffd27a>D</col><col=ff7ab8>renvox</col>:"));
-		assertEquals("Soulrend Supporter", f.tierOfSender("Rikkert:"));
-		assertNull("a message, not a sender", f.tierOfSender("Drenvox is great"));
-		assertNull(f.tierOfSender("Somebody:"));
-	}
-
-	@Test
-	public void readableColorKeepsTheSupporterColourInsteadOfTheFallback()
-	{
-		java.awt.Color white = java.awt.Color.WHITE;
-		// Light stops are already readable on the dark panel: unchanged, with or without "#".
-		assertEquals(new java.awt.Color(0xffd27a), ChatPalette.readableColor("#ffd27a", false, white));
-		assertEquals(new java.awt.Color(0xff7ab8), ChatPalette.readableColor("ff7ab8", false, white));
-		// A near-black stop is lightened, never replaced by the fallback.
-		java.awt.Color dark = ChatPalette.readableColor("#940548", false, white);
-		assertFalse(white.equals(dark));
-		assertTrue(dark.getRed() > dark.getGreen());
-		assertEquals(white, ChatPalette.readableColor("nope", false, white));
-		assertEquals(white, ChatPalette.readableColor(null, false, white));
-	}
 }

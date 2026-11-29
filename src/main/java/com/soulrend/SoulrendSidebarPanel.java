@@ -152,7 +152,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	// or "X is someone else's · It's mine?". The way out for a sibling or a visitor; × hides the
 	// tracking line for that character for good.
 	final JLabel accountLabel = small("", MUTED);
-	/** "Tracking" + the tracked name in its Supporter colours (ChatFlair), swapped as the look changes. */
+	/** The plain tracked account name. */
 	final JPanel accountLine = new JPanel();
 	JLabel accountName;
 	final JLabel accountLink = small("", BRAND_ORANGE);
@@ -594,7 +594,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 			public void image(String path, int w, int h, boolean motion, Consumer<Icon> done) {
 				// A picture already in hand lands now, not a frame later: a redraw doesn't blink it out and back.
-				api.thumb(path, w, h, motion && GradientLabel.animate, img -> {
+				api.thumb(path, w, h, motion, img -> {
 					if (SwingUtilities.isEventDispatchThread()) done.accept(img);
 					else invokeLater(() -> done.accept(img));
 				});
@@ -1165,48 +1165,15 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		}));
 	}
 
-	/** The Supporter list moved: the tracked name's colours may have. Any thread. */
-	void flairChanged() {
-		invokeLater(this::refreshAccountRow);
-	}
-
-	/**
-	 * The tracked name after "Tracking": bold, in its Supporter look when it has one (a gradient, moving
-	 * for a Patron, with the star), else plain white.
-	 */
+	/** Render the tracked account name without cosmetic tiers or icons. */
 	void showAccountName(String rsn) {
-		var e = data.flairOf(rsn);
-		// The panel is a dark surface: the owner's own dark look as-is, else the adapted main one.
-		var own = e == null || e.d == null || ChatPalette.nameColor(e.d.c) == null ? null : e.d;
-		var source = own != null ? own.g : e == null ? null : e.g;
-		var stops = new ArrayList<Color>();
-		if (source != null) for (var g : source) {
-			if (stops.size() < 4) stops.add(nameColor(own != null, g));
-		}
-		// The tenure badge (any tier) the chat shows; else the old Patron-only star.
-		var tenure = e == null || e.t == null || e.t < 1 || e.t > SoulrendPlugin.TENURE_STEPS ? 0 : e.t;
-		var star = e != null && (tenure > 0 || Boolean.TRUE.equals(e.s));
-		var l = stops.size() >= 2 ? new GradientLabel(stops.toArray(new Color[0]), Boolean.TRUE.equals(e == null ? null : e.s)) : new JLabel();
-		l.setText(rsn);
+		var l = new JLabel(rsn);
 		l.setFont(accountLabel.getFont().deriveFont(Font.BOLD));
-		l.setForeground(nameColor(own != null, own != null ? own.c : e == null ? null : e.c));
+		l.setForeground(WHITE);
 		l.setToolTipText(accountLabel.getToolTipText());
-		if (star) {
-			l.setIconTextGap(2);
-			if (tenure > 0) l.setIcon(new ImageIcon(SoulrendPlugin.tenureSprite(tenure, (stops.isEmpty() ? l.getForeground() : stops.get(0)).getRGB() & 0xffffff, -1, 16)));
-			else {
-				l.setIcon(new GlyphIcon(STAR, 10));
-				if (l instanceof GradientLabel) ((GradientLabel) l).setTintIcon(true);
-			}
-		}
 		accountName = l;
 		accountLine.add(l);
 		accountLine.revalidate();
-	}
-
-	/** A flair colour on the panel's dark surface: the owner's own dark look as-is, else the adapted main one. */
-	static Color nameColor(boolean own, String c) {
-		return own ? teamColor("#" + ChatPalette.nameColor(c), WHITE) : ChatPalette.readableColor(c, false, WHITE);
 	}
 
 	/** Room the label leaves for the link (and ⋯) to its right. */

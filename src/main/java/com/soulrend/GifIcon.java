@@ -90,7 +90,7 @@ final class GifIcon implements Icon {
 			TICK.stop();
 			return;
 		}
-		var active = GradientLabel.clientActive();
+		var active = ClientWindowActivity.clientActive();
 		for (var it = LIVE.iterator(); it.hasNext(); ) {
 			var icon = it.next();
 			if (icon.hosts.isEmpty()) {

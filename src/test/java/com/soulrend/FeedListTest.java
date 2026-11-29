@@ -364,13 +364,7 @@ public class FeedListTest
 	}
 
 	@Test
-	public void aSupportersGradientIsReadAndBadStopsAreRefused()
-	{
-		JsonObject ok = json("{\"grad\":[\"#ff9a5a\",\"#e05ad0\",\"#7a8cff\"]}");
-		assertEquals(3, FeedList.stops(ok).length);
-		assertNull(FeedList.stops(json("{\"grad\":[\"#ff9a5a\"]}")));
-		assertNull(FeedList.stops(json("{\"grad\":[\"#ff9a5a\",\"red\"]}")));
-		assertNull(FeedList.stops(json("{}")));
+	public void rolesAreNotTeamNames() {
 		assertTrue(FeedList.isRole("HOST"));
 		assertFalse(FeedList.isRole("Ruby"));
 	}
@@ -413,49 +407,12 @@ public class FeedListTest
 	}
 
 	@Test
-	public void momentNameWearsSupporterColoursAndTheTeam()
-	{
+	public void playerNamesIgnoreSupporterCosmeticsAndKeepTeamColour() {
 		java.awt.Color white = java.awt.Color.WHITE, team = new java.awt.Color(0xff8800);
-		JsonObject patron = new JsonParser().parse("{\"who\":\"Drenvox\",\"whoColor\":\"#f5c542\",\"grad\":[\"#f5c542\",\"#c86bff\"],\"tag\":\"Lab\",\"tagColor\":\"#ff8800\"}").getAsJsonObject();
-		String html = FeedList.whoHtml(patron, "Drenvox", "Lab", new java.awt.Color(0xf5c542), team);
-		assertTrue(html, html.startsWith("<html><font color='#f5c542'>D</font>"));
-		assertTrue(html, html.contains("<font color='#c86bff'>x</font>"));
-		assertTrue(html, html.endsWith("<font color='#ff8800'> \u00b7 Lab</font>"));
-
-		JsonObject plain = new JsonParser().parse("{\"who\":\"Mossy\",\"whoColor\":\"muted\",\"tag\":\"Ruby\"}").getAsJsonObject();
-		assertEquals("<html><font color='#ff8800'>Mossy</font><font color='#ff8800'> \u00b7 Ruby</font>",
-				FeedList.whoHtml(plain, "Mossy", "Ruby", white, team));
-
-		JsonObject sneaky = new JsonParser().parse("{\"who\":\"<b>x\"}").getAsJsonObject();
-		assertFalse(FeedList.whoHtml(sneaky, "<b>x", "", white, team).contains("<b>"));
-	}
-
-	@Test
-	public void thePaintedNameLineDrawsTheSameLettersInTheSameColours()
-	{
-		java.awt.Color team = new java.awt.Color(0xff8800);
-		JsonObject patron = new JsonParser().parse("{\"who\":\"Drenvox\",\"grad\":[\"#f5c542\",\"#c86bff\"],\"tag\":\"Lab\"}").getAsJsonObject();
-		StringBuilder text = new StringBuilder();
-		java.util.List<java.awt.Color> inks = new java.util.ArrayList<>();
-		FeedList.whoRuns(patron, "Drenvox", "Lab", java.awt.Color.WHITE, team, (t, ink) -> {
-			text.append(t);
-			inks.add(ink);
-		});
-		assertEquals("Drenvox \u00b7 Lab", text.toString());
-		assertEquals("a run per letter, then the team", 8, inks.size());
-		assertEquals(new java.awt.Color(0xf5c542), inks.get(0));
-		assertEquals(new java.awt.Color(0xc86bff), inks.get(6));
-		assertEquals(team, inks.get(7));
-	}
-
-	@Test
-	public void aMovingGradientReflectsLikeTheChatLines()
-	{
-		assertEquals(0f, FeedList.reflect(0f), 1e-6);
-		assertEquals(0.5f, FeedList.reflect(0.5f), 1e-6);
-		assertEquals(1f, FeedList.reflect(1f), 1e-6);
-		assertEquals(0.75f, FeedList.reflect(1.25f), 1e-6);
-		assertEquals(0.25f, FeedList.reflect(2.25f), 1e-6);
+		JsonObject legacy = json("{\"whoColor\":\"#f5c542\",\"grad\":[\"#f5c542\",\"#c86bff\"],\"whoGlyph\":\"tenure-6\"}");
+		assertEquals("<html><font color='#ff8800'>Drenvox</font><font color='#ff8800'> \u00b7 Lab</font>",
+			FeedList.whoHtml(legacy, "Drenvox", "Lab", white, team));
+		assertFalse(FeedList.whoHtml(legacy, "<b>x", "", white, team).contains("<b>"));
 	}
 
 	private static final String CHANS = "\"chans\":["
