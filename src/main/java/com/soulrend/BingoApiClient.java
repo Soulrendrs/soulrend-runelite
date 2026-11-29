@@ -1599,52 +1599,12 @@ public class BingoApiClient {
 		}
 	}
 
-	/**
-	 * POST /api/plugin/clan-sync — upload the scraped clan roster. Authenticated with the
-	 * caller's per-user account token (must belong to a site admin).
-	 */
-	ClanSyncResponse syncClan(String accountToken, String clanName, List<ClanMember> members) throws IOException, ClanMismatchException, AdminUnauthorizedException {
-		throw new IOException("Clan roster export has been retired.");
-	}
 
-	/** A clan-scoped request carrying an explicit account token (the admin probe and roster sync). */
+	/** A clan-scoped request carrying an explicit account token (the admin probe). */
 	Request.Builder tokenRequest(String path, String accountToken) {
 		return plainRequest(clanUrl(path)).header("Authorization", "Bearer " + accountToken);
 	}
 
-	static class ClanMember {
-		String rsn, rank;
-		// The in-game rank number (higher = more senior), so the site can order custom titles.
-		Integer rankNum;
-		Integer joinedDays;
-		// Only set for the locally-logged-in player — used by the site for stable identity /
-		// rename detection. Null for everyone else; gson omits it from the payload.
-		String accountHash;
-	}
-
-	static class ClanSyncResponse {
-		int added, updated, markedLeft;
-		String capNotice;
-		/** The chat lines, written by the site: background line, button report, warnings. */
-		Say say;
-	}
-
-	static class Say {
-		List<String> auto = emptyList(), manual = emptyList(), warn = emptyList();
-	}
-
-
-	static class ClanMismatchException extends Exception {
-		final String serverClanName;
-		ClanMismatchException(String serverClanName) {
-			super("Clan name mismatch");
-			this.serverClanName = serverClanName;
-		}
-	}
-
-	static class AdminUnauthorizedException extends Exception {
-		AdminUnauthorizedException(String message) { super(message); }
-	}
 
 	/**
 	 * A submission the server rejected for good — the tile's already complete, the event ended, the
@@ -1816,30 +1776,6 @@ public class BingoApiClient {
 			"biggestHit", biggestHit, "minutesPlayed", minutesPlayed, "caTasks", caTasks), "Counter push failed", false);
 	}
 
-	/**
-	 * POST /api/plugin/game-clan — the logged-in character's OWN row from the in-game clan settings:
-	 * which clan, its rank number and the clan's title for it, and the join date. Never the member
-	 * list. A null name says "in no clan". The site shows it on the profile and gathers Soulrend players
-	 * of a clan that isn't on Soulrend onto one page.
-	 */
-	void submitGameClan(String clanName, Integer rank, String title, java.time.LocalDate joined) throws IOException {
-		JsonObject clan = null;
-		if (clanName != null) {
-			clan = obj("name", clanName);
-			if (rank != null) clan.addProperty("rank", rank);
-			if (title != null) clan.addProperty("title", title);
-			if (joined != null) clan.addProperty("joinedOn", joined.toString());
-		}
-		postJson("/api/plugin/game-clan", obj("clan", clan), "Game clan push failed", false);
-	}
-
-	/**
-	 * POST /api/plugin/presence — the clan whose GUEST channel this character sits in now (null: none),
-	 * for the chat feed's guest bridge. Only the channel's name.
-	 */
-	void submitGuestChannel(String guestChannel) throws IOException {
-		postJson("/api/plugin/presence", obj("guestChannel", guestChannel), "Presence push failed", false);
-	}
 
 	/**
 	 * POST /api/plugin/moments — the clan's highlight feed: pets, uniques, big hauls and deaths.

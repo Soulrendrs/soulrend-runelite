@@ -171,3 +171,7 @@ Removed the inherited starting-location screenshot capture, automatic capture tr
 ### Wave 5A — supporter cosmetics retirement
 
 Removed inherited supporter name styles, tier and tenure art, chat-widget formatting code, feed name gradients, wire boost fields and the stale supporter cache key. The account label is plain; team labels remain. The client window focus gate for ordinary animated artwork is retained separately from cosmetic name animation. Local objective chat parsing and first-party notification rendering are unaffected. Source guards prevent reintroduction.
+
+### Wave 5A — clan metadata and guest presence retirement
+
+Removed periodic reads and uploads of in-game clan rank/title/join-date and guest channel presence, their configuration-change hooks, retired roster API types, and network methods. This does not remove Soulrend account identity, event/team membership, or native evidence. The retained local notification palette has no supporter gradient renderer.

@@ -55,7 +55,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.*;
 import java.util.regex.*;
 import java.util.concurrent.locks.ReentrantLock;
-import net.runelite.api.clan.ClanMember;
 
 @Slf4j
 @PluginDescriptor(
@@ -181,12 +180,6 @@ public class SoulrendPlugin extends Plugin {
 	volatile PluginConfigResponse savedConfig;
 	/** The site has answered a config poll this session (a body, a 304, or a definite 4xx). */
 	volatile boolean liveConfigAnswered;
-	/** The in-game clan row the site last accepted ("name|rank|title|joined", or "" for none) — see pushGameClan. */
-	volatile String lastSentGameClan;
-	/** Consecutive checks that found no clan settings. Two in a row means no clan, not "still loading". */
-	int gameClanMissingChecks;
-	/** After a refused push, wait before asking again — an unlinked character would otherwise try every 30s. */
-	volatile long gameClanRetryAt;
 	/** Set while the client is coming back from the login screen, so a hop can't be mistaken for it. */
 	volatile boolean freshLoginPending;
 
@@ -1023,62 +1016,9 @@ public class SoulrendPlugin extends Plugin {
 			safely("retryPendingSubmissions", this::retryPendingSubmissions);
 
 			safely("pruneDedupMap", this::pruneDedupMap);
-			safely("pushGameClan", this::pushGameClan);
-			safely("pushGuestChannel", this::pushGuestChannel);
 		}, 30, 30, TimeUnit.SECONDS));
 	}
 
-	/**
-	 * The character's own clan row → the site: clan name, rank, the clan's title for it, join date.
-	 * Only ever OUR row — the member list stays in the game. Sent once per login and again when it
-	 * changes, so the steady state is one settings read and no request.
-	 *
-	 * <p>Clan settings are null both while they load after login and for a player in no clan, so
-	 * "no clan" is reported only after two checks (30s apart) both find nothing.
-	 */
-	void pushGameClan() {
-		if (!apiClient.isConfigured() || !loggedIn() || pluginConfig == null || now() < gameClanRetryAt) return;
-		clientThread.invoke(() -> {
-			var myName = getLocalPlayerName();
-			if (myName == null) return;
-			var settings = client.getClanSettings();
-			String clanName = null;
-			Integer rankValue = null;
-			String titleName = null;
-			LocalDate joined = null;
-			if (settings == null || settings.getName() == null) {
-				if (++gameClanMissingChecks < 2) return;
-			} else {
-				gameClanMissingChecks = 0;
-				var self = settings.findMember(myName);
-				// Settings that don't list us yet are still loading.
-				if (self == null) return;
-				clanName = settings.getName();
-				var rank = self.getRank();
-				if (rank != null) {
-					rankValue = rank.getRank();
-					var title = settings.titleForRank(rank);
-					titleName = title != null ? title.getName() : null;
-				}
-				joined = self.getJoinDate();
-			}
-
-			var fingerprint = clanName == null ? "" : clanName + "|" + rankValue + "|" + titleName + "|" + joined;
-			if (fingerprint.equals(lastSentGameClan)) return;
-			var name = clanName;
-			var rankOut = rankValue;
-			var titleOut = titleName;
-			var joinedOut = joined;
-			submit(() -> {
-				try {
-					apiClient.submitGameClan(name, rankOut, titleOut, joinedOut);
-					lastSentGameClan = fingerprint;
-				} catch (IOException e) {
-					gameClanRetryAt = now() + 5 * 60_000L;
-				}
-			});
-		});
-	}
 
 	/**
 	 * Runs a periodic task and swallows any RuntimeException so that one bad
@@ -1434,10 +1374,6 @@ public class SoulrendPlugin extends Plugin {
         }
 		configureApiClient();
 		if ("trackerOnePanel".equals(key)) tileTracker.setOnePanel(config.trackerOnePanel());
-		if ("chatFeed".equals(key)) {
-			syncPush();
-			submit(() -> safely("pushGuestChannel", this::pushGuestChannel));
-		}
 		// Setting the Account Token is a deliberate one-shot edit — a paste, or the
 		// sign-in flow storing the token — not the rapid churn the debounce exists to coalesce.
 		// Waiting on it left the sidebar looking dead for up to POLL_INTERVAL_MS (15s): the token
@@ -1774,9 +1710,6 @@ public class SoulrendPlugin extends Plugin {
 			identityStampRetries = 0;
 			// Progress is per ACCOUNT: the next login may be an alt, whose quest points are not
 			// this one's — so the diff starts from nothing again.
-			lastSentGameClan = null;
-			gameClanMissingChecks = 0;
-			gameClanRetryAt = 0;
 			// Next login gets its one line back: "it ran and agreed with the site" is worth saying
 			// once per session, and only once.
 			recentClogUnlocks.clear();
@@ -6685,46 +6618,6 @@ public class SoulrendPlugin extends Plugin {
 		return null;
 	}
 
-	/** The guest channel last reported for the chat feed's guest bridge, and when. */
-	volatile String lastGuestChannel;
-	volatile long lastGuestChannelAt;
-	/** Under the site's presence TTL (10 minutes), so sitting in a channel never lapses. */
-	static final long GUEST_PRESENCE_REFRESH_MS = 4 * 60_000L;
-
-	/**
-	 * The clan whose guest channel this character sits in → the site, for the chat feed's guest bridge.
-	 * Only while the feed is on; again every few minutes while it stays, and null once it's left.
-	 */
-	void pushGuestChannel() {
-		if (!apiClient.isConfigured() || pluginConfig == null) return;
-		if (!config.chatFeed() || !loggedIn()) {
-			if (lastGuestChannel != null) sendGuestChannel(null);
-			return;
-		}
-		clientThread.invoke(() -> {
-			var guest = client.getGuestClanChannel();
-			var name = guest != null ? guest.getName() : null;
-			if (!Objects.equals(name, lastGuestChannel) || name != null && now() - lastGuestChannelAt >= GUEST_PRESENCE_REFRESH_MS) sendGuestChannel(name);
-		});
-	}
-
-	void sendGuestChannel(String name) {
-		lastGuestChannel = name;
-		lastGuestChannelAt = now();
-		submit(() -> {
-			try {
-				apiClient.submitGuestChannel(name);
-			} catch (IOException e) {
-				lastGuestChannelAt = 0; // the next tick tries again
-			}
-		});
-	}
-
-	@Subscribe
-	void onClanChannelChanged(ClanChannelChanged event) {
-		// Joined or left a guest channel: tell the guest bridge now rather than on the next tick.
-		if (event.isGuest()) submit(() -> safely("pushGuestChannel", this::pushGuestChannel));
-	}
 
 
 }

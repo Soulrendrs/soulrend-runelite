@@ -116,9 +116,7 @@ final class ChatPalette {
 				readable = candidate;
 			} else lo = mid;
 		}
-		var out = new StringBuilder(6);
-		appendHex(out, readable);
-		return out.toString();
+		return String.format(Locale.ROOT, "%06x", readable);
 
 	}
 

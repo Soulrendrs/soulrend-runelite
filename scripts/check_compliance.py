@@ -16,7 +16,7 @@ patterns = {
     "retired PvP opponent tracking": r"\b(?:lastDamagedPlayerAt|pendingMinLootKillAt|creditPvpKillTiles|creditPvpMinLootKillTiles|onPlayerLootReceived|notifyPvpKill|pvpCounterActive|recordEventPvpKill|pvpRoster|eventPvpKills)\b",
     "retired live game-name painting": r"\b(?:flairChatbox|flairSplitPm|flairNameLists|flairMenuTargets|flairChatInput|fetchChatFlairList|fetchChatFlairSince|refreshChatFlairNow)\b",
     "retired personal-best synchronization": r"\b(?:submitPersonalBests|importRuneLitePersonalBests|retryPersonalBestImport|flushPersonalBests|syncPersonalBests|importRuneLitePbs|probeRuneLitePb)\b",
-    "retired clan roster sync": r"\b(?:syncClanRoster|syncClanRosterFromPanel|autoSyncClanRoster|updateClanRosterReadable|isClanScrapeAvailable|clanSyncButton)\b",
+    "retired clan roster sync": r"\b(?:syncClan|ClanSyncResponse|ClanMismatchException|AdminUnauthorizedException|pushGameClan|submitGameClan|pushGuestChannel|submitGuestChannel|sendGuestChannel|syncClanRoster|syncClanRosterFromPanel|autoSyncClanRoster|updateClanRosterReadable|isClanScrapeAvailable|clanSyncButton)\b",
     "retired clan coffer integration": r"\b(?:ClanCofferTracker|submitClanCoffer|submitCofferLine|syncClanCoffer)\b",
     "retired player menu lookup or vestige prediction": r"\b(?:ProfileLookup|VestigeRolls|trackVestigeRolls|profileLookupMenu)\b",
     "blocking sleep": r"\b(?:Thread\s*\.\s*sleep|TimeUnit\s*\.\s*\w+\s*\.\s*sleep)\s*\(",
