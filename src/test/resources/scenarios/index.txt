@@ -16,7 +16,6 @@ ca-task.json
 agility-lap.json
 sepulchre-run.json
 pvp-kill.json
-diary-tier.json
 self-death.json
 loot-key.json
 toa-raid.json
@@ -46,7 +45,6 @@ pet-backpack.json
 pet-clan-broadcast.json
 champion-scroll-duplicate.json
 drop-clan-broadcast.json
-lms-win.json
 gang-death.json
 death-to-boss.json
 pvp-loot.json

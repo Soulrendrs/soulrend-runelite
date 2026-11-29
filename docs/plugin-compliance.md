@@ -151,3 +151,7 @@ Outstanding: physical cleanup of remaining dormant endpoints, settings, fixtures
 ### Wave 5 — bundled audio and seasonal cleanup
 
 Removed the custom WAV picker, disk scanning, migration, selection and playback, plus the separate seasonal announcement screenshot sender, its endpoint client and dedicated settings/UI. Existing imported user files are not automatically deleted. Only the four packaged cues are used, with the same category switches, master volume and victory attenuation. Separate-save world isolation is retained; removing seasonal sharing does not authorize seasonal data to count towards main-game objectives.
+
+### Wave 5 — gameplay and dynamic-rule retirement
+
+Removed LMS placement inference, diary completion tracking and bulk profile progress synchronization (including server-selected combat-task varps), Grand Exchange offer monitoring, cross-plugin announcements, and server-provided chat regex overrides/cache. Bundled patterns and samples remain for supported evidence. Account linking, observed character identity, fixed combat-task detection and server-authoritative scoring are independent of the removed profile endpoint. Separate-save and unsupported player-loot exclusion remain. Collection-log-derived item-name fallback still needs focused review before removing non-objective announcements; do not delete item/pet parsers merely because their source line mentions a collection log.

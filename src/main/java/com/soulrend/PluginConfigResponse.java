@@ -159,13 +159,6 @@ public class PluginConfigResponse {
 	}
 
 	/**
-	 * The player varps combat-achievement completion is bit-packed into, in bit order. Read them,
-	 * send the numbers, and let the site decode: which task each bit is belongs with the catalogue,
-	 * not here, so a game update that adds a varp is a data change there rather than a release here.
-	 * Null on sites that predate it — then nothing is read.
-	 */
-	List<Integer> caVarps;
-	/**
 	 * Counters read off a varbit/varp (site lib/gameCounters): each
 	 * positive change credits kill tiles targeting the entry's name (GameValueCounters). Null on
 	 * sites that predate it — then nothing is read.
@@ -283,7 +276,7 @@ public class PluginConfigResponse {
 
 	/** What this person's posts do, resolved by the site (lib/notifyPrefs): their /settings choices AND the clan's channels. */
 	static class Me {
-		boolean drops, pets, deaths, clog, levels, levelsClan, diaries;
+		boolean drops, pets, deaths, clog, levels, levelsClan;
 		/** Screenshot gates: the site judges the post itself. */
 		long dropMin, keyMin;
 		/** CombatAchievementTier names that post; quest difficulties that post ("*" = all). */

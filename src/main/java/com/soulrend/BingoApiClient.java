@@ -1117,15 +1117,6 @@ public class BingoApiClient {
 		}
 	}
 
-	/**
-	 * GET /api/plugin/chat-patterns — the site's chat-line re-wordings (ChatPatterns). Global, so never
-	 * clan-addressed. Null on any failure; a 304 hands back the cached object.
-	 */
-	ChatPatterns.OverridesResponse fetchChatPatterns() {
-		return etagGetOrNull(rootUrl("/api/plugin/chat-patterns"), ChatPatterns.OverridesResponse.class, polls,
-			"Chat patterns", ResponseDiskCache.CHAT_PATTERNS);
-	}
-
 	/** GET /api/plugin/rules ({@link RuleEngine}), addressed like the config it is built from. Null on failure. */
 	RuleEngine.Table fetchRules() {
 		var t = etagGetOrNull(configUrl("/api/plugin/rules"), RuleEngine.Table.class, polls, "Rules", null);
@@ -1886,62 +1877,6 @@ public class BingoApiClient {
 	void submitEventCounters(int deaths, long lootGp, int pvpKills, int biggestHit, int minutesPlayed, int caTasks) throws IOException {
 		postJson("/api/plugin/counters", obj("deaths", deaths, "lootGp", lootGp, "pvpKills", pvpKills,
 			"biggestHit", biggestHit, "minutesPlayed", minutesPlayed, "caTasks", caTasks), "Counter push failed", false);
-	}
-
-	/**
-	 * POST /api/plugin/progress — quest points, combat-achievement points/tier, diary counts.
-	 *
-	 * <p>Account state the hiscores never publish (site: lib/memberProgress). Only keys whose value
-	 * actually moved since the last successful push are sent, so the steady state is no request at
-	 * all; the server max-merges what does arrive, which makes a retry free and stops a client that
-	 * read a varbit before the game populated it from walking somebody's account backwards.
-	 *
-	 * <p>This form carries an item list — every quest with its state, so the site can show which
-	 * are left rather than only how many are done. Sent whole and only when it changed, since half a
-	 * list is worse than none.
-	 *
-	 * <p>Never scoring: nothing here completes a tile or moves a standing.
-	 */
-	void submitProgress(Map<String, Integer> progress, String itemCategory,
-		List<AccountProgress.Item> items) throws IOException {
-		submitProgress(progress, itemCategory, items, null, 0);
-	}
-
-	/**
-	 * The same push, carrying the raw combat-achievement varps.
-	 *
-	 * <p>We send the numbers and the game's own point total; the site decodes which task each bit is
-	 * and refuses the lot if the points don't reconcile. Nothing here knows what a combat task is,
-	 * which is the point: the catalogue lives where it can be updated without a release.
-	 */
-	void submitProgress(Map<String, Integer> progress, String itemCategory,
-		List<AccountProgress.Item> items, Map<Integer, Integer> caVarps,
-		int caPoints) throws IOException {
-		var hasItems = itemCategory != null && items != null && !items.isEmpty();
-		var hasVarps = caVarps != null && !caVarps.isEmpty() && caPoints > 0;
-		// The game mode is not a progress row: rows are max-merged, and a mode goes down. It has
-		// its own top-level field, which a server that doesn't know it simply ignores.
-		Map<String, Integer> rest = new LinkedHashMap<>(progress == null ? emptyMap() : progress);
-		var accountType = rest.remove(AccountProgress.ACCOUNT_TYPE_KEY);
-		var rows = pairs(rest, "key", "value");
-		if (rows.size() == 0 && !hasItems && !hasVarps && accountType == null) return;
-
-		var payload = obj("progress", rows);
-		if (accountType != null) payload.addProperty("accountType", accountType);
-		if (hasItems) {
-			var itemRows = new JsonArray();
-			for (var item : items) if (item != null && item.name != null && !item.name.isEmpty()) itemRows.add(gson.toJsonTree(item)); // {id, name, state}
-			payload.add("items", one(obj("category", itemCategory, "items", itemRows)));
-		}
-		if (hasVarps) {
-			payload.add("caVarps", gson.toJsonTree(caVarps)); // {"<varp id>": value}
-			payload.addProperty("caPoints", caPoints);
-		}
-		postJson("/api/plugin/progress", payload, "Progress push failed", false);
-		// The reply says what the server made of it — including, for combat achievements, whether
-		// the bits reconciled against the point total and how many tasks it couldn't name. Logged
-		// at INFO because when this feature is quiet the only alternative is guessing which half
-		// went wrong, which has cost a day already.
 	}
 
 	/**

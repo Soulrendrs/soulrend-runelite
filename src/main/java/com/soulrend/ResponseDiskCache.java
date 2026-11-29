@@ -25,7 +25,6 @@ import net.runelite.client.util.Filepath;
 @Slf4j
 final class ResponseDiskCache {
 	static final String CONFIG = "config";
-	static final String CHAT_PATTERNS = "chat-patterns";
 	/** The Supporter name list (ChatFlair): public, the same for every account, so one shared file.
 	 * Renamed whenever the wire gains a field: an old file at the same version would never refetch. */
 	static final String CHAT_FLAIR = "chat-flair-2";

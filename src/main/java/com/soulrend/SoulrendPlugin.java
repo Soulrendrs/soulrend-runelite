@@ -209,12 +209,6 @@ public class SoulrendPlugin extends Plugin {
 	 * because a hop is not the logout that flushes the hiscores.
 	 */
 	volatile long sessionLoginAtMs = StartProofRules.UNKNOWN_LOGIN;
-	/** Account progress (quest points, CAs, diaries) as the site last accepted it — see AccountProgress. */
-	final Map<String, Integer> lastSentProgress = new LinkedHashMap<>();
-	/** Finished-quest count behind the list the site last accepted — the list is re-sent when it moves. */
-	volatile Integer lastSentQuestCount;
-	/** CA points behind the task list the site last accepted — the list is re-read when it moves. */
-	volatile Integer lastSentCaPoints;
 	/** The in-game clan row the site last accepted ("name|rank|title|joined", or "" for none) — see pushGameClan. */
 	volatile String lastSentGameClan;
 	/** Consecutive checks that found no clan settings. Two in a row means no clan, not "still loading". */
@@ -503,7 +497,6 @@ public class SoulrendPlugin extends Plugin {
 
 	// Compiled once: these run per chat line, per XP drop and per LMS tick.
 	static final Pattern MARKUP_TAG = Pattern.compile("<[^>]*>");
-	static final Pattern NON_DIGIT = Pattern.compile("[^0-9]");
 
 	/** A chat line with its styling removed, ready to parse. Null-safe: an absent line is "". */
 	static String stripChatTags(String msg) {
@@ -527,16 +520,6 @@ public class SoulrendPlugin extends Plugin {
 	// it asserted the same invented sentence: written from the same memory as the pattern, so it
 	// agreed with the bug rather than with the game. The test now uses the real line.
 	// → chat-patterns.json "level.up" (ChatPatterns).
-
-	// Achievement-diary tier completion, e.g. "Congratulations! You have completed all of the
-	// easy tasks in the Ardougne area." Fires exactly once per account per tier, at the moment
-	// the final task is done — so it can't re-trigger for tiers finished before an event.
-	// → chat-patterns.json "diary.complete" (ChatPatterns).
-	// The diary completion line is emitted on more than one chat channel, so onChatMessage sees it
-	// twice; dedup by (area|tier) so we announce + credit once. The line never legitimately
-	// re-fires (once per account per tier), so this only needs to span the same-tick echo.
-	// DIARY_DEDUP_MS = 15_000, inlined at its one use.
-	final Map<String, Long> lastDiaryHandledAt = new HashMap<>();
 
 	// Quest completions come off the quest scroll (InterfaceID.QUESTSCROLL), whose QUEST_TITLE is
 	// the "You have completed <Quest>!" line. Same signal RuneLite's screenshot plugin keys off.
@@ -1076,73 +1059,9 @@ public class SoulrendPlugin extends Plugin {
 			safely("retryPendingSubmissions", this::retryPendingSubmissions);
 
 			safely("pruneDedupMap", this::pruneDedupMap);
-			safely("pushAccountProgress", this::pushAccountProgress);
 			safely("pushGameClan", this::pushGameClan);
 			safely("pushGuestChannel", this::pushGuestChannel);
 		}, 30, 30, TimeUnit.SECONDS));
-	}
-
-	/**
-	 * Quest points, combat-achievement points/tier and diary counts → the site (AccountProgress).
-	 *
-	 * <p>Sampled on the client thread, diffed against what we last sent, and pushed only when
-	 * something moved — which for most logins is nothing at all, so the steady state costs one
-	 * varbit read and no request. The sample itself refuses to report an account that reads as all
-	 * zeroes, which is what the client looks like for the first few ticks after login.
-	 *
-	 * <p>Cleared on logout with the rest of the per-account state: the next login may be an alt, and
-	 * its progress is not this one's.
-	 */
-	void pushAccountProgress() {
-		var cfg = pluginConfig;
-		if (!apiClient.isConfigured() || !loggedIn() || cfg == null) return;
-		clientThread.invoke(() -> {
-			var sampled = AccountProgress.sample(client);
-			if (sampled.isEmpty()) return;
-			var changed = new LinkedHashMap<String, Integer>();
-			for (var e : sampled.entrySet()) {
-				var sent = lastSentProgress.get(e.getKey());
-				if (sent == null || !sent.equals(e.getValue())) changed.put(e.getKey(), e.getValue());
-			}
-
-			// The quest LIST rides along whenever the number of finished quests moves — that's the
-			// only thing that can change what the list says, and hashing 200 names every half minute
-			// to learn the same thing would be work for nothing.
-			var questsNow = sampled.get("questsCompleted");
-			var questsMoved = questsNow != null && !questsNow.equals(lastSentQuestCount);
-			var quests = questsMoved ? AccountProgress.quests(client) : null;
-
-			// Combat tasks, same rule: the points total is the only thing that can change which
-			// tasks are done, so the bits are re-read when it moves. We send the raw varps and the
-			// total; the site decodes them against its catalogue and discards the lot if they don't
-			// reconcile, so a layout change can't produce a wrong list here or there.
-			var caNow = sampled.get("caPoints");
-			var caMoved = caNow != null && caNow > 0 && !caNow.equals(lastSentCaPoints);
-			var caVarps = caMoved && cfg.caVarps != null
-					? AccountProgress.combatVarps(client, cfg.caVarps)
-					: null;
-			// Say which half is quiet when nothing lands: a site that never asked for the varps and a
-			// client that read none of them look identical from the profile page.
-			if (caMoved && cfg.caVarps == null) log.info("CA varps: this site asked for none");
-			else if (caVarps != null) log.info("CA varps: read {} at {} points", caVarps.size(), caNow);
-			int caPointsNow = caNow == null ? 0 : caNow;
-
-			if (changed.isEmpty() && quests == null && (caVarps == null || caVarps.isEmpty())) return;
-			submit(() -> {
-				try {
-					// One request each: the endpoint takes a category at a time, and these two move
-					// independently.
-					apiClient.submitProgress(changed, quests != null ? "quest" : null, quests);
-					lastSentProgress.putAll(changed);
-					if (quests != null) lastSentQuestCount = questsNow;
-					if (caVarps != null && !caVarps.isEmpty()) {
-						apiClient.submitProgress(emptyMap(), null, null, caVarps, caPointsNow);
-						lastSentCaPoints = caNow;
-					}
-				} catch (IOException e) {
-				}
-			});
-		});
 	}
 
 	/**
@@ -1796,7 +1715,6 @@ public class SoulrendPlugin extends Plugin {
 			lootingBagWatchSource = null;
 			lootingBagWatchBase = null;
 		}
-		trackLmsTick();
 	}
 
 	/** Re-evaluate push scope from the executor. */
@@ -1821,70 +1739,6 @@ public class SoulrendPlugin extends Plugin {
 			if (client.getVarbitValue(slot) > 0) n++;
 		}
 		return n;
-	}
-
-	/* ------------------------- LMS placement tracking ------------------------- */
-	// Last Man Standing is "BR" (battle royale) in the cache. While the BR_INGAME varbit is up
-	// we sample the HUD's survivor counter every tick; dying while it reads N means we placed
-	// Nth (we were one of the N still standing). Winning never fires our death — the game just
-	// ends — so a session that closes with the last reading at "1 survivor" is a win.
-	volatile boolean lmsInGame;
-	volatile int lmsSurvivors;
-	volatile int lmsKills;
-	volatile boolean lmsPlacementRecorded; // one placement per game
-	volatile int lmsEndedTick = -100;
-	// The game's own word for a win, printed as the game ends. The survivor-counter inference below
-	// missed wins whenever the counter wasn't sampled in time (it can read 0, or stay at 3 when the
-	// final kills land in one tick) — a reported LMS win that never reached its tile.
-	// "You are victorious!" → chat-patterns.json "lms.victory" (ChatPatterns).
-
-	void trackLmsTick() {
-		var inGame = client.getVarbitValue(VarbitID.BR_INGAME) == 1;
-		if (inGame) {
-			if (!lmsInGame) {
-				lmsInGame = true;
-				lmsPlacementRecorded = false;
-				lmsSurvivors = 0;
-				lmsKills = 0;
-			}
-			var survivors = client.getWidget(InterfaceID.BrOverlay.SURVIVOR_COUNT);
-			if (survivors != null && !survivors.isHidden()) {
-				int n = parseLeadingInt(survivors.getText());
-				if (n > 0) lmsSurvivors = n;
-			}
-			lmsKills = client.getVarbitValue(VarbitID.BR_KILLCOUNT);
-		} else if (lmsInGame) {
-			lmsInGame = false;
-			lmsEndedTick = client.getTickCount();
-			// Game ended without us dying (a death records placement via onActorDeath). A win fires no
-			// death — the game just ends. The last survivor reading is usually 1, but landing the final
-			// kill can end the game before a tick samples "1", leaving a stale 2. So treat "ended in the
-			// final duel (1 or 2 left) without ever dying" as a win; 3+ still standing means an x-log /
-			// spectate exit and records nothing. (0 = never got a reading — ambiguous, skip.)
-			if (!lmsPlacementRecorded && lmsSurvivors >= 1 && lmsSurvivors <= 2) recordLmsPlacement(1);
-		}
-	}
-
-	/**
-	 * Submits a qualifying LMS finish to every LMS tile whose placement cap covers it,
-	 * with a baked "Placed Nth — K kills" proof screenshot. Runs at most once per game.
-	 */
-	void recordLmsPlacement(int placement) {
-		lmsPlacementRecorded = true;
-		if (!live()) return;
-		emit(rules.event("lms", RuleEngine.named(), placement, ordinal(placement), null, "place", placement, "kills", lmsKills));
-	}
-
-	static String ordinal(int n) {
-		int m = n % 100, d = n % 10;
-		return n + (m >= 11 && m <= 13 || d < 1 || d > 3 ? "th" : d == 1 ? "st" : d == 2 ? "nd" : "rd");
-	}
-
-	/** Digits of a widget text like "5" or "Survivors: 5" (tags stripped); -1 when unparseable. */
-	static int parseLeadingInt(String text) {
-		if (text == null) return -1;
-		var digits = NON_DIGIT.matcher(MARKUP_TAG.matcher(text).replaceAll("")).replaceAll("");
-		return digits.isEmpty() || digits.length() > 3 ? -1 : Integer.parseInt(digits);
 	}
 
 	@Subscribe
@@ -1978,9 +1832,6 @@ public class SoulrendPlugin extends Plugin {
 			identityStampRetries = 0;
 			// Progress is per ACCOUNT: the next login may be an alt, whose quest points are not
 			// this one's — so the diff starts from nothing again.
-			lastSentProgress.clear();
-			lastSentQuestCount = null;
-			lastSentCaPoints = null;
 			lastSentGameClan = null;
 			gameClanMissingChecks = 0;
 			gameClanRetryAt = 0;
@@ -1995,9 +1846,6 @@ public class SoulrendPlugin extends Plugin {
 			// Nothing is attacking a logged-out player, and whatever was is not attacking the next
 			// account either.
 			deathAttribution.clear();
-			// A game cut short by a logout is over: without this the next login's first tick read
-			// "left the final duel without dying" and filed a win for a game nobody finished.
-			lmsInGame = false;
 			// "Already announced" is per account: an alt's first of the same task or quest is news.
 			notifiedCaTasks.clear();
 			announcedQuests.clear();
@@ -2475,7 +2323,7 @@ public class SoulrendPlugin extends Plugin {
 	void onLootReceived(LootReceived event) {
 		// Minigame loot isn't real — an LMS kill "drops" the victim's throwaway loadout — so never
 		// post it to the drops channel or feed it to any bingo tile (drop/value/rare-drop).
-		if (lmsInGame || isExcludedPlayerLoot(event.getType(), event.getName())) return;
+		if (isExcludedPlayerLoot(event.getType(), event.getName())) return;
 		// The ToA chest: by now the raid level has taken any failed timer's cut.
 		if (!heldToaRuns.isEmpty() && event.getName() != null && RaidGates.isToa(event.getName())) judgeHeldToaRuns(raidLevelNow());
 		// Classify supported loot without exposing player names or loot-key contents.
@@ -2686,9 +2534,6 @@ public class SoulrendPlugin extends Plugin {
 			var stripped = MARKUP_TAG.matcher(msg).replaceAll("");
 			if (ChatPatterns.full("pickpocket", stripped) != null) pickpocketTick = client.getTickCount();
 			noteChestDropLine(stripped);
-			// LMS win: the line arrives as the game ends, with BR_INGAME up or just cleared.
-			if (ChatPatterns.full("lms.victory", stripped.trim()) != null && !lmsPlacementRecorded
-					&& (lmsInGame || client.getTickCount() - lmsEndedTick <= 5)) recordLmsPlacement(1);
 			var larran = ChatPatterns.full("chest.larran", stripped);
 			if (larran != null) onLarranChestOpened(larran.group("size"));
 			if (ChatPatterns.mayMatch("drop.clan_broadcast", msg) || ChatPatterns.mayMatch("drop.personal", msg)) {
@@ -2827,28 +2672,6 @@ public class SoulrendPlugin extends Plugin {
 				// highlight feed and the recap counter both need that answer whether or not this
 				// player has the achievements channel switched on.
 				pendingCaTasks.add(new PendingCaTask(caTier, caTask));
-			}
-		}
-		// Achievement-diary tier completions — announce to the clan achievements channel and
-		// credit any diary bingo tiles. The line fires exactly once per account per tier.
-		var diaryMatcher = find("diary.complete", plain);
-		if (diaryMatcher != null) {
-			var tier = diaryMatcher.group("tier").trim();
-			tier = Character.toUpperCase(tier.charAt(0)) + tier.substring(1).toLowerCase();
-			var area = diaryMatcher.group("area").trim();
-			// The game emits this completion line on more than one chat channel (e.g. GAMEMESSAGE
-			// + SPAM), so onChatMessage sees it twice — dedup by (area, tier) or we'd double-post
-			// the announcement AND double-credit the tile. The line can't legitimately re-fire
-			// (once per account per tier ever), so a short window is safe.
-			if (claim(lastDiaryHandledAt, (area + "|" + tier).toLowerCase(ROOT), now(),
-					15_000 /* DIARY_DEDUP_MS */)) {
-				// Rare (once per account per tier) — a breadcrumb so client.log shows the parse
-				// even when no tile matches.
-				maybeNotifyDiaryCompletion(area, tier);
-				recordFeedMoment(new Moment("diary", null, area, 1, null, null, null, null, null, tier,
-						now(), ("diary|" + area + "|" + tier).toLowerCase(ROOT)));
-				// Retired as a RuneLite bingo evidence source; historical site records remain unchanged.
-				creditDiaryTiles(area, tier);
 			}
 		}
 		// Level milestones. The level-up message fires once when the level is reached, so no
@@ -4925,13 +4748,6 @@ public class SoulrendPlugin extends Plugin {
 		return apiClient != null && apiClient.isConfigured() && pluginConfig == null && lastConfigAttemptAt == 0;
 	}
 
-	// Site-served re-wordings of chat lines (see ChatPatterns). The last good answer is saved with the
-	// config, so a fix survives a restart before the site answers.
-	boolean chatPatternsSeeded;
-	long chatPatternsFetchedAt;
-	ChatPatterns.OverridesResponse chatPatternsApplied;
-	static final long CHAT_PATTERNS_EVERY_MS = 30 * 60_000L;
-
 	/** The sidebar uses plain account names; keep its existing data interface. */
 	ChatFlair.Entry flairOf(String rsn) {
 		return null;
@@ -4939,28 +4755,6 @@ public class SoulrendPlugin extends Plugin {
 
 	boolean opaqueChatbox() {
 		return !client.isResized() || client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) == 0;
-	}
-
-	/** Config-poll thread only — never the client thread: it may hit disk and the network. */
-	void maybeRefreshChatPatterns(PluginConfigResponse cfg) {
-		if (cfg == null) return;
-		var rc = responseCache;
-		if (!chatPatternsSeeded && rc != null) {
-			chatPatternsSeeded = true;
-			adoptChatPatterns(apiClient.seedFromDisk(rc.load(ResponseDiskCache.CHAT_PATTERNS),
-					ChatPatterns.OverridesResponse.class));
-		}
-		var at = now();
-		if (at - chatPatternsFetchedAt < CHAT_PATTERNS_EVERY_MS) return;
-		chatPatternsFetchedAt = at;
-		adoptChatPatterns(apiClient.fetchChatPatterns());
-	}
-
-	/** Apply a fresh override set. A 304 hands back the same object, which is already live. */
-	void adoptChatPatterns(ChatPatterns.OverridesResponse res) {
-		if (res == null || res == chatPatternsApplied) return;
-		chatPatternsApplied = res;
-		for (var why : ChatPatterns.applyOverrides(res.overrides)) log.warn("Pattern override rejected: {}", why);
 	}
 
 	void refreshConfig() {
@@ -5224,7 +5018,6 @@ public class SoulrendPlugin extends Plugin {
 			// connection-failure streak and announce recovery if we'd nagged.
 			noteConnectionOk();
 			adoptResolvedClan(fresh);
-			maybeRefreshChatPatterns(fresh);
 			// Also without a board: the rule table carries the rare-drop screenshot gate. A failed fetch
 			// keeps the last table (a blip must not stop tracking); the site rejects any tile it no longer has.
 			var table = fresh != null ? apiClient.fetchRules() : null;
@@ -6128,17 +5921,12 @@ public class SoulrendPlugin extends Plugin {
 	long ownDeathAt;
 
 	/**
-	 * Our own death: LMS placement, the recap counter, the clan feed and the deaths channel. From
+	 * Our own death: the recap counter, the clan feed and the deaths channel. From
 	 * ActorDeath, or from "Oh dear, you are dead!" for a scripted death that fires none (the
 	 * Colosseum's doom).
 	 */
 	void ownDeath() {
 		ownDeathAt = now();
-		// LMS: dying while the BR HUD reads N survivors means we placed Nth. Record before
-		// the notification gates — placement tracking is independent of death notifications.
-		// A counter never read (0) is an unknown place, not 2nd: guessing 2nd credited top-2
-		// tiles for deaths that could have been anywhere in the game.
-		if (lmsInGame && !lmsPlacementRecorded && lmsSurvivors > 0) recordLmsPlacement(Math.max(lmsSurvivors, 2));
 		// Recap counter — count the death for the "Wipe Magnet" superlative even if death
 		// notifications are off (still gated on an active event inside).
 		recordEventDeath();
@@ -6785,24 +6573,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 	/**
-	 * Posts an achievement-diary tier completion to the clan achievements
-	 * channel with a screenshot of the moment, like a combat task.
-	 */
-	void maybeNotifyDiaryCompletion(String area, String tier) {
-		var me = me();
-		if (me == null || !me.diaries) return;
-		postWithScreenshot("diaries", facts("diary").put("area", area)
-				.put("tier", tier), "soulrend-diary.png");
-	}
-
-	/** Diary tiles: the site sent each tile's selectors as "area tier" keys, "*" for Any on either side. */
-	void creditDiaryTiles(String area, String tier) {
-		if (trackingOff()) return;
-		String a = RuleEngine.key(area), t = RuleEngine.key(tier);
-		emit(rules.event("diary", RuleEngine.named(a + " " + t, "* " + t, a + " *", "* *"), 0, null, null, "what", area + " " + tier));
-	}
-
-	/**
 	 * Combat Achievement tiles: the task's name or "any &lt;tier&gt;". The site counts a task once per tile
 	 * off its live proofs, so a "Repeat completion" re-fire can't farm a wildcard tile.
 	 */
@@ -7182,36 +6952,6 @@ public class SoulrendPlugin extends Plugin {
 	void announce(NotifyFacts f, boolean shot) {
 		if (shot) postWithScreenshot("milestones", f, "soulrend-post.png");
 		else apiClient.postNotification("milestones", null, f, null, null);
-	}
-
-	final GrandExchangeOfferState[] geSlots = new GrandExchangeOfferState[8];
-
-	/** A finished Grand Exchange offer, when the player turned these on. A slot's first sighting is its baseline. */
-	@Subscribe
-	void onGrandExchangeOfferChanged(GrandExchangeOfferChanged e) {
-		var o = e.getOffer();
-		int slot = e.getSlot();
-		if (o == null || slot < 0 || slot >= geSlots.length) return;
-		GrandExchangeOfferState was = geSlots[slot], s = o.getState();
-		geSlots[slot] = s;
-		var me = me();
-		var min = me == null || me.on == null ? null : me.on.get("ge");
-		if (min == null || was == null || was == s || s != GrandExchangeOfferState.BOUGHT && s != GrandExchangeOfferState.SOLD
-			|| o.getSpent() < min || !announceBudget()) return;
-		announce(facts("ge").put("item", itemManager.getItemComposition(o.getItemId()).getName())
-			.put("itemId", o.getItemId()).put("qty", o.getQuantitySold()).put("value", o.getSpent())
-			.flag("sold", s == GrandExchangeOfferState.SOLD), true);
-	}
-
-	/** Another plugin asking for a post: namespace "soulrend", name "announce", data {source, text}. The site keeps the player's allow-list. */
-	@Subscribe
-	void onPluginMessage(PluginMessage m) {
-		var me = me();
-		Object src = m.getData().get("source"), text = m.getData().get("text");
-		if (!"soulrend".equals(m.getNamespace()) || !"announce".equals(m.getName()) || me == null || me.on == null
-			|| !me.on.containsKey("ext") || !(src instanceof String) || !(text instanceof String) || !announceBudget()) return;
-		apiClient.postNotification("milestones", null, facts("ext")
-			.put("source", (String) src).put("text", (String) text), null, null);
 	}
 
 	Me me() {
