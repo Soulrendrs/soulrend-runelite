@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired server-driven panel": r"\b(?:UiView|LookupSuggestions|SearchAliases|ClanChoiceRenderer|fetchUi|postUi|uiRequest|uiHost|lookupNames|supportsPluginUi)\b",
     "retired chat feed": r"\b(?:FeedList|feedPush|feedLine|feedHeldFlush|flushFeedHeld|feedView|feedRead|renderFeed|feedArgs|chatFeed)\b",
     "retired supporter cosmetics": r"\b(?:ChatFlair|GradientLabel|tenureSprite|tenureArt|tenureInk|tenureStep|TENURE_\w+|flairOf|flairChanged|boostNameStops|boostNameDarkStops|boostLevel|CHAT_FLAIR)\b",
     "retired starting-location proof": r"\b(?:StartProof\w*|startProof\w*|captureStartProof\w*|needsStartProof|autoStartShot\w*|startSpotGuide|submitStartProof|START_PROOF_REQUIRED|sessionLoginAtMs|maybeAutoStartProof|maybeNudgeStartProof|warnStartProofBeforeCredit)\b",

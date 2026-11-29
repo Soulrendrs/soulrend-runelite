@@ -179,3 +179,7 @@ Removed periodic reads and uploads of in-game clan rank/title/join-date and gues
 ### Wave 5A — chat relay and feed retirement
 
 Deleted the inherited chat-feed list renderer, its remote row/lock/reaction handlers, feed tab, chatbox relay and rate limiter, and feed configuration. Native event highlights and the Soulrend notification inbox are distinct and retained. Local game-message parsing and local status notifications remain.
+
+### Wave 5A — server-driven panel retirement
+
+Removed the old JSON view renderer, lookup and name-list collection, server-defined UI action endpoints, clan selector and their fixtures/tests. The sidebar now uses its native bingo event/board read path, retains the item and skill managers directly, retains its notification inbox and bundled sound controls, and refreshes on the native invalidation path with periodic HTTP fallback.

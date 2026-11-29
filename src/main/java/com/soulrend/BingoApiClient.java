@@ -1234,30 +1234,6 @@ public class BingoApiClient {
 		}
 	}
 
-	/**
-	 * One panel view ({@code plugin-ui}, {@link UiView}): {@code GET /api/plugin/ui?v=view&args}, plus
-	 * {@code clan}, the clan the panel is on. The token and X-RSN go with it: "Compare with me" and the
-	 * goals are about the character being played — except while that character is paused, when nothing
-	 * names it. Null on any failure. Blocking; off the EDT.
-	 */
-	JsonObject fetchUi(String view, Map<String, String> args, String clan) {
-		var url = HttpUrl.get(rootUrl("/api/plugin/ui")).newBuilder().addQueryParameter("v", view);
-		args.forEach(url::addQueryParameter);
-		if (clan != null && !clan.isEmpty()) url.addQueryParameter("clan", clan);
-		return getOrNull(uiRequest(url.build().toString()).get(), JsonObject.class);
-	}
-
-	/** {@code POST /api/plugin/ui}: one of a view's actions, answered with the view to show next. */
-	JsonObject postUi(String act, Map<String, String> args, Map<String, String> fields) {
-		if ("chat-send".equals(act)) return null;
-		return getOrNull(uiRequest(rootUrl("/api/plugin/ui")).post(json(obj("act", act, "args", strings(args), "fields", strings(fields)))), JsonObject.class);
-	}
-
-	static JsonObject strings(Map<String, String> map) {
-		var o = new JsonObject();
-		map.forEach(o::addProperty);
-		return o;
-	}
 
 	/** A page on the site this plugin talks to: a view's link names a path, never a host. */
 	String siteLink(String path) {
@@ -1396,10 +1372,6 @@ public class BingoApiClient {
 		return out;
 	}
 
-	Request.Builder uiRequest(String url) {
-		// The panel draws the Feed tab: the site's clan card can keep its drop log short.
-		return (accountPaused ? publicRequest(url) : authedRequest(url)).header("X-Soulrend-Feed-Tab", "1").header("X-Soulrend-Panel-Images", "1").header("X-Soulrend-Tab-Links", "2").header("X-Soulrend-Glyphs", "1");
-	}
 
 	/**
 	 * Where to run a fetch a person is waiting on (a lookup, a compare, a log page).

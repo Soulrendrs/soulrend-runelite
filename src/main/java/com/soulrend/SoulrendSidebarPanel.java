@@ -5,13 +5,10 @@ import static java.util.Collections.*;
 import static javax.swing.SwingUtilities.invokeLater;
 import static net.runelite.client.ui.ColorScheme.*;
 import com.soulrend.SoulrendSidebarDataSource.*;
-import lombok.Setter;
-import com.google.gson.JsonObject;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.*;
 import javax.swing.*;
 import javax.swing.Timer;
@@ -20,7 +17,6 @@ import javax.swing.plaf.basic.*;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.ui.*;
 import net.runelite.client.util.LinkBrowser;
-import net.runelite.client.ui.components.PluginErrorPanel;
 import net.runelite.client.game.*;
 
 import static com.soulrend.Ui.*;
@@ -32,22 +28,12 @@ import static java.awt.BorderLayout.*;
 import net.runelite.client.config.ConfigManager;
 import java.util.function.*;
 
-/**
- * The side panel. What it holds natively is what only this client has: signing in, the account line,
- * the clan picker, the tab strip, the Lookup search box, settings and banner sounds, and the starting
- * shot. Everything to look at — the Clan tab's events and boards, You, what Lookup found — is a view
- * the site builds and {@link UiView} draws. An auto-refresh runs only while the panel is open.
- *
- * <p><b>Threading:</b> all Swing mutation stays on the EDT; the config re-read and the views' fetches
- * run off it and hand back via invokeLater. {@link Singleton} — one toolbar panel.</p>
- */
+/** Native bingo sidebar and account-wide notification inbox. Swing mutations run on the EDT. */
 @Slf4j
 @Singleton
 public class SoulrendSidebarPanel extends PluginPanel {
 	/** Auto-refresh cadence while the panel is open. Mirrors the plugin's other polls. */
 	static final int POLL_INTERVAL_MS = 15_000;
-	/** While the live push is up, one poll per this many ticks (5 minutes). */
-	static final int PUSH_SAFETY_TICKS = 20;
 
 
 	// Soulrend theme for the interactive widgets: flat dark surfaces with the gold/orange accent the
@@ -63,56 +49,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	final SoulrendSidebarDataSource data;
 
-	// ---- Tabs: Clan · You · Lookup ----------------------------------------------------------------
-	// Clan is everything the panel always was — `content` below, untouched. You and Lookup are views
-	// the site builds (UiView), and only exist once the site has answered: until then the strip hides
-	// and the Clan tab says it can't reach the site, with the sound lists under it (renderEmpty).
-	enum Tab { CLAN, NOTIFICATIONS, YOU, LOOKUP, SETTINGS }
+	enum Tab { CLAN, NOTIFICATIONS }
 	Tab tab = CLAN;
-	/** Whether the strip is showing, i.e. signed in to a site that serves player cards. */
-	boolean tabsOn;
-	// Holds ONLY the selected tab's panel. A CardLayout sized every tab to the tallest one — usually
-	// Clan mid-event — and BoxLayout spread that extra height through the You card: log bars drifted
-	// apart and the grids were squeezed until their last row clipped.
 	final JPanel tabBody = new JPanel(new BorderLayout());
-	final JPanel tabStrip = new JPanel(new GridBagLayout());
-	final Map<Tab, JLabel> tabLabels = new EnumMap<>(Tab.class);
-	final JPanel lookupPanel = column();
-	/** Lookup is for a player or a clan; this says which the search box means. */
-	boolean lookupClans;
-	/** Players | Clans, redrawn when the mode changes (styleLookupModes). */
-	final JPanel lookupModes = column();
-	Boolean lookupModesShown;
-	/** The site-built views: the Clan tab, the You tab, and what Lookup found. */
-	final UiView clanView;
-	final UiView youView;
-	final UiView lookupView;
-	final UiView[] views;
-	/** Whose card You holds. */
-	String youRsn;
-	/** The Clan tab has asked for its view since it was last reset (sign-in, a clan switch). */
-	boolean clanShown;
-	/** When the Clan tab last asked the site, so a burst of repaints asks once. */
-	long clanAskedAt;
-	/** ⚙: syncing and this client's own settings — profile sync, roster sync for admins, sounds. */
-	final JPanel settingsPanel = column();
 	final SoulrendNotificationPanel notificationPanel;
-	final JPanel lookupRecentRow = column();
-	final JTextField lookupSearch = new JTextField();
-	/** Fills in names as you type in {@link #lookupSearch}; built with the tab bodies. */
-	LookupSuggestions lookupCompleter;
-	final JLabel lookupClear = new JLabel(new GlyphIcon(CLOSE, 10, MUTED));
-	final JPanel lookupBox = new JPanel(new BorderLayout(6, 0));
-	/** Newest first, at most five, this session only. */
-	final LinkedList<String> recentLookups = new LinkedList<>();
-	/** The clan dropdown is wanted by the clan logic AND only shown on the Clan tab. */
-	boolean pickerWanted;
-
-	// Header controls (persistent across state changes).
-	// Which clan the plugin is pointed at. One Soulrend serves every clan and a person can hold seats in
-	// several, so this is a real choice rather than a filter over data we already have: picking here
-	// re-addresses everything the plugin does — board, stat pushes, submissions, notifications.
-	final JComboBox<ClanChoice> clanPicker = new JComboBox<>();
+	final ItemManager items;
+	final SkillIconManager skills;
 	final JButton refreshButton = new JButton("Refresh");
 	final JButton inboxButton = new JButton(new GlyphIcon(BELL, 15));
 	long nextNotificationCountAt;
@@ -165,8 +107,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final Timer autoRefresh;
 
 
-	// Guards against ActionEvents fired while we rebuild the combo model.
-	boolean rebuildingPicker;
 
 	/**
 	 * The executor for fetches somebody clicked and is now watching a spinner for — off RuneLite's
@@ -186,9 +126,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		this.notificationPanel = new SoulrendNotificationPanel(this, apiClient);
 		this.configManager = configManager;
 		this.executor = executor;
-		// Item and boss icons for the player card: the managers are null in tests that build the panel by hand.
-		Supplier<UiView> view = () -> new UiView(uiHost(), itemManager, spriteManager, skillIconManager);
-		views = new UiView[]{clanView = view.get(), youView = view.get(), lookupView = view.get()};
+		this.items = itemManager;
+		this.skills = skillIconManager;
 
 		setLayout(new BorderLayout());
 		setBorder(createEmptyBorder(BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET));
@@ -197,17 +136,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		add(buildHeader(), NORTH);
 		SlimScrollBarUI.applyTo(getWrappedPanel());
 
-		buildTabBodies();
 		tabBody.setBackground(DARK_GRAY_COLOR);
 		tabBody.add(content, NORTH);
 		add(tabBody, CENTER);
 
 		autoRefresh = new Timer(POLL_INTERVAL_MS, e -> {
-			// With the live push up, a push asks for the board when it moves (boardChanged) and "2m ago"
-			// times tick locally (UiView), so the timer is only a safety net: every 5 minutes.
 			refreshNotificationCountIfDue();
 			refreshDeviceSessionIfDue();
-			if (!typingInSearch() && (!pushLive.getAsBoolean() || ++quietTicks % PUSH_SAFETY_TICKS == 0)) refresh(); // the view redraws only if the site's answer changed
+			refresh();
 		});
 		autoRefresh.setCoalesce(true);
 
@@ -301,453 +237,21 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		addAll(top, titleRow, gap(6), signInRow, accountRowPanel);
 		header.add(top, NORTH);
 
-		// Clan filter — selecting a clan re-renders from the held snapshot (no refetch).
-		styleCombo(clanPicker);
-		clanPicker.setRenderer(new ClanChoiceRenderer());
-		clanPicker.setFocusable(false);
-		clanPicker.addActionListener(e -> {
-			if (rebuildingPicker) return;
-			var sel = (ClanChoice) clanPicker.getSelectedItem();
-			if (sel == null || sel.slug.equals(data.chosenClan())) return;
-			switchClan(sel.slug);
-		});
-		var south = new JPanel(new BorderLayout(0, 8));
-		south.setBackground(DARK_GRAY_COLOR);
-		south.add(buildTabStrip(), NORTH);
-		south.add(clanPicker, SOUTH);
-		header.add(south, SOUTH);
-
 		return header;
-	}
-
-	/**
-	 * Address another clan. Not a filter over a snapshot we already hold — the other clan's board lives
-	 * on the site, so this hands the choice to the plugin (which persists it and re-addresses the
-	 * client) and shows the loading state until the answer comes back.
-	 *
-	 * <p>No refresh() here on purpose. The source renders from the config the plugin holds, and that
-	 * config is still the old clan's until the refetch lands — refreshing now would repaint the clan
-	 * they just switched away from. The plugin repaints once it has the new answer.</p>
-	 */
-	void switchClan(String slug) {
-		clanShown = false; // another clan's events are a different list — start at the top
-		data.chooseClan(slug);
-		renderLoading();
-	}
-
-	// ---- Tabs ---------------------------------------------------------------------------------------
-
-	JPanel buildTabStrip() {
-		tabStrip.setBackground(DARK_GRAY_COLOR);
-		var gc = new GridBagConstraints();
-		gc.fill = GridBagConstraints.BOTH;
-		gc.gridy = 0;
-		for (var t : Tab.values()) {
-			JLabel label;
-			if (t == NOTIFICATIONS) {
-				label = new JLabel(new GlyphIcon(BELL, 13), SwingConstants.CENTER);
-				label.setToolTipText("Notifications");
-				label.setPreferredSize(new Dimension(34, label.getPreferredSize().height));
-				gc.weightx = 0;
-			} else if (t == SETTINGS) {
-				// An icon, not a fourth word: three named tabs and a narrow gear keep the strip calm.
-				label = new JLabel(new GlyphIcon(GEAR, 13), SwingConstants.CENTER);
-				label.setToolTipText("Syncing and settings");
-				label.setPreferredSize(new Dimension(34, label.getPreferredSize().height));
-				gc.weightx = 0;
-			} else {
-				label = new ClipLabel(t.name().charAt(0) + t.name().substring(1).toLowerCase(), SwingConstants.CENTER);
-				label.setFont(SMALL);
-				gc.weightx = 1;
-			}
-			tabLabels.put(t, onClick(label, () -> {
-				if (tabsOn) selectTab(t);
-			}));
-			gc.gridx = t.ordinal();
-			tabStrip.add(label, gc);
-		}
-		styleTabs();
-		tabStrip.setVisible(false);
-		return tabStrip;
-	}
-
-	/** A creator space is not a clan: its tab says "Space". Follows the config on every refresh. EDT. */
-	void relabelClanTab() {
-		var label = tabLabels.get(CLAN);
-		if (label == null) return;
-		var space = data.activeIsSpace();
-		var text = space ? "Space" : "Clan";
-		if (!text.equals(label.getText())) {
-			label.setText(text);
-			label.setToolTipText(space ? "This creator's space and events" : null);
-		}
-	}
-
-	/** Selected: white with an orange underline. The rest: grey over a hairline; all greyed while signed out. */
-	void styleTabs() {
-		for (var e : tabLabels.entrySet()) {
-			var on = tabsOn && e.getKey() == tab;
-			e.getValue().setForeground(on ? WHITE : tabsOn ? MUTED : MEDIUM_GRAY_COLOR);
-			e.getValue().setBorder(createCompoundBorder(
-				createMatteBorder(0, 0, on ? 2 : 1, 0, on ? BRAND_ORANGE : MEDIUM_GRAY_COLOR),
-				createEmptyBorder(4, 0, on ? 3 : 4, 0)));
-		}
-	}
-
-	void buildTabBodies() {
-
-		// Our own field rather than RuneLite's IconTextField: that one draws typed text grey and a
-		// light-grey clear button with a red cross, neither of which can be restyled from outside.
-		styleSearch(lookupSearch);
-		lookupSearch.setBorder(createEmptyBorder());
-		lookupSearch.setToolTipText("A player's name — press Enter");
-		lookupSearch.addActionListener(e -> {
-			if (lookupClans) {
-				lookupView.show("clans", singletonMap("q", lookupSearch.getText().trim()), "Searching…");
-			} else showLookup(lookupSearch.getText());
-		});
-		onEdit(lookupSearch, () -> lookupClear.setVisible(!lookupSearch.getText().isEmpty()));
-		// Players only: clan names aren't in any list the game keeps.
-		lookupCompleter = new LookupSuggestions(lookupSearch, () -> !lookupClans,
-			() -> new ArrayList<>(recentLookups), data::myRsn, data::lookupNames);
-		lookupClear.setVisible(false);
-		lookupClear.setToolTipText("Clear");
-		onClick(lookupClear, () -> {
-			lookupSearch.setText("");
-			lookupSearch.requestFocusInWindow();
-			sayLookupHint();
-		});
-		lookupBox.setBackground(DARKER_GRAY_COLOR);
-		setBoxLine(MEDIUM_GRAY_COLOR);
-		lookupBox.add(small("Name", MUTED), WEST);
-		lookupBox.add(lookupSearch, CENTER);
-		lookupBox.add(lookupClear, EAST);
-		capH(left(lookupBox));
-		// Focus shows as the underline turning orange.
-		lookupSearch.addFocusListener(new FocusAdapter() {
-			public void focusGained(FocusEvent e) {
-				setBoxLine(BRAND_ORANGE);
-				lookupCompleter.refresh();
-			}
-
-			public void focusLost(FocusEvent e) {
-				setBoxLine(MEDIUM_GRAY_COLOR);
-			}
-		});
-
-		styleLookupModes();
-		addAll(lookupPanel, lookupModes, gap(6), lookupBox, gap(6), lookupRecentRow, lookupView);
-		lookupView.say(LOOKUP_HINT);
-	}
-
-	static final String LOOKUP_HINT = "Search a name — or right-click anyone in game and pick Soulrend.";
-
-	void setBoxLine(Color c) {
-		lookupBox.setBorder(createCompoundBorder(
-			createMatteBorder(0, 0, 1, 0, c),
-			createEmptyBorder(6, 8, 6, 8)));
-	}
-
-	/**
-	 * Signed in to a site that builds the panel's cards — the condition for the strip to show at all, and
-	 * for a lookup to open in the panel (false ⇒ the caller opens the browser instead).
-	 */
-	boolean playerCardsAvailable() {
-		return !api.needsSignIn() && data.supportsPluginUi();
-	}
-
-	/** Re-checked on every render: the config's answer brings the tabs, and sign-out takes them away. */
-	void updateTabStrip() {
-		relabelClanTab();
-		styleLookupModes();
-		var on = playerCardsAvailable();
-		// Signed out the strip still shows, greyed: there is more here once you sign in.
-		tabStrip.setVisible(on || api.needsSignIn());
-		if (on != tabsOn) {
-			tabsOn = on;
-			if (!on && tab != CLAN) selectTab(CLAN);
-			styleTabs();
-		}
-		applyPicker();
-	}
-
-	void setPickerWanted(boolean wanted) {
-		pickerWanted = wanted;
-		applyPicker();
-	}
-
-	void applyPicker() {
-		clanPicker.setVisible(pickerWanted && tab == CLAN);
 	}
 
 	void selectTab(Tab next) {
 		tab = next;
 		tabBody.removeAll();
-		tabBody.add(next == CLAN ? content : next == YOU ? youView : next == LOOKUP ? lookupPanel : next == NOTIFICATIONS ? notificationPanel : settingsPanel,
-			NORTH);
-		tabBody.revalidate();
-		styleTabs();
-		applyPicker();
-		if (next == YOU) {
-			renderYou(true);
-		} else if (next == NOTIFICATIONS) notificationPanel.refresh(true);
-		else if (next == SETTINGS) renderSettings();
-		redraw(this);
+		tabBody.add(next == NOTIFICATIONS ? notificationPanel : content, NORTH);
+		if (next == NOTIFICATIONS) notificationPanel.refresh(true);
+		redraw(tabBody);
 	}
-
-	/** Look a character up in the Lookup tab — the right-click "Soulrend" entry lands here. */
-	void showLookup(String rawName) {
-		invokeLater(() -> {
-			var name = rawName == null ? "" : rawName.replace(' ', ' ').trim();
-			if (tab != LOOKUP) selectTab(LOOKUP);
-			if (name.isEmpty()) return;
-			if (lookupClans) setLookupMode(false);
-			lookupSearch.setText(name);
-			remember(name);
-			lookupView.show("player", singletonMap("rsn", name), "Looking up " + name + "…");
-		});
-	}
-
-	/** {@code fetch} on the interactive executor, then {@code then} with its answer on the EDT. */
-	/**
-	 * The last answer for each request (clan, character, live board, view and args), drawn the moment it's asked
-	 * for again while the fresh one is on its way — going back, or between tabs, is instant. Anything
-	 * sent to the site (a claim, a pin) may change every view, so it empties. EDT only.
-	 */
-	final Map<String, JsonObject> uiCache = BingoApiClient.capped(40, true);
-
 	<T> void async(Supplier<T> fetch, Consumer<T> then) {
 		interactive().execute(() -> {
 			var result = fetch.get();
 			invokeLater(() -> then.accept(result));
 		});
-	}
-
-	/**
-	 * Where the site-built views ({@link UiView}) fetch, post and send their clicks: the interactive
-	 * executor for the calls, the browser for the site's own pages, Lookup for a name or a clan.
-	 */
-	UiView.Host uiHost() {
-		return new UiView.Host() {
-			public void load(String view, Map<String, String> args, Consumer<JsonObject> done) {
-				var clan = data.activeClan();
-				var sent = withPins(args);
-				// The live board's id too: "event 0" (the board page's tiles, teams) means whichever board is live,
-				// so an answer kept for one board must never be drawn once another one is.
-				var key = clan + '|' + api.getCurrentRsn() + '|' + data.activeEventId() + '|' + view + '|' + new TreeMap<>(sent);
-				var seen = uiCache.get(key);
-				if (seen != null) done.accept(seen);
-				async(() -> api.fetchUi(view, sent, clan), v -> {
-					if (v != null) uiCache.put(key, v);
-					if (v != null || seen == null) done.accept(v); // a failed fetch leaves the remembered answer up
-				});
-			}
-
-			public void pin(int event, int tile, boolean on) {
-				uiCache.clear();
-				if (tile <= 0) {
-					data.unpinAll(event);
-				} else data.setTileTracked(event, tile, on);
-			}
-
-			public void switchClan(String slug) {
-				SoulrendSidebarPanel.this.switchClan(slug);
-			}
-
-
-			public long count(int tile) {
-				return data.tileCount(tile);
-			}
-
-			public String myName() {
-				return data.myRsn();
-			}
-
-			public void gameFocus() {
-				data.gameFocus();
-			}
-
-			public JComponent nativePart(String name) {
-				return null;
-			}
-
-			public void post(String act, Map<String, String> args, Map<String, String> fields, Consumer<JsonObject> done) {
-				uiCache.clear();
-				async(() -> api.postUi(act, args, fields), done);
-			}
-
-			public void site(String path) {
-				LinkBrowser.browse(api.siteLink(path));
-			}
-
-			public void image(String path, int w, int h, boolean motion, Consumer<Icon> done) {
-				// A picture already in hand lands now, not a frame later: a redraw doesn't blink it out and back.
-				api.thumb(path, w, h, motion, img -> {
-					if (SwingUtilities.isEventDispatchThread()) done.accept(img);
-					else invokeLater(() -> done.accept(img));
-				});
-			}
-
-			public void lookup(String rsn) {
-				showLookup(rsn);
-			}
-
-			public void clan(String slug) {
-				if (tab != LOOKUP) selectTab(LOOKUP);
-				setLookupMode(true);
-				lookupView.show("clan", singletonMap("slug", slug), "Loading the clan…");
-			}
-		};
-	}
-
-	/**
-	 * A view's args plus what only this client knows: whether the member picked this clan (rather than
-	 * Auto), and whether it can pin a tracker on the board here (in game, tracker on) and which tiles
-	 * it already has.
-	 */
-	Map<String, String> withPins(Map<String, String> args) {
-		var given = parseIntOr(args.get("event"), 0);
-		var event = given > 0 ? given : data.activeEventId();
-		var out = new HashMap<>(args);
-		out.put("chosen", data.chosenClan().isEmpty() ? "" : "1");
-		if (data.canTrackTiles(event, "1".equals(args.get("pre")))) {
-			out.put("track", "1");
-			var pins = new StringJoiner(",");
-			for (var id : data.pinnedTiles(event)) pins.add("" + id);
-			out.put("pins", pins.toString());
-		}
-		return out;
-	}
-
-	static int parseIntOr(String s, int fallback) {
-		try {
-			return Integer.parseInt(s);
-		} catch (NumberFormatException e) {
-			return fallback;
-		}
-	}
-
-	void remember(String name) {
-		recentLookups.removeIf(n -> Rsn.same(n, name));
-		recentLookups.addFirst(name);
-		while (recentLookups.size() > 5) recentLookups.removeLast();
-		lookupRecentRow.removeAll();
-		if (recentLookups.size() > 1) {
-			// Recent names as chips: a grey outline, one click looks them up again.
-			var wrap = left(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4)));
-			wrap.setBackground(DARK_GRAY_COLOR);
-			for (var n : recentLookups.subList(1, recentLookups.size())) {
-				var chip = new Round(new BorderLayout(), 3, null, MEDIUM_GRAY_COLOR, null);
-				chip.setBorder(createEmptyBorder(2, 6, 2, 6));
-				chip.add(small(plainText(n), LIGHT_GRAY_COLOR));
-				chip.setToolTipText(plainText("Look up " + n));
-				var slot = new JPanel(new BorderLayout());
-				slot.setOpaque(false);
-				slot.setBorder(createEmptyBorder(0, 0, 0, 4));
-				slot.add(onClick(chip, () -> showLookup(n)));
-				wrap.add(slot);
-			}
-			wrap.setMaximumSize(new Dimension(Integer.MAX_VALUE, wrap.getPreferredSize().height * 2));
-			addAll(lookupRecentRow, wrap, gap(6));
-		}
-		lookupRecentRow.revalidate();
-	}
-
-
-	/**
-	 * Your own card and goals. Opening the tab fetches them again; a refresh only notices a change of
-	 * character, so the card isn't rebuilt (and its open section reset) every few seconds.
-	 */
-	void renderYou(boolean refetch) {
-		var me = data.myRsn();
-		if (me == null) {
-			youRsn = null;
-			youView.say("Log in to a character to see your card.");
-			return;
-		}
-		var same = Rsn.same(me, youRsn);
-		if (refetch || !same) {
-			youRsn = me;
-			youView.show("you", emptyMap(), same ? null : "Loading your card…");
-		}
-	}
-
-	void setLookupMode(boolean clans) {
-		lookupClans = clans;
-		styleLookupModes();
-		sayLookupHint();
-	}
-
-	void sayLookupHint() {
-		lookupView.say(lookupClans ? "Search a clan by name." : LOOKUP_HINT);
-	}
-
-	void styleLookupModes() {
-		if (Boolean.valueOf(lookupClans).equals(lookupModesShown)) return;
-		lookupModesShown = lookupClans;
-		lookupModes.removeAll();
-		lookupModes.add(UiView.segments(Arrays.asList("Players", "Clans"), lookupClans ? "Clans" : "Players",
-			m -> setLookupMode("Clans".equals(m))));
-		redraw(lookupModes);
-	}
-
-	/**
-	 * ⚙ — everything that's syncing or a setting rather than something to look at, as cards: Syncing,
-	 * Banner sounds, then the site's settings as rows with ↗ (they open the browser). No gold: nothing
-	 * here is urgent.
-	 */
-	void renderSettings() {
-		// Asked on every refresh, but what it shows only moves with these: rebuild only when one does.
-		var key = settingsKey();
-		if (key.equals(settingsShown)) return;
-		settingsShown = key;
-		settingsPanel.removeAll();
-		addCard(buildBannerSounds());
-		addAll(settingsPanel, bold("On the Soulrend website"), gap(6));
-		siteRow("Discord posts & screenshot privacy", "What you post to your clan's Discord", "/settings/announcements");
-		siteRow("All your Soulrend settings", "Profile, characters, name colours and more", "/settings");
-		siteRow("Guides", "The side panel, events, proofs", "/guide");
-		siteRow("What's new", "Everything new on Soulrend, for your roles", "/whats-new");
-		redraw(settingsPanel);
-	}
-
-	/** A section as a card: the darker rounded surface, 10px in. */
-	void addCard(JPanel inner) {
-		darken(inner);
-		var card = left(new Round(new BorderLayout(), 6, DARKER_GRAY_COLOR, null, null));
-		card.setBorder(createEmptyBorder(10, 10, 10, 10));
-		card.add(inner);
-		addAll(settingsPanel, capH(card), gap(10));
-	}
-
-	/** Panel-grey grounds inside a card take the card's colour. */
-	static void darken(Component c) {
-		if (c instanceof JPanel && !(c instanceof Round) && DARK_GRAY_COLOR.equals(c.getBackground())) c.setBackground(DARKER_GRAY_COLOR);
-		if (c instanceof Container) for (var k : ((Container) c).getComponents()) darken(k);
-	}
-
-	/** A page of the site as a raised row: its name, ↗, and what's there under it. */
-	void siteRow(String name, String sub, String path) {
-		settingsPanel.add(linkRow(UiView.RAISED, small(name, WHITE), note(sub, 160), sub, () -> LinkBrowser.browse(api.siteLink(path))));
-		settingsPanel.add(gap(4));
-	}
-
-	static Round linkRow(Color fill, JLabel name, JLabel sub, String tip, Runnable open) {
-		var row = left(new Round(new BorderLayout(4, 2), 4, fill, null, WIDGET_BORDER));
-		row.setBorder(createEmptyBorder(7, 8, 7, 8));
-		row.add(name, CENTER);
-		row.add(small("↗", MUTED), EAST);
-		if (sub != null) row.add(sub, SOUTH);
-		row.setToolTipText(tip);
-		return capH(onClick(row, open));
-	}
-
-
-	/** What the settings tab last drew from (settingsKey), so an unchanged refresh skips the rebuild. */
-	String settingsShown;
-
-	String settingsKey() {
-		return "bundled";
 	}
 
 	// ---- Lifecycle (Activatable) — poll only while the panel is on screen -------------------------
@@ -762,7 +266,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		refreshDeviceSessionIfDue();
 		refresh();
 		autoRefresh.start();
-		for (var v : views) v.resume();
 		observedGainsTimer.start();
 	}
 
@@ -773,7 +276,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		onScreen = false;
 		signInTimer.stop();
 		autoRefresh.stop();
-		for (var v : views) v.stop();
 		observedGainsTimer.stop();
 	}
 
@@ -883,8 +385,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		var badge = unread > 99 ? "99+" : String.valueOf(unread);
 		var tip = unread > 0 ? "Notifications: " + badge + " unread" : "Notifications";
 		inboxButton.setToolTipText(tip);
-		var label = tabLabels.get(NOTIFICATIONS);
-		if (label != null) label.setToolTipText(tip);
 	}
 
 	boolean evidenceConsentReviewed() {
@@ -1186,11 +686,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	 * just left and reasonably concludes the change didn't take.
 	 */
 	void clearForCredentialChange() {
-		clanShown = false;
-		rebuildingPicker = true;
-		clanPicker.removeAllItems();
-		rebuildingPicker = false;
-		setPickerWanted(false); // no config for the new credentials yet, so no clans to choose between
+		generation++;
+		reading = false;
+		liveReadPending = false;
+		nextRead = 0;
+		lastBingoRenderKey = null;
+		if (tab != CLAN) selectTab(CLAN);
 		setSignInStatus("");
 		refreshSignInRow();
 		renderLoading();
@@ -1231,8 +732,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     void readBingos(boolean manual) {
-        clanPicker.setVisible(false);
-        tabStrip.setVisible(false);
         String token = api.playerToken;
         String character = data.myRsn();
         boolean tokenChanged = !Objects.equals(token, panelToken);
@@ -1495,21 +994,21 @@ public class SoulrendSidebarPanel extends PluginPanel {
         icon.setHorizontalAlignment(SwingConstants.CENTER);
         icon.setVerticalAlignment(SwingConstants.CENTER);
         header.add(icon, WEST);
-        if (tile.item_id > 0 && clanView.items != null) {
+        if (tile.item_id > 0 && items != null) {
             var cached = objectiveItems.get(tile.item_id);
             if (cached != null) icon.setIcon(cached);
             else {
-                var item = clanView.items.getImage(tile.item_id);
+                var item = items.getImage(tile.item_id);
                 item.onLoaded(() -> invokeLater(() -> {
                     var scaled = objectiveItems.computeIfAbsent(tile.item_id, id ->
                         new ImageIcon(item.getScaledInstance(24, -1, Image.SCALE_SMOOTH)));
                     icon.setIcon(scaled);
                 }));
             }
-        } else if ("skill_xp".equals(tile.objective_type) && tile.metric != null && clanView.skills != null) {
+        } else if ("skill_xp".equals(tile.objective_type) && tile.metric != null && skills != null) {
             try {
                 var skill = net.runelite.api.Skill.valueOf(tile.metric.toUpperCase(Locale.ROOT));
-                icon.setIcon(new ImageIcon(clanView.skills.getSkillImage(skill, true)));
+                icon.setIcon(new ImageIcon(skills.getSkillImage(skill, true)));
             } catch (IllegalArgumentException ignored) {
                 // Unknown metrics retain the default icon.
             }
@@ -1704,7 +1203,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     void liveBingoRefresh() {
-        if (!onScreen || !BingoApiClient.productionMode()) return;
+        if (!onScreen) return;
         if (reading) {
             liveReadPending = true;
             return;
@@ -1713,40 +1212,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
         readBingos(false);
     }
 
-    void refresh(boolean manual) {
-        if (onScreen && BingoApiClient.CANONICAL_SITE.equals(BingoApiClient.site())) {
-            readBingos(manual);
-            return;
-        }
-		if (!onScreen) return;
-		refreshAccountRow();
-		if (manual) {
-			api.clearThumbs();
-			for (var v : views) v.invalidateDrawn();
-			// A refresh with nothing new changes nothing on screen: the button says it's working.
-			refreshing(true);
-		}
-		interactive().execute(() -> {
-			data.refreshConfig(manual);
-			invokeLater(() -> {
-				if (manual) refreshing(false);
-				rebuildClanPicker();
-				updateTabStrip();
-				refreshSignInRow();
-				refreshAccountRow();
-				if (tab == YOU) {
-					renderYou(false); // a refresh can change what You shows: the character, the card
-					// Same character: ask the site again in place, or a new banner/avatar only showed
-					// after leaving the tab and coming back.
-					if (manual) youView.refresh();
-				} else if (tab == LOOKUP && manual) {
-					lookupView.refresh();
-				} else if (tab == SETTINGS) {
-					renderSettings(); // admin rights and the sound list can change under it
-				}
-				showClan(manual);
-			});
-		});
+	void refresh(boolean manual) {
+		if (onScreen) readBingos(manual);
 	}
 
 	void refreshing(boolean on) {
@@ -1754,189 +1221,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		refreshButton.setText(on ? "Refreshing…" : "Refresh");
 	}
 
-	/** The Clan tab: the sign-in card, a line, or the site's view of the clan. EDT. */
-	void showClan(boolean manual) {
-		if (api.needsSignIn() || !data.supportsPluginUi()) {
-			clanShown = false;
-			if (data.awaitingFirstConfig()) {
-				renderLoading();
-			} else renderEmpty();
-			return;
-		}
-		var now = System.currentTimeMillis();
-		if (!clanShown) {
-			clanShown = true;
-			clanAskedAt = now;
-			setContent(clanView);
-			clanView.show("home", emptyMap(), "Loading progress…");
-		} else if (manual || now - clanAskedAt >= MIN_ASK_GAP_MS && !typingInSearch()) {
-			clanAskedAt = now;
-			clanView.refresh();
-		}
-	}
+	void tileCompleted() { liveBingoRefresh(); }
 
-	/** The least time between the Clan tab's own asks, Refresh aside. */
-	static final long MIN_ASK_GAP_MS = 5_000L;
+	void boardChanged() { invokeLater(this::liveBingoRefresh); }
 
-	/** Somebody is in the tiles or Teams search: don't ask again under their caret. */
-	boolean typingInSearch() {
-		var w = SwingUtilities.getWindowAncestor(clanView);
-		var f = w == null ? null : w.getFocusOwner();
-		return f instanceof JTextField && SwingUtilities.isDescendingFrom(f, clanView);
-	}
-
-	/** The site confirmed a tile done: ask now, so a tile's detail doesn't say "Open" after the chat said done. */
-	void tileCompleted() {
-		// The whole page: a race's road and "Up next" are on it, not in a slot a plain refresh would pick.
-		askAgainNow(true);
-		refresh();
-	}
-
-	/**
-	 * EDT: the open Clan view asks the site again right away, past the 5s gap and the search-box guard:
-	 * a reload keeps what's typed, and after a completion or our own proof a detail left saying "Open"
-	 * reads as broken. Remembered answers are dropped first so none is redrawn on the way.
-	 */
-	void askAgainNow(boolean whole) {
-		uiCache.clear();
-		clanAskedAt = System.currentTimeMillis();
-		if (onScreen && clanShown) clanView.refresh(whole);
-	}
-
-	@Setter BooleanSupplier pushLive = () -> false;
-	int quietTicks;
-
-	/** The live push says the board moved: ask now. */
-	void boardChanged() {
-		// Every remembered view may hold the old numbers: never redraw one of those first.
-		invokeLater(() -> {
-			askAgainNow(false);
-			refresh();
-		});
-	}
-
-	final AtomicBoolean liveQueued = new AtomicBoolean();
-	/** After counts alone moved, the rest of the view (who's on what, the feed) is asked for this much later. */
-	static final int COUNTS_CATCH_UP_MS = 15_000;
-	final Timer countsCatchUp = new Timer(COUNTS_CATCH_UP_MS, e -> boardChanged());
-
-	/** Counts moved here (own progress, the push): the Clan tab's live ones redraw, at most once per frame. Any thread. */
-	void liveCountsMoved() {
-		if (liveQueued.compareAndSet(false, true)) {
-			invokeLater(() -> {
-				liveQueued.set(false);
-				clanView.tickLive();
-			});
-		}
-	}
-
-	/** The push carried counts only: they're on screen already; the rest catches up once, a little later. */
-	void countsChanged() {
-		invokeLater(() -> {
-			uiCache.clear(); // see boardChanged
-			if (!countsCatchUp.isRunning()) {
-				countsCatchUp.setRepeats(false);
-				countsCatchUp.start();
-			}
-		});
-	}
-
-
-	/**
-	 * Repopulate the clan dropdown, suppressing the selection-event storm a setModel provokes.
-	 *
-	 * <p>Fed from the site's list of this person's seats, not from the boards we happen to have loaded:
-	 * the point of the control is to reach a clan whose board we have NOT loaded. Hidden below two
-	 * entries, because one option that cannot be changed is not a choice.</p>
-	 *
-	 * <p>There used to be a rule here that landed a guest on their own clan instead. It is gone
-	 * deliberately, not lost: the server applies the stronger version of it when it resolves a clanless
-	 * request — a live event first, then a real membership before any guest seat — and two copies of a
-	 * default that can disagree is worse than one copy that decides.</p>
-	 */
-	void rebuildClanPicker() {
-		var choices = ClanChoice.of(data.clans());
-		rebuildingPicker = true;
-		try {
-			var model = new DefaultComboBoxModel<ClanChoice>();
-			var chosen = data.chosenClan();
-			ClanChoice toSelect = null;
-			for (var c : choices) {
-				model.addElement(c);
-				if (c.slug.equals(chosen)) toSelect = c;
-			}
-			clanPicker.setModel(model);
-			// Nothing chosen — the site is deciding, which is the Auto row.
-			clanPicker.setSelectedItem(toSelect != null ? toSelect : choices.isEmpty() ? null : choices.get(0));
-			setPickerWanted(choices.size() > 2);
-		} finally {
-			rebuildingPicker = false;
-		}
-	}
-
-	/**
-	 * One row of the clan dropdown: a clan to narrow to, or all of them.
-	 *
-	 * "All clans" is the DEFAULT and it is a real row, not an implied initial state, because it is
-	 * also the only way back. A member who narrows to a clan that later goes quiet would otherwise be
-	 * stuck watching a dead board while their live one runs somewhere else, with nothing in the UI
-	 * admitting it.
-	 *
-	 * On "All clans" the site decides which board the plugin addresses — live event first — and the
-	 * rest appear under "Also live". Choosing a clan narrows to it and moves where submissions file,
-	 * which is a bigger deal than a filter usually is; the rows say so.
-	 */
-	static final class ClanChoice {
-		/** Clan slug, or "" for Auto. */
-		final String slug;
-		final String label;
-		/** Second line — the board running there, or what this seat is. Never null. */
-		final String detail;
-
-		ClanChoice(String slug, String label, String detail) {
-			this.slug = slug == null ? "" : slug;
-			this.label = label == null ? "" : label;
-			this.detail = detail == null ? "" : detail;
-		}
-
-		/** Auto first, then the clans in the order the site sent them (newest seat first). */
-		static List<ClanChoice> of(List<PluginConfigResponse.ClanRef> clans) {
-			var out = new ArrayList<ClanChoice>();
-			if (clans == null || clans.isEmpty()) return out;
-			var anySpace = false;
-			var anyClan = false;
-			for (var c : clans) {
-				if (c == null) continue;
-				anySpace |= c.space;
-				anyClan |= !c.space;
-				if (c.slug != null && !c.slug.isEmpty()) out.add(new ClanChoice(c.slug, c.name == null || c.name.isEmpty() ? c.slug : c.name, detailOf(c)));
-			}
-			// The Auto row, first, names what it covers: clans, spaces, or both.
-			var all = anySpace && anyClan ? "All clans & spaces" : anySpace ? "All spaces" : "All clans";
-			out.add(0, new ClanChoice("", all, "Everything you're playing"));
-			return out;
-		}
-
-		/** What is happening in this clan, in one short line — the reason to pick it or not. */
-		static String detailOf(PluginConfigResponse.ClanRef c) {
-			// A space says so up front: in a list of clans and spaces, the name alone doesn't tell them apart.
-			var tag = c.space ? "Space \u00b7 " : "guest".equals(c.kind) ? "Guest \u00b7 " : "";
-			if (c.live == null || c.live.eventName == null || c.live.eventName.isEmpty()) return tag + (tag.isEmpty() ? "Nothing live" : "nothing live");
-			// A competition has a leaderboard rather than a board to fill, so "0/0" would be a lie
-			// dressed as progress. The name is the whole answer there.
-			var head = c.live.isWeekly() || c.live.tilesTotal <= 0
-				? c.live.eventName
-				: c.live.eventName + "  " + c.live.tilesComplete + "/" + c.live.tilesTotal;
-			// One line names ONE of them. Say how many were not named rather than letting an arbitrary
-			// pick stand in for the whole clan — the number is why you would open the clan at all.
-			int more = c.liveCount - 1;
-			return (c.space ? "Space \u00b7 " : "") + (more > 0 ? head + "  +" + more + " more" : head);
-		}
-
-		public String toString() {
-			return label;
-		}
-	}
+	void liveCountsMoved() { invokeLater(this::refreshObservedGains); }
 
 
 	// ---- Render states ----------------------------------------------------------------------------
@@ -1950,46 +1239,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		setContent(loading);
 	}
 
-	void renderEmpty() {
-		// TWO DIFFERENT NOTHINGS, and they were being told the same story. "Link a clan on your Soulrend
-		// site" is advice for somebody who HAS a site and an account; a fresh install has neither, and
-		// reading it as their first contact with the plugin leaves them looking for a clan page nobody
-		// has given them the address of. Signed out is the state to answer first, because it is the
-		// state every new install starts in.
-		if (api.needsSignIn()) {
-			setContent(firstRunCard());
-			return;
-		}
-		// Signed in, but no config answered: the site can't be reached yet. Say that rather than
-		// "no clans", and keep the roster button and the sound lists, since the tab strip is hidden here.
-		var empty = new PluginErrorPanel();
-		empty.setContent("Can't show your clan here", "Soulrend can't be reached right now. It'll keep trying.");
-		renderSettings();
-		var stack = new JPanel();
-		stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
-		stack.setOpaque(false);
-		addAll(stack, empty, settingsPanel);
-		setContent(stack);
-	}
 
-	/**
-	 * What a fresh install sees: what this is, the one button that connects it, and where that goes.
-	 *
-	 * <p>The sign-in button itself lives in the header (it is shown in exactly this state), so this
-	 * points at it rather than repeating it. What it adds is the half a stranger cannot guess — that
-	 * the account is free, that it is theirs rather than their clan's, and that a person with no clan
-	 * still gets something out of it. The link is the only address here, and it is the same one
-	 * pressing Sign in would write.</p>
-	 */
+	/** Connection card for a new installation. */
 	JPanel firstRunCard() {
 		// A column that opens with a small gold section label (the panel's header style) and the gap under it.
 		var card = column();
 		addAll(card, small("New here?", BRAND_ORANGE), gap(6));
 		card.setBorder(createEmptyBorder(8, 0, 0, 0));
 		card.add(note("Connect your Soulrend account to see your bingo events, team progress and notifications in RuneLite."));
-		card.add(gap(6));
-		card.add(note("You don't need a clan: your profile is your own. If you run one, starting it"
-			+ " there is free too."));
 		var site = styleLink(new ClipLabel(BingoApiClient.site().replaceFirst("^https?://", "")), "Open Soulrend in your browser",
 			() -> LinkBrowser.browse(BingoApiClient.site()));
 		site.setIcon(new GlyphIcon(EXTERNAL, 11));
@@ -2007,10 +1264,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		label.setForeground(MUTED);
 		return label;
 	}
-
-	/**
-
-	// ---- Events list (a clan running more than one thing) ------------------------------------------
 
 	/** Muted small text that wraps at {@code widthPt} rather than clipping. */
 	static JLabel note(String text, int widthPt) {
@@ -2039,7 +1292,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	 * .wav files are on your disk — so the list is the same wherever you are in the panel. A lit
 	 * swatch is in the play cycle, a hollow one is muted, and clicking the row flips it.
 	 */
-	private JPanel buildBingoSoundControls() {
+	JPanel buildBingoSoundControls() {
 		var panel = column();
 		// Read the same typed configuration as BannerSoundService and RuneLite's settings.
 		SoulrendConfig settings = configManager == null ? new SoulrendConfig() {}
@@ -2074,12 +1327,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		return capH(panel);
 	}
 
-	JPanel buildBannerSounds() {
-		var panel = column();
-		panel.add(cardTitle("Bingo notification sounds"));
-		panel.add(buildBingoSoundControls());
-		return panel;
-	}
 
 	// ---- Component builders -----------------------------------------------------------------------
 
@@ -2210,48 +1457,4 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		});
 	}
 
-	/**
-	 * Two real labels, not one HTML one.
-	 *
-	 * The second line was <code>&lt;font size='-2'&gt;</code> inside a label already set to
-	 * RuneScape's small font. That font is a bitmap face: asked to render smaller still it does not
-	 * get daintier, it gets illegible — and the size the browser-ish HTML renderer picks is not one
-	 * the face was drawn at. The rest of this panel never shrinks type to mean "secondary"; it keeps
-	 * the same small font and drops the colour to {@link #MUTED}. This does the same.
-	 *
-	 * Building the row out of components also means no markup, which means no clan name can smuggle
-	 * any: {@link #plainText} was guarding a string we were about to concatenate into HTML ourselves,
-	 * which is the one case it does not guard.
-	 */
-	static final class ClanChoiceRenderer implements ListCellRenderer<ClanChoice> {
-		final JPanel row = new JPanel(new BorderLayout(0, 1));
-		final JLabel name = new ClipLabel();
-		final JLabel detail = new ClipLabel();
-
-		ClanChoiceRenderer() {
-			name.setFont(SMALL);
-			detail.setFont(SMALL);
-			row.setOpaque(true);
-			row.setBorder(createEmptyBorder(4, 6, 4, 6));
-			row.add(name, NORTH);
-			row.add(detail, SOUTH);
-		}
-
-		public Component getListCellRendererComponent(JList<? extends ClanChoice> list, ClanChoice value,
-			int index, boolean isSelected, boolean cellHasFocus) {
-			// index >= 0 → a popup row; -1 → the closed field. Dark rows, gold-tinted hover.
-			var hover = isSelected && index >= 0;
-			row.setBackground(hover ? DARK_GRAY_HOVER_COLOR : WIDGET_BG);
-			name.setForeground(hover ? BRAND_ORANGE : WHITE);
-			detail.setForeground(MUTED);
-
-			name.setText(value == null ? "" : plainText(value.label));
-			// The closed field shows the name alone — a second line there would resize the header on
-			// every refresh, and the detail is what you read while choosing, not after.
-			var showDetail = index >= 0 && value != null && !value.detail.isEmpty();
-			detail.setText(showDetail ? plainText(value.detail) : "");
-			detail.setVisible(showDetail);
-			return row;
-		}
-	}
 }

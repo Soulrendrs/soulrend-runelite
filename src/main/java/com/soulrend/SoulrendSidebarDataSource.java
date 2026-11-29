@@ -5,9 +5,7 @@ import java.util.*;
 import java.util.function.*;
 
 /**
- * What the side panel reads from the plugin itself: the polled config (the clan picker, capabilities),
- * the logged-in character, pins and banner sounds. What it shows of the
- * clan and its boards is the site's (UiView); this is only what the client alone can know or do.
+ * Local account, pinned objective and sound data used by the native bingo sidebar.
  */
 @RequiredArgsConstructor
 public class SoulrendSidebarDataSource {
@@ -17,11 +15,6 @@ public class SoulrendSidebarDataSource {
 
 	/** The plugin behind the panel's buttons, bound after construction. */
 	@Setter volatile SoulrendPlugin plugin;
-
-	/** Hand the keyboard back to the game canvas. */
-	void gameFocus() {
-		withPlugin(SoulrendPlugin::gameFocus);
-	}
 
 
 
@@ -102,21 +95,6 @@ public class SoulrendSidebarDataSource {
 	}
 
 
-	/**
-	 * Whether the site's tabs ({@link UiView}) can be built: a config answered, or the person is in no
-	 * clan (a 404 config) — the You and Lookup tabs are exactly what someone without a clan should
-	 * still get. False ⇒ no tabs, and a lookup opens the browser.
-	 */
-	boolean supportsPluginUi() {
-		return config.get() != null || apiClient.signedInWithoutClan();
-	}
-
-	/** The game's name lists for Lookup's suggestions; {@code then} runs on the client thread. */
-	void lookupNames(Consumer<LookupSuggestions.Names> then) {
-		var p = plugin;
-		if (p == null) then.accept(LookupSuggestions.Names.EMPTY);
-		else p.lookupNames(then);
-	}
 
 	/** The character logged in right now, or null at the login screen. */
 	String myRsn() {

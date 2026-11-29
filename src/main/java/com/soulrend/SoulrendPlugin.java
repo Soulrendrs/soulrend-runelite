@@ -960,7 +960,6 @@ public class SoulrendPlugin extends Plugin {
 		executor = Executors.newSingleThreadScheduledExecutor();
         liveRefreshQueued.set(false);
 		pushSocket = new PushSocket(apiClient, executor, gson, this::onPush);
-		sidebarPanel.setPushLive(() -> !BingoApiClient.productionMode() && pushSocket.live());
 		liveConfigAnswered = false;
 		configureApiClient();
 		optedOutAccounts = AccountOptOut.parse(cfgGet(CFG_OPTED_OUT_ACCOUNTS));
@@ -3755,34 +3754,6 @@ public class SoulrendPlugin extends Plugin {
 		return p == null ? null : p.getName();
 	}
 
-	/**
-	 * The names the Lookup box suggests — clan (online and the whole roster), friends, and players
-	 * nearby — read on the client thread, then handed to {@code then} there. Empty while logged out.
-	 */
-	void lookupNames(Consumer<LookupSuggestions.Names> then) {
-		if (BingoApiClient.productionMode() || client == null || clientThread == null) {
-			then.accept(LookupSuggestions.Names.EMPTY);
-			return;
-		}
-		clientThread.invoke(() -> {
-			if (!loggedIn()) {
-				then.accept(LookupSuggestions.Names.EMPTY);
-				return;
-			}
-			var online = new ArrayList<String>();
-			var ch = client.getClanChannel();
-			if (ch != null && ch.getMembers() != null) ch.getMembers().forEach(m -> online.add(m.getName()));
-			var clan = new ArrayList<String>();
-			var cs = client.getClanSettings();
-			if (cs != null && cs.getMembers() != null) cs.getMembers().forEach(m -> clan.add(m.getName()));
-			var friends = new ArrayList<String>();
-			var fc = client.getFriendContainer();
-			if (fc != null && fc.getMembers() != null) for (var f : fc.getMembers()) friends.add(f.getName());
-			var nearby = new ArrayList<String>();
-			for (var p : client.getPlayers()) if (p != null && p != client.getLocalPlayer()) nearby.add(p.getName());
-			then.accept(new LookupSuggestions.Names(online, friends, nearby, clan));
-		});
-	}
 
 
 	/**
@@ -4361,11 +4332,6 @@ public class SoulrendPlugin extends Plugin {
 	 * Live push on, off, or re-ticketed: it listens for the board (and team) this config answers for,
 	 * so a new one of either needs a new ticket. Off where the site doesn't run it.
 	 */
-	/** Keyboard back to the game: typing in the panel's chat box must not leave the game deaf to keys. */
-	void gameFocus() {
-		var canvas = client.getCanvas();
-		if (canvas != null) canvas.requestFocusInWindow();
-	}
 
 	void syncPush() {
 		var p = pushSocket;
@@ -4679,7 +4645,7 @@ public class SoulrendPlugin extends Plugin {
 
 	/**
 	 * The newest count this client has for a tile: the held config's, or its own unconfirmed one when
-	 * higher; -1 when it tracks no such tile. What the panel's live counts move to (UiView.tickLive).
+	 * higher; -1 when it tracks no such tile. Used by legacy objective projection.
 	 */
 	long tileCount(int tileId) {
 		indexNotes(pluginConfig);

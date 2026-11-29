@@ -314,33 +314,6 @@ public class ApiClientHttpTest
 		}
 	}
 
-	@Test
-	public void panelViewsNameTheCharacterUnlessItIsPaused()
-	{
-		BingoApiClient c = client();
-		c.setCurrentRsn("Zezima");
-		reply = "{\"ui\":{\"t\":\"text\",\"s\":\"hi\"}}";
-		Map<String, String> args = new LinkedHashMap<>();
-		args.put("rsn", "Lynx Titan");
-		assertEquals("hi", c.fetchUi("player", args, "theafkspot").getAsJsonObject("ui").get("s").getAsString());
-		Request r = seen.get(0);
-		assertTrue(r.url().encodedPath().endsWith("/api/plugin/ui"));
-		assertEquals("player", r.url().queryParameter("v"));
-		assertEquals("Lynx Titan", r.url().queryParameter("rsn"));
-		assertEquals("theafkspot", r.url().queryParameter("clan"));
-		assertEquals("Bearer tok", r.header("Authorization"));
-		assertEquals("Zezima", r.header("X-RSN"));
-
-		c.setAccountPaused(true);
-		c.postUi("goal-remove", Collections.singletonMap("id", "4"), Collections.emptyMap());
-		assertNull("a paused character is never named", seen.get(1).header("X-RSN"));
-		assertEquals("POST", seen.get(1).method());
-		assertTrue(bodies.get(1).contains("\"act\":\"goal-remove\""));
-		assertTrue(bodies.get(1).contains("\"id\":\"4\""));
-
-		code = 500;
-		assertNull(c.fetchUi("you", Collections.emptyMap(), null));
-	}
 
 	@Test
 	public void siteLinksStayOnTheSitesHost()
