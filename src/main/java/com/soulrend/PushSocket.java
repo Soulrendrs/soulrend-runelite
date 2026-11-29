@@ -78,7 +78,8 @@ final class PushSocket extends WebSocketListener {
 			pending = null;
 			s = scope;
 		}
-        if (s != null && s.startsWith("sr:")) {
+        if (s == null) return;
+        if (s.startsWith("sr:")) {
             synchronized (this) {
                 if (!Objects.equals(scope, s) || socket != null) return;
                 socket = api.openSoulrendPush(s, this);

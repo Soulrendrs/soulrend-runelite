@@ -126,9 +126,12 @@ final class BingoCompletionMonitor {
         plugin.clientThread.invokeLater(() -> {
             if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())) return;
             synchronized (this) {
-                if (scope != origin) return;
+                var board = boards.get(event.id);
+                if (scope != origin || (participation > 0
+                    && (board == null || board.participation != participation))
+                    || !uploadedCompletions.getOrDefault(event.id, Set.of()).contains(tile.id)) return;
+                show(event, tile);
             }
-            show(event, tile);
         });
     }
 

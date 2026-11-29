@@ -126,6 +126,18 @@ public class BingoCompletionMonitorTest {
         assertEquals(List.of(tile), monitor.observe(5, feed(20, tile)));
     }
 
+    @Test
+    public void explicitDenialRetiresTheOldBoardButAnOutageDoesNot() {
+        var monitor = new BingoCompletionMonitor(null);
+        var old = tile(1, "Old");
+        monitor.observe(5, feed(10, old));
+        monitor.observe(5, null);
+        assertEquals(List.of(tile(2, "New").id), monitor.observe(5, feed(10, old, tile(2, "New")))
+            .stream().map(t -> t.id).collect(java.util.stream.Collectors.toList()));
+        monitor.observe(5, feed(0));
+        assertTrue(monitor.observe(5, feed(10, old, tile(3, "Rejoined"))).isEmpty());
+    }
+
     private static UnlockedTile unlocked(int id, String name) {
         var tile = new UnlockedTile();
         tile.id = id;

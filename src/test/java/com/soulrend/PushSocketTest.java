@@ -67,6 +67,13 @@ public class PushSocketTest
 			};
 		}
 
+        @Override
+        WebSocket openSoulrendPush(String scope, WebSocketListener listener) {
+            FakeSocket socket = new FakeSocket();
+            opened.add(socket);
+            return socket;
+        }
+
 		@Override
 		WebSocket openPush(PushTicket ticket, WebSocketListener listener)
 		{
@@ -118,6 +125,27 @@ public class PushSocketTest
 		assertEquals(2, heard.size());
 		assertEquals(9, heard.get(1).get("tileId").getAsInt());
 	}
+
+    @Test
+    public void nativeSocketAcceptsOnlyInvalidationsAndNeverRequestsLegacyTickets() throws Exception {
+        push.scope("sr:session:character");
+        settle();
+        assertEquals(1, api.opened.size());
+        assertEquals(0, api.ticketsAsked);
+        FakeSocket first = api.opened.get(0);
+        push.onMessage(first, "{\"t\":\"invalidate\"}");
+        assertTrue(heard.isEmpty());
+        push.onMessage(first, "{\"t\":\"hello\"}");
+        push.onMessage(first, "{\"t\":\"feed\"}");
+        push.onMessage(first, "{\"t\":\"invalidate\",\"team\":99}");
+        push.onMessage(first, "{\"t\":\"invalidate\"}");
+        assertEquals(2, heard.size());
+        push.scope("sr:other:character");
+        settle();
+        assertTrue(first.closed);
+        push.onMessage(first, "{\"t\":\"invalidate\"}");
+        assertEquals(2, heard.size());
+    }
 
 	@Test
 	public void aTicketForAnOldScopeIsDropped() throws Exception

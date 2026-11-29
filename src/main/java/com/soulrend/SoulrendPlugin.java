@@ -1012,6 +1012,7 @@ public class SoulrendPlugin extends Plugin {
 
 		resetCompletionBaseline();
 		executor = Executors.newSingleThreadScheduledExecutor();
+        liveRefreshQueued.set(false);
 		pushSocket = new PushSocket(apiClient, executor, gson, this::onPush);
 		sidebarPanel.setPushLive(() -> !BingoApiClient.productionMode() && pushSocket.live());
 		liveConfigAnswered = false;
@@ -1551,7 +1552,11 @@ public class SoulrendPlugin extends Plugin {
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if ("shareSeasonal".equals(key) && sidebarPanel != null) invokeLater(sidebarPanel::seasonalChanged);
 		if (isInternalStateKey(key)) return;
-		if ("playerToken".equals(key)) sessionGains.reset();
+		if ("playerToken".equals(key)) {
+            sessionGains.reset();
+            if (pushSocket != null) pushSocket.scope(null);
+            bingoCompletions.clear();
+        }
 		configureApiClient();
 		if ("trackerOnePanel".equals(key)) tileTracker.setOnePanel(config.trackerOnePanel());
 		if ("chatFeed".equals(key)) {
@@ -2194,6 +2199,8 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Forget the previous character's event state so nothing of it lingers while this one is paused. */
 	void dropConfigForPausedAccount() {
+        if (pushSocket != null) pushSocket.scope(null);
+        bingoCompletions.clear();
 		pluginConfig = null;
 		forgetSavedResponses();
 		rebuildItemDropIndex();
@@ -5150,11 +5157,18 @@ public class SoulrendPlugin extends Plugin {
         if (BingoApiClient.productionMode()) {
             if (!execLive() || !liveRefreshQueued.compareAndSet(false, true)) return;
             var ex = executor;
+            String token = apiClient.playerToken, character = apiClient.getCurrentRsn();
+            if (ex == null) {
+                liveRefreshQueued.set(false);
+                return;
+            }
             try {
                 ex.schedule(() -> {
                     liveRefreshQueued.set(false);
                     safely("live bingo refresh", () -> {
-                        if (!loggedIn() || apiClient.needsSignIn() || apiClient.isAccountPaused()
+                        if (executor != ex || !Objects.equals(token, apiClient.playerToken)
+                            || !Rsn.same(character, apiClient.getCurrentRsn())
+                            || !loggedIn() || apiClient.needsSignIn() || apiClient.isAccountPaused()
                             || statsAreArtificial()) return;
                         automaticEvidence.sync();
                         var panel = sidebarPanel;

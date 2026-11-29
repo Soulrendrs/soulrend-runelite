@@ -488,7 +488,21 @@ public class BingoApiClient {
     CompletionFeed bingoCompletions(int eventId, String token, String character) {
         var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/board")).newBuilder()
             .addQueryParameter("view", "completions").addQueryParameter("character", character).build().toString();
-        return getOrNull(plainRequest(url).header("Authorization", "Bearer " + token).get(), CompletionFeed.class);
+        try {
+            return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token).get(),
+                (response, body) -> {
+                    // An explicit denial is not an outage: retire the cached
+                    // participation and its queued popups immediately.
+                    if (response.code() == 401 || response.code() == 403 || response.code() == 404) {
+                        var denied = new CompletionFeed();
+                        denied.completed = java.util.List.of();
+                        return denied;
+                    }
+                    return response.isSuccessful() ? gson.fromJson(body, CompletionFeed.class) : null;
+                });
+        } catch (IOException | JsonParseException e) {
+            return null;
+        }
     }
 
     static final class EvidenceRules {
