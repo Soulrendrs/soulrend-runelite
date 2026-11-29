@@ -92,7 +92,31 @@ final class OptimisticProgress {
 		seenSite.remove(tileId);
 	}
 
+    // Native evidence uses stable capture IDs, not a guessed team-score floor.
+    // A queue may contain duplicates, capped quantities, or a non-additive set.
+    private record Queued(String session, String character, int event, int tile, long expires) {}
+    private final Map<String, Queued> queue = new ConcurrentHashMap<>();
+
+    void queued(String capture, String session, String character, int event, int tile, long now) {
+        if (capture == null || session == null || character == null || event <= 0 || tile <= 0) return;
+        queue.entrySet().removeIf(e -> e.getValue().expires < now);
+        if (queue.size() < 128) queue.putIfAbsent(capture, new Queued(session, character, event, tile, now + TTL_MS));
+    }
+
+    void settled(String capture) {
+        if (capture != null) queue.remove(capture);
+    }
+
+    long queuedCount(String session, String character, int event, int tile, long now) {
+        if (session == null || character == null) return 0;
+        return queue.values().stream().filter(q -> q.expires >= now && q.event == event && q.tile == tile
+            && session.equals(q.session) && Rsn.same(character, q.character)).count();
+    }
+
+    void clearQueue() { queue.clear(); }
+
 	void reset() {
+        clearQueue();
 		floors.clear();
 		seenSite.clear();
 	}

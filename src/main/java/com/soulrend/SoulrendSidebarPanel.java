@@ -1333,6 +1333,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     String lastBingoRenderKey;
     private final Map<JLabel, BingoApiClient.BoardTile> observedRows = new LinkedHashMap<>();
     private JLabel sessionStatsLabel;
+    private final Map<JLabel, Integer> queuedRows = new LinkedHashMap<>();
     private final Timer observedGainsTimer = new Timer(1000, e -> refreshObservedGains());
 
     /** Prefer the active bingo, but retain an explicit choice while it is eligible. */
@@ -1359,6 +1360,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
             panelCharacter = character;
             lastBingoRenderKey = null;
             observedRows.clear();
+                queuedRows.clear();
             if (tokenChanged) {
                 connectedWebsiteUser = null;
                 connectedDeviceName = null;
@@ -1412,6 +1414,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 if (!manual && Objects.equals(renderKey, lastBingoRenderKey)) return;
                 lastBingoRenderKey = renderKey;
                 observedRows.clear();
+                queuedRows.clear();
                 sessionStatsLabel = null;
                 if (list == null || list.events == null) {
                     rows.add(boardText(api.lastBingoHttpStatus == 401
@@ -1443,6 +1446,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     selectedEvent = e.id;
                                     caReminderDismissed = false;
                                     observedRows.clear();
+                queuedRows.clear();
                                     renderLoading();
                                     readBingos(true);
                                 }));
@@ -1506,6 +1510,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                                     readBingos(true);
                                                 })));
                                         }
+                                    }
+                                    if (linked && tile.id > 0 && !tile.credited) {
+                                        JLabel queued = left(small("", BINGO_GOLD));
+                                        queued.setVisible(false);
+                                        queuedRows.put(queued, tile.id);
+                                        card.add(queued);
                                     }
                                     rows.add(card);
                                     if (linked && tile.metric != null && ("skill_xp".equals(tile.objective_type)
@@ -1750,6 +1760,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
             sessionStatsLabel.setText(SessionGains.summary(gains));
             sessionStatsLabel.setVisible(!gains.isEmpty());
         }
+        queuedRows.forEach((label, tile) -> {
+            long count = Objects.equals(token, panelToken) && Objects.equals(character, panelCharacter) && !api.isAccountPaused()
+                ? data.queuedEvidenceCount(selectedEvent, tile) : 0;
+            label.setText("Local evidence queued · " + count);
+            label.setVisible(count > 0);
+        });
         observedRows.forEach((label, tile) -> {
             long gain = gains.getOrDefault(tile.objective_type + ":" + tile.metric, 0L);
             String text = gain > 0 ? "Observed: +" + gain + ("skill_xp".equals(tile.objective_type) ? " XP" : " KC") + " this session" : "";

@@ -13,8 +13,7 @@ import java.time.*;
 
 /**
  * Tiles pinned from the sidebar as in-game widgets ("Track on screen"): one movable, resizable
- * overlay per tile showing every team's progress and each team's top contributors, read from
- * {@code GET /api/plugin/event/<id>/tile/<tileId>/progress}.
+ * overlay per tile showing own-team progress and personal credit. Soulrend uses the authenticated board projection.
  *
  * <p>Fetched only while something is pinned: on the plugin's 30s config tick, and a few seconds after
  * this account progresses a pinned tile, so your own kill shows without waiting a full poll. Each pin
@@ -57,6 +56,7 @@ public class TileTracker {
 	 * the polled config each frame. None until the plugin sets it.
 	 */
 	@Setter volatile IntFunction<List<String>> notes = id -> List.of();
+	@Setter volatile ToLongBiFunction<Integer, Integer> queued = (event, tile) -> 0;
 	/** The live boards' ids, to find the board of a pin saved without one. */
 	volatile Supplier<List<Integer>> boards = Collections::emptyList;
 	/** Says why a pin came down (a chat line). */
@@ -372,6 +372,7 @@ public class TileTracker {
 		var w = new Widget(slot, tileId, (id, site) -> shownProgress.applyAsLong(id, site));
 		w.event = eventId;
 		w.notes = id -> notes.apply(id);
+		w.queued = () -> queued.applyAsLong(eventId, tileId);
 		w.authorized = p -> !p.canonical || apiClient.trackerIdentityMatches(p.token, p.character);
 		pins.put(tileId, w);
 		redraw();
@@ -512,6 +513,7 @@ public class TileTracker {
 		volatile Progress progress;
 		Predicate<Progress> authorized = p -> true;
 		LineComponent pending;
+		LongSupplier queued = () -> 0;
 		/** The tile's name once seen; fetches failed with nothing shown. */
 		String label;
 		int fails;
@@ -589,6 +591,10 @@ public class TileTracker {
 				}
 			}
 			panelComponent.getChildren().addAll(lines);
+			if (p != null && p.canonical && mine != null && !mine.complete) {
+				long count = queued.getAsLong();
+				if (count > 0) panelComponent.getChildren().add(LineComponent.builder().left("Local evidence queued").right(Ui.count(count)).rightColor(GOLD).build());
+			}
 		}
 
 		void build(Progress p, boolean compact) {

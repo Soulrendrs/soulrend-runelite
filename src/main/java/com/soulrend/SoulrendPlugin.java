@@ -651,6 +651,12 @@ public class SoulrendPlugin extends Plugin {
 	// Counts this client has seen move but the site hasn't confirmed yet, so the sidebar and pinned
 	// tiles move on the kill rather than on the poll after the push lands (see OptimisticProgress).
 	final OptimisticProgress optimistic = new OptimisticProgress();
+
+    long queuedEvidenceCount(int event, int tile) {
+        if (!apiClient.isConfigured() || apiClient.isAccountPaused() || apiClient.playerToken == null) return 0;
+        return optimistic.queuedCount(DiskFiles.fingerprint(apiClient.playerToken), apiClient.getCurrentRsn(),
+            event, tile, System.currentTimeMillis());
+    }
 	// The last absolute KC seen this session per boss — what a KC line is a delta against.
 	final Map<String, Integer> lastSeenKc = new ConcurrentHashMap<>();
 	// Debounce buffer: in-game boss name (as seen in chat) → latest ABSOLUTE kill count. Absolute
@@ -987,6 +993,7 @@ public class SoulrendPlugin extends Plugin {
 		optimistic.onDrop(this::boardChanged);
 		tileTracker.setShownProgress(this::shownProgress);
 		tileTracker.setNotes(this::tileNotes);
+		tileTracker.setQueued(this::queuedEvidenceCount);
 		tileTracker.setBoards(() -> {
 			var c = pluginConfig;
 			var ids = new ArrayList<Integer>();
