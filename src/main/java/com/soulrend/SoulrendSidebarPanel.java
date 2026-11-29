@@ -67,7 +67,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	// Clan is everything the panel always was — `content` below, untouched. You and Lookup are views
 	// the site builds (UiView), and only exist once the site has answered: until then the strip hides
 	// and the Clan tab says it can't reach the site, with the sound lists under it (renderEmpty).
-	enum Tab { CLAN, FEED, NOTIFICATIONS, YOU, LOOKUP, SETTINGS }
+	enum Tab { CLAN, NOTIFICATIONS, YOU, LOOKUP, SETTINGS }
 	Tab tab = CLAN;
 	/** Whether the strip is showing, i.e. signed in to a site that serves player cards. */
 	boolean tabsOn;
@@ -87,8 +87,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final UiView clanView;
 	final UiView youView;
 	final UiView lookupView;
-	/** The Feed tab: the clan's and the board's live lists, and the board's chat (view 'feed'). */
-	final UiView feedView;
 	final UiView[] views;
 	/** Whose card You holds. */
 	String youRsn;
@@ -190,7 +188,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		this.executor = executor;
 		// Item and boss icons for the player card: the managers are null in tests that build the panel by hand.
 		Supplier<UiView> view = () -> new UiView(uiHost(), itemManager, spriteManager, skillIconManager);
-		views = new UiView[]{clanView = view.get(), youView = view.get(), lookupView = view.get(), feedView = view.get()};
+		views = new UiView[]{clanView = view.get(), youView = view.get(), lookupView = view.get()};
 
 		setLayout(new BorderLayout());
 		setBorder(createEmptyBorder(BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET));
@@ -484,17 +482,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	void selectTab(Tab next) {
 		tab = next;
-		feedRead();
 		tabBody.removeAll();
-		tabBody.add(next == CLAN ? content : next == FEED ? feedView : next == YOU ? youView : next == LOOKUP ? lookupPanel : next == NOTIFICATIONS ? notificationPanel : settingsPanel,
+		tabBody.add(next == CLAN ? content : next == YOU ? youView : next == LOOKUP ? lookupPanel : next == NOTIFICATIONS ? notificationPanel : settingsPanel,
 			NORTH);
 		tabBody.revalidate();
 		styleTabs();
 		applyPicker();
 		if (next == YOU) {
 			renderYou(true);
-		} else if (next == FEED) {
-			renderFeed();
 		} else if (next == NOTIFICATIONS) notificationPanel.refresh(true);
 		else if (next == SETTINGS) renderSettings();
 		redraw(this);
@@ -559,13 +554,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				SoulrendSidebarPanel.this.switchClan(slug);
 			}
 
-			public void openTab(String name, Map<String, String> args) {
-				// Only a tab this panel is showing.
-				var feed = tabLabels.get(FEED);
-				if (!"feed".equals(name) || feed == null || !feed.isShowing()) return;
-				feedArgs = args == null ? emptyMap() : args;
-				selectTab(FEED);
-			}
 
 			public long count(int tile) {
 				return data.tileCount(tile);
@@ -665,31 +653,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		lookupRecentRow.revalidate();
 	}
 
-	/**
-	 * The Feed tab. Opening it asks again (the list is live from there on, push rows grow it), so a
-	 * row missed while the socket was down is back the next time anyone looks.
-	 */
-	void renderFeed() {
-		if (!data.supportsPluginUi()) { // the Feed tab's live lists: same condition as the tabs
-			feedView.say("Sign in to see the live feed.");
-			return;
-		}
-		feedView.show("feed", feedArgs, "Loading the feed…");
-		feedArgs = emptyMap(); // a board's list once; the tab itself opens on its default after
-	}
-
-	/** The list the next Feed-tab open shows (a board's feed or chat from its buttons); empty = the default. */
-	Map<String, String> feedArgs = emptyMap();
-
-	void feedRead() {
-		var l = tabLabels.get(FEED);
-		if (onScreen && tab == FEED && l != null) l.setText("Feed");
-	}
-
-	/** Push rows for the Feed tab's lists (SoulrendPlugin.applyPush), from any thread. */
-	void feedPush(JsonObject m) {
-		invokeLater(() -> feedView.feedPush(m));
-	}
 
 	/**
 	 * Your own card and goals. Opening the tab fetches them again; a refresh only notices a change of
@@ -797,7 +760,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		}
 		refreshNotificationCountIfDue();
 		refreshDeviceSessionIfDue();
-		feedRead();
 		refresh();
 		autoRefresh.start();
 		for (var v : views) v.resume();
@@ -1781,10 +1743,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 					lookupView.refresh();
 				} else if (tab == SETTINGS) {
 					renderSettings(); // admin rights and the sound list can change under it
-				} else if (tab == FEED && manual && !feedView.refresh()) {
-					// The Feed asks the site again in place (its scope, pane and filter kept): blanking it to
-					// "Loading the feed…" first collapsed the tab, then it sprang back.
-					renderFeed();
 				}
 				showClan(manual);
 			});

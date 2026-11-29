@@ -35,24 +35,6 @@ public interface SoulrendConfig extends Config {
 	)
 	String profileSection = "profileSection";
 
-	@ConfigSection(
-		name = "General",
-		description = "Soulrend's own notification messages.",
-		position = 6,
-		closedByDefault = true
-	)
-	String chatSection = "chatSection";
-
-	@ConfigItem(
-		keyName = "chatFeed",
-		name = "Soulrend messages in chat",
-		description = "Print the feed in your game chatbox as it happens: big drops, pets and achievements from boards whose host turned it on and clans you guest in, your teammates' tile progress, and other teams' finished tiles. The side panel's Feed tab works either way. Pick what shows on your Soulrend profile.",
-		position = 1,
-		section = "chatSection"
-	)
-	default boolean chatFeed() {
-		return true;
-	}
 
 	// ---- Setup ----
 

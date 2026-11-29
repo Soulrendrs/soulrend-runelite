@@ -1072,8 +1072,6 @@ public class SoulrendPlugin extends Plugin {
 		for (var task : loopTasks) cancel(task);
 		loopTasks.clear();
 		synchronized (this) {
-			cancel(feedHeldFlush);
-			feedHeldFlush = null;
 		}
 		cancel(pendingRefresh);
 		pendingRefresh = null;
@@ -6502,42 +6500,6 @@ public class SoulrendPlugin extends Plugin {
 		if (b.lines != null) for (var l : b.lines) if (l != null && l.text != null) sendChatMessage(Tone.of(l.tone), l.text);
 	}
 
-	/** At most this many chat-feed lines a minute; the rest are counted and summed up in one line. */
-	static final int FEED_PER_MINUTE = 6;
-	final ArrayDeque<Long> feedShownAt = new ArrayDeque<>();
-	int feedHeld;
-	ScheduledFuture<?> feedHeldFlush;
-
-	/**
-	 * A chat-feed line from the live push ({"t":"feed", tag, who, text}): another player's drop or
-	 * achievement, or another team's tile. The site already decided this player wants it; the cap here
-	 * only keeps a busy minute from burying the chatbox.
-	 */
-	synchronized void feedLine(JsonObject m) {
-		if (!config.chatFeed()) return;
-		var tag = m.has("tag") ? m.get("tag").getAsString() : "";
-		var who = m.has("who") ? m.get("who").getAsString() : "";
-		var text = m.has("text") ? m.get("text").getAsString() : "";
-		var now = now();
-		while (!feedShownAt.isEmpty() && now - feedShownAt.peekFirst() >= 60_000L) feedShownAt.pollFirst();
-		if (feedShownAt.size() >= FEED_PER_MINUTE) {
-			feedHeld++;
-			if (feedHeldFlush == null) feedHeldFlush = later(this::flushFeedHeld, Math.max(1_000L, 60_000L - (now - feedShownAt.peekFirst())));
-			return;
-		}
-		feedShownAt.addLast(now);
-		var lead = who.isEmpty() ? null : clean(who);
-		var tone = Tone.of(m.has("tone") ? m.get("tone").getAsString() : null);
-		sendChatLine(tag.isEmpty() ? "Soulrend" : "Soulrend \u00B7 " + tag, text, tone, lead);
-	}
-
-	synchronized void flushFeedHeld() {
-		feedHeldFlush = null;
-		if (feedHeld > 0) {
-			sendChatMessage(Tone.FEED, "+" + feedHeld + " more in the chat feed. Choose what shows on your Soulrend profile.");
-			feedHeld = 0;
-		}
-	}
 
 	/** {@code lead}: markup already made safe (a coloured name, an icon) before the message's own colour. */
 	void sendChatLine(String tag, String message, ChatPalette.Tone tone, String lead) {

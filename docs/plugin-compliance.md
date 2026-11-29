@@ -175,3 +175,7 @@ Removed inherited supporter name styles, tier and tenure art, chat-widget format
 ### Wave 5A — clan metadata and guest presence retirement
 
 Removed periodic reads and uploads of in-game clan rank/title/join-date and guest channel presence, their configuration-change hooks, retired roster API types, and network methods. This does not remove Soulrend account identity, event/team membership, or native evidence. The retained local notification palette has no supporter gradient renderer.
+
+### Wave 5A — chat relay and feed retirement
+
+Deleted the inherited chat-feed list renderer, its remote row/lock/reaction handlers, feed tab, chatbox relay and rate limiter, and feed configuration. Native event highlights and the Soulrend notification inbox are distinct and retained. Local game-message parsing and local status notifications remain.

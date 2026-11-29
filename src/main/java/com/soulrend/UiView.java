@@ -122,8 +122,6 @@ final class UiView extends JPanel {
 	/** The counts on screen that move without asking the site again ({@code live}), see {@link #tickLive}. */
 	final List<Runnable> lives = new ArrayList<>();
 	final Timer ticker = new Timer(1000, e -> tickers.forEach(Runnable::run));
-	/** Live lists on screen (node {@code feed}): push rows find them by id, see {@link #feedPush}. */
-	final List<FeedList> feeds = new ArrayList<>();
 	/**
 	 * The latest request for each place (a slot's id, "null" for the whole view). An answer carrying
 	 * any other number is for something no longer there; numbers are never reused.
@@ -218,8 +216,6 @@ final class UiView extends JPanel {
 
 	/** Draw a view already in hand. */
 	void render(JsonObject view) {
-		feeds.forEach(FeedList::stop);
-		feeds.clear();
 		slots.clear();
 		toggles.clear();
 		inputs.clear();
@@ -232,33 +228,6 @@ final class UiView extends JPanel {
 		else ticker.start();
 	}
 
-	/**
-	 * Push rows for the live lists ({@code {t:'rows'|'rowsdel'|'rowslock'|'rowsreact', feeds:[…]}}): each list
-	 * named takes them; nothing is redrawn. A lock names id prefixes (a board's every chat list).
-	 */
-	void feedPush(JsonObject m) {
-		// A list whose slot was redrawn is no longer under this view: forget it.
-		feeds.removeIf(f -> !SwingUtilities.isDescendingFrom(f, this));
-		var fs = arr(m, "feeds");
-		if (feeds.isEmpty() || fs == null) return;
-		Set<String> named = new HashSet<>();
-		for (var e : fs) named.add(e.getAsString());
-		var t = str(m, "t");
-		var rows = "rows".equals(t) ? arr(m, "rows") : null;
-		var ids = "rowsdel".equals(t) ? arr(m, "ids") : null;
-		for (var f : feeds) {
-			if ("rowslock".equals(t)) {
-				if (f.hasBox() && named.stream().anyMatch(p -> f.id.equals(p) || f.id.startsWith(p + ":"))) f.lock(str(m, "locked"), str(m, "sub"), m.has("warn"));
-			} else if (!named.contains(f.id)) {
-				// Another channel's line: its segment on the chat's switch counts it.
-				if (rows != null) f.bump(named, rows.size());
-			} else if (rows != null) {
-				f.add(rows);
-			} else if (ids != null) {
-				f.remove(ids);
-			} else if ("rowsreact".equals(t)) f.reaction(m);
-		}
-	}
 
 	/** The panel went off screen (or the plugin stopped): no countdowns tick unseen. */
 	void stop() {
@@ -567,10 +536,6 @@ final class UiView extends JPanel {
 				// Left-aligned like every other node: one centred child in a BoxLayout column shifts all
 				// of its siblings sideways (an absent start-proof card indented a whole board page).
 				return host.nativePart(str(n, "name"));
-			case "feed":
-				var f = new FeedList(n, host, items, sprites, skills, this::act);
-				feeds.add(f);
-				return f;
 			default:
 				return null;
 		}
