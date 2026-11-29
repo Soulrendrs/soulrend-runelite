@@ -11,7 +11,6 @@ import com.soulrend.SoulrendMoments.Moment;
 import com.soulrend.ChatPalette.Tone;
 import lombok.*;
 import com.soulrend.BingoApiClient.*;
-import com.soulrend.PendingSubmissionStore.PendingSubmission;
 import com.soulrend.PluginConfigResponse.*;
 import com.soulrend.SoulrendSidebarDataSource.AccountRow;
 import com.google.gson.*;
@@ -174,19 +173,6 @@ public class SoulrendPlugin extends Plugin {
 	{
 		rules.floor = this::optimisticFloor; // event rules build on our own unconfirmed counts
 	}
-	/** Facts that need no screenshot, posted together a moment after the first. */
-	final JsonArray factQueue = new JsonArray();
-	/** Facts handed to a send that hasn't answered yet. Under the factQueue monitor. */
-	final JsonArray factsSending = new JsonArray();
-	CoopFingerprint factQueueCoop;
-	ScheduledFuture<?> factQueueFlush;
-	/** Facts a screenshot is being taken for, not yet credited (one dual-frame proof per burst). */
-	final JsonArray factBurst = new JsonArray();
-	CoopFingerprint factBurstCoop;
-	volatile BufferedImage factBurstFrame;
-	ScheduledFuture<?> factBurstFlush, factBurstCredit;
-	/** The burst's proof: its credits' keys, the facts still to credit; on disk once the frames are in. */
-	PendingSubmission burst;
 
 	// Item IDs whose drop ALWAYS posts to the rare-drop channel regardless of value/rarity. The server
 	// resolves pluginConfig.alwaysNotifyItems (names) to ids so matching is by ID — not a fragile name
@@ -820,9 +806,6 @@ public class SoulrendPlugin extends Plugin {
 	volatile String lastNpcDeathName;
 	volatile long lastNpcDeathAt;
 
-	// Exponential backoff for pending proof retries: 30s doubling to 5 minutes, reset by any success
-	// (and by the site coming back). The 30s loop asks every tick; this decides whether to try.
-	final SyncBackoff proofBackoff = new SyncBackoff(30_000L, 300_000L);
 
 	/** Identity has been stamped for the current login; reset on logout or credential changes. */
 	volatile boolean identityStamped;
@@ -2718,203 +2701,18 @@ public class SoulrendPlugin extends Plugin {
 
 	/* ----------------------------- Rules (site-matched facts) ----------------------------- */
 
-	/** One event's outcome: print now, move the panel rows, and hand the fact on (with a screenshot or not). */
+	/** Local projection for remaining legacy rule helpers; never queues or submits evidence. */
 	void emit(RuleEngine.Out o) {
-		emit(o, o.coop ? coopFingerprint() : null);
-	}
-
-	/** ...with who was there, read when it happened ({@code coop}). */
-	void emit(RuleEngine.Out o, CoopFingerprint coop) {
 		o.raised.forEach((t, have) -> raiseLocal(t, (int) Math.min(have, Integer.MAX_VALUE), now()));
 		say(o.say);
 		o.toasts.forEach(r -> showBingoToast(r.t, r.label, r.have, r.of));
-		for (var f : o.facts) {
-			if (o.shot && f.has("t")) noteLocalProgress(f.get("t").getAsInt()); // "Active now": this account credited this tile
-			queueFact(f, o.shot, coop);
-		}
 	}
 
-	void queueFact(JsonObject fact, boolean shot, CoopFingerprint coop) {
-		if (BingoApiClient.productionMode()) return; // legacy facts must never capture or queue
-		// Its id (27 URL-safe characters of a random UUID), once and for good: the site credits an id one time (POST /api/plugin/facts), so
-		// every resend — a retry, the stash after a restart — carries this one. A fact restored from an
-		// older stash file has none yet and gets it here.
-		if (!fact.has("id")) fact.addProperty("id", UUID.randomUUID().toString().substring(9));
-		if (!execLive()) return;
-		if (shot) {
-			synchronized (factBurst) {
-				if (burst == null) {
-					// The at-moment frame; the flush shot lands once floor loot has settled.
-					burst = new PendingSubmission();
-					factBurstFrame = null;
-					var masks = evidenceMasks();
-					int width = client.getCanvasWidth(), height = client.getCanvasHeight();
-					drawManager.requestNextFrameListener(img -> {
-						if (img instanceof BufferedImage)
-							factBurstFrame = EvidenceFramePrivacy.redact((BufferedImage) img, masks, width, height);
-					});
-				}
-				factBurst.add(fact);
-				factBurstCoop = richer(factBurstCoop, coop);
-				factBurstCredit = reschedule(factBurstCredit, this::creditBurst, 150 /* CREDIT_COALESCE_MS */);
-				factBurstFlush = reschedule(factBurstFlush, this::flushFactBurst, 1_200 /* COALESCE_FLUSH_MS */);
-			}
-		} else {
-			synchronized (factQueue) {
-				factQueue.add(fact);
-				factQueueCoop = richer(factQueueCoop, coop);
-				factQueueFlush = reschedule(factQueueFlush, this::flushFactQueue, 400 /* FACT_QUEUE_MS */);
-			}
-		}
-	}
-
-	// FACT_QUEUE_MS = 400, inlined at its one use.
-
-	static CoopFingerprint richer(CoopFingerprint had, CoopFingerprint fp) {
-		return fp != null && (had == null || fp.teammates.size() > had.teammates.size()) ? fp : had;
-	}
 
 	void say(List<String> lines) {
 		RuleEngine.fold(lines).forEach(s -> sendChatMessage(Tone.NEAR, s));
 	}
 
-	/** Image-less facts: one POST; on failure they go back in the queue, tried again with the next or in 30s. */
-	void flushFactQueue() {
-		JsonArray facts;
-		CoopFingerprint coop;
-		synchronized (factQueue) {
-			facts = PushStash.drain(factQueue);
-			factsSending.addAll(facts);
-			coop = factQueueCoop;
-			factQueueCoop = null;
-		}
-		if (facts.size() == 0) return;
-		submit(() -> {
-			var again = facts;
-			try {
-				var reply = apiClient.postFacts(facts, null, coop);
-				adoptFacts(reply);
-				again = PendingSubmissionStore.retries(reply); // only the facts whose filing failed
-			} catch (PermanentSubmissionException e) {
-				log.info("Facts refused for good: {}", e.getMessage());
-				again = null;
-			} catch (IOException ignored) {
-			} finally {
-				// Answered, failed (back in the queue below) or thrown out of: no longer on the wire.
-				synchronized (factQueue) {
-					facts.forEach(factsSending::remove);
-				}
-			}
-			if (again == null) return;
-			synchronized (factQueue) {
-				factQueue.addAll(again);
-				factQueueCoop = richer(factQueueCoop, coop);
-				factQueueFlush = reschedule(factQueueFlush, this::flushFactQueue, GAIN_COALESCE_MS);
-			}
-		});
-	}
-
-	/** The burst's facts so far, credited now, image-less: the screenshot follows under the reply's key. */
-	void creditBurst() {
-		JsonArray facts;
-		PendingSubmission b;
-		CoopFingerprint coop;
-		synchronized (factBurst) {
-			b = burst;
-			coop = factBurstCoop;
-			facts = PushStash.drain(factBurst);
-		}
-		var cfg = pluginConfig;
-		if (b == null || facts.size() == 0 || cfg == null || cfg.event == null || cfg.team == null || cfg.player == null) return;
-		if (b.proof == null) {
-			b.label = "your proof";
-			b.timestamp = now();
-			b.capturedRsn = getLocalPlayerName();
-			b.proof = proofMeta();
-		}
-		if (coop != null) {
-			b.coopGroup = coop.teammates;
-			b.coopPartySize = coop.partySize;
-		}
-		var again = credit(b, facts);
-		if (b.facts == null) b.facts = again;
-		else b.facts.addAll(again);
-	}
-
-	/** A settled burst: its dual-frame proof, persisted, then uploaded under its credits' keys. Executor. */
-	void flushFactBurst() {
-		creditBurst(); // anything not yet credited first, so its key is in hand
-		PendingSubmission b;
-		var trigger = factBurstFrame;
-		synchronized (factBurst) {
-			b = burst;
-			burst = null;
-			factBurstCoop = null;
-		}
-		// Nothing filed wants the picture (and nothing is left to file): no screenshot.
-		if (b == null || b.proof == null || b.keys.size() == 0 && (b.facts == null || b.facts.size() == 0)) return;
-		onCleanFrame(image -> {
-			try {
-				var buffered = composeDualProof(trigger, image);
-				if (trigger != null) b.proof.addProperty("split", (double) trigger.getHeight() / buffered.getHeight());
-				if (pendingSubmissionStore.save(b, jpeg(buffered)) == null) {
-					log.error("Proof not saved");
-					return;
-				}
-				if (processPendingSubmission(b)) proofBackoff.onSuccess();
-				else notifyUploadFailed(b.label);
-			} catch (IOException e) {
-				sendChatMessage(WARN, "Screenshot failed: " + BingoApiClient.forPlayer(e));
-			}
-		});
-	}
-
-	/**
-	 * One image-less credit request for a proof's facts, its answer shown at once; the key it names (the
-	 * credits the screenshot is owed to) joins {@code p.keys}. Returns the facts to send again.
-	 */
-	JsonArray credit(PendingSubmission p, JsonArray facts) {
-		try {
-			var reply = apiClient.postFacts(facts, p.proof, pendingCoop(p));
-			adoptFacts(reply);
-			if (reply != null && reply.has("proofKey")) {
-				var labels = new ArrayList<String>();
-				if (reply.has("proofFor")) reply.getAsJsonArray("proofFor").forEach(l -> labels.add(l.getAsString()));
-				p.keys.addProperty(reply.get("proofKey").getAsString(), String.join(", ", labels));
-				p.keyAt = now();
-			}
-			var again = PendingSubmissionStore.retries(reply); // only the facts whose filing failed
-			return again == null ? new JsonArray() : again;
-		} catch (PermanentSubmissionException e) {
-			log.info("Facts refused for good: {}", e.getMessage());
-			return new JsonArray();
-		} catch (IOException e) {
-			return facts;
-		}
-	}
-
-	/** The site's answer: real counts over the local guesses, its notes, and any tile this just completed. */
-	void adoptFacts(JsonObject reply) {
-		if (reply == null) return;
-		say(rules.adopt(reply));
-		List<String> done = new ArrayList<>(), no = new ArrayList<>();
-		if (reply.has("credits")) {
-			for (var el : reply.getAsJsonArray("credits")) {
-				var c = el.getAsJsonObject();
-				if (c.has("completed") && c.get("completed").getAsBoolean() && announceCompletedNow(c.get("t").getAsInt(), c.get("label").getAsString())) done.add("Tile complete: " + c.get("label").getAsString());
-				// The site turned it down (its reason in "error"): say so, and drop the count this client guessed.
-				if (c.has("ok") && !c.get("ok").getAsBoolean() && c.has("error") && !c.get("error").isJsonNull()
-						&& !"Will retry".equals(c.get("error").getAsString())) {
-					optimistic.clear(c.get("t").getAsInt());
-					no.add("Not counted: " + c.get("label").getAsString() + " — " + c.get("error").getAsString());
-				}
-			}
-		}
-		completeSoon(getLocalPlayerName(), done);
-		RuleEngine.fold(no).forEach(s -> sendChatMessage(WARN, s));
-		// Our proof is on the site now: the open view (its proofs, who's on it) shows it at once.
-		boardChanged();
-	}
 
 	void boardChanged() {
 		var panel = sidebarPanel;
@@ -3265,14 +3063,6 @@ public class SoulrendPlugin extends Plugin {
 		emit(rules.flushGains());
 	}
 
-	/** What the site stamps a proof's banner from, less the title/detail (lib/proofStamp). */
-	JsonObject proofMeta() {
-		var proof = new JsonObject();
-		proof.addProperty("tz", ZoneId.systemDefault().getId());
-		proof.addProperty("capturedAt", now());
-		proof.addProperty("tick", client.getTickCount());
-		return proof;
-	}
 
 	/* ----------------------------- Timed-clear tiles ----------------------------- */
 	/** Raid party size from the varbits, else the distinct players seen in this instance. */
@@ -3286,9 +3076,6 @@ public class SoulrendPlugin extends Plugin {
 		return level > 0 ? level : lastToaRaidLevel;
 	}
 
-	static CoopFingerprint pendingCoop(PendingSubmission p) {
-		return p.coopGroup == null && p.coopPartySize <= 1 ? null : new CoopFingerprint(p.coopGroup, p.coopPartySize);
-	}
 
 	/**
 	 * Does this line name the tile's activity? An Entry Mode clear never credits a base-raid tile
@@ -3371,10 +3158,8 @@ public class SoulrendPlugin extends Plugin {
 				t -> claim(lastTimedSubmittedAt, t, now, TIMED_DEDUP_WINDOW_MS), no);
 		no.forEach(m -> sendChatMessage(WARN, m));
 		for (var r : hit) {
-			// Who was there is read NOW, while the party is still together in the Warden's room.
-			var coop = r.coop ? coopFingerprint() : null;
 			creditAtRaidLevel(r.key(), r.lvl, "Deathless run", r.label,
-					level -> emit(rules.credit(new RuleEngine.Out(), r, 1, null, "party", party, "lvl", toaLevel(r, level)), coop));
+					level -> emit(rules.credit(new RuleEngine.Out(), r, 1, null, "party", party, "lvl", toaLevel(r, level))));
 		}
 		return !hit.isEmpty();
 	}
@@ -3442,34 +3227,6 @@ public class SoulrendPlugin extends Plugin {
 	 * moment of the drop and the floor loot once it settled; the site tags the two halves. Returns the
 	 * flush frame untouched when there is no trigger frame (toggle off, or the frame never arrived).
 	 */
-	BufferedImage composeDualProof(BufferedImage triggerFrame, BufferedImage flushFrame) {
-		if (triggerFrame == null) return flushFrame;
-		int divider = 4;
-		int w = Math.max(triggerFrame.getWidth(), flushFrame.getWidth());
-		int h = triggerFrame.getHeight() + divider + flushFrame.getHeight();
-		var out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-		var g = out.createGraphics();
-		try {
-			g.setColor(Color.BLACK);
-			g.fillRect(0, 0, w, h);
-			g.drawImage(triggerFrame, 0, 0, null);
-			g.setColor(new Color(212, 160, 23));
-			g.fillRect(0, triggerFrame.getHeight(), w, divider);
-			g.drawImage(flushFrame, 0, triggerFrame.getHeight() + divider, null);
-		} finally {
-			g.dispose();
-		}
-		return out;
-	}
-
-	/**
-	 * One chat line when a proof can't be submitted right now. The PNG (banner
-	 * already baked) is safe on disk in the pending store and auto-retried with
-	 * backoff — this just makes the failure visible and points at the file.
-	 */
-	void notifyUploadFailed(String label) {
-		sendChatMessage(WARN, "Couldn't submit \"" + label + "\" — proof saved locally, will keep retrying.");
-	}
 
 
 
@@ -3483,89 +3240,10 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/**
-	 * Uploads screenshot and submits a pending drop. Removes from disk on
-	 * success. Returns true on success, false on failure.
-	 */
-	boolean processPendingSubmission(PendingSubmission pending) {
-		// Only submit while logged into the account that obtained the drop. Guards the multi-account
-		// case: a drop caught on a non-enrolled alt is never credited to the enrolled account, even
-		// if it was queued during the brief window after switching characters.
-		if (otherCharacter(pending)) return false;
-		var pngBytes = pendingSubmissionStore.readScreenshot(pending);
-		if (pngBytes == null) {
-			log.error("No screenshot for proof {}", pending.label);
-			pendingSubmissionStore.remove(pending);
-			return false;
-		}
-
-		if (pending.proof == null) pending.proof = new JsonObject(); // an old capture: its credit still waits for this picture
-		if (pending.facts != null && pending.facts.size() > 0) pending.facts = credit(pending, pending.facts);
-		for (var key : new ArrayList<>(pending.keys.keySet())) {
-			var labels = pending.keys.get(key).getAsString();
-			try {
-				apiClient.postProof(key, pngBytes, pending.proof);
-			} catch (PermanentSubmissionException e) {
-				proofLost(labels, e);
-			} catch (IOException e) {
-				log.error("Proof upload failed: {}", e.getMessage());
-				if (now() - pending.keyAt < 90_000 /* PROOF_GIVE_UP_MS */) continue;
-				proofLost(labels, e);
-			}
-			pending.keys.remove(key);
-		}
-		if ((pending.facts == null || pending.facts.size() == 0) && pending.keys.size() == 0) {
-			pendingSubmissionStore.remove(pending);
-			return true;
-		}
-		pendingSubmissionStore.update(pending); // what is still owed stays, with the screenshot
-		return false;
-	}
-
-	/** Caught on a character other than the one logged in now. */
-	boolean otherCharacter(PendingSubmission p) {
-		return p.capturedRsn != null && !p.capturedRsn.isEmpty() && !Rsn.same(p.capturedRsn, apiClient.getCurrentRsn());
-	}
-
-	/** A screenshot the site will never take now (too late, or refused): its credits were reversed. */
-	void proofLost(String labels, IOException e) {
-		log.info("Proof given up: {}", e.getMessage());
-		sendChatMessage(WARN, "Proof didn't upload in time — " + (labels.isEmpty() ? "that drop" : labels) + " wasn't counted.");
-	}
-
-	/**
-	 * Retries any pending submissions with exponential backoff.
-	 */
+	/** Native evidence synchronization and retry, with authenticated live invalidations. */
 	void retryPendingSubmissions() {
-		if (BingoApiClient.productionMode()) syncPush();
+		syncPush();
 		automaticEvidence.sync();
-		if (BingoApiClient.productionMode() || !apiClient.isConfigured()) return;
-
-		if (!proofBackoff.ready(now())) return; // the last pass failed; wait out the backoff (the site coming back cuts it short)
-		var pending = pendingSubmissionStore.loadAll();
-		// Saved manual proofs never upload; don't log a "retry" for them every 30s.
-		pending.removeIf(sub -> sub.manual || sub.runeliteCaptureId != null);
-		if (pending.isEmpty()) return;
-
-		log.info("Retrying {} proof(s)", pending.size());
-		var anyFailed = false;
-		for (var sub : pending) {
-			// Manual proofs (older versions saved them for pets / duplicate Champion's scrolls) have no
-			// tile to auto-submit to. Never upload.
-			// Held for the character that caught it — waiting on a login, not a failure to back off from.
-			if (otherCharacter(sub)) continue;
-			// A previously-failed proof finally made it — say so, since the original
-			// "submitted" message never fired.
-			if (processPendingSubmission(sub)) sendChatMessage(Tone.DONE, "Queued proof submitted: " + sub.label);
-			else anyFailed = true;
-		}
-
-		if (anyFailed) {
-			proofBackoff.onFailure(now());
-			log.info("Proof retry failed; next in {}s", proofBackoff.secondsUntilReady(now()));
-		} else proofBackoff.onSuccess();
-
-		// Refresh config to get updated counts from server
 	}
 
 	/**
@@ -3671,14 +3349,6 @@ public class SoulrendPlugin extends Plugin {
 		kcPush.reset();
 		skillXpPush.reset();
 		activityPush.reset();
-		// Facts not yet answered: on the wire right now, queued, or handed back by a failed send. The
-		// one on the wire may have landed; its id makes sending it again safe.
-		synchronized (factQueue) {
-			data.facts = PushStash.drain(factsSending);
-			data.facts.addAll(PushStash.drain(factQueue));
-			factQueueCoop = null;
-		}
-		data.account = DiskFiles.fingerprint(apiClient.playerToken);
 		return data.isEmpty() ? null : () -> stash.save(key, data);
 	}
 
@@ -3696,9 +3366,6 @@ public class SoulrendPlugin extends Plugin {
 		kcPush.restore(data.kc);
 		skillXpPush.restore(data.xp);
 		activityPush.restore(data.activity);
-		// Off disk already (take deleted the file), so a client that dies after this send replays nothing.
-		// Only under the sign-in they were queued under.
-		if (DiskFiles.fingerprint(apiClient.playerToken).equals(data.account)) data.facts.forEach(f -> queueFact(f.getAsJsonObject(), false, null));
 		if (sizeOf(data.moments) > 0) {
 			moments.restore(data.moments, t, PushStash.MAX_AGE_MS); // takes the moments monitor itself
 			scheduleMomentPush();
@@ -4778,18 +4445,6 @@ public class SoulrendPlugin extends Plugin {
 		cfgSet(CFG_COUNTER_CATASKS, "" + eventCaTasks);
 	}
 
-	/**
-	 * What this client can see of its company right now: roster teammates in the instance, and the
-	 * party headcount. Deliberately two signals — names are reliable for a single-arena boss and
-	 * useless inside a raid (the party splits across rooms), while the raid party varbits are
-	 * reliable exactly there. The server decides what to do with them; a client never suppresses
-	 * its own submission, because two clients that can't see each other would both stay quiet.
-	 */
-	CoopFingerprint coopFingerprint() {
-		// Only aggregate headcount; do not export observed player names.
-		var fp = new CoopFingerprint(Collections.emptyList(), partySize());
-		return fp.isEmpty() ? null : fp;
-	}
 
 	/** A number this plugin stored in config; 0 when it's missing or corrupt. */
 	long cfgLong(String key) {
@@ -5841,19 +5496,6 @@ public class SoulrendPlugin extends Plugin {
 		}, FRAME_CAPTURE_TIMEOUT_MS);
 	}
 
-	/**
-	 * The next frame drawn with our overlays hidden (they skip drawing while {@link #capturing}). Asked
-	 * for from the client thread, between frames: from the executor the request could land mid-draw and
-	 * return a frame our overlays were already painted into. The flag is cleared however the request
-	 * ends, so a plugin stopped in between can't leave every overlay hidden.
-	 */
-	void onCleanFrame(Consumer<BufferedImage> work) {
-		if (BingoApiClient.productionMode()) return; // legacy proof path
-		clientThread.invokeLater(() -> {
-			capturing = true;
-			onNextFrame(work, null);
-		});
-	}
 
 	/**
 	 * Capture automatic evidence without altering live game widgets. Redact chat surfaces in a

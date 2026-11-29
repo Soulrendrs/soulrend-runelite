@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired facts and dual-frame proof transport": r"\b(?:postFacts|postProof|queueFact|flushFactQueue|creditBurst|flushFactBurst|factsSending|factQueue|factBurst|CoopFingerprint|coopFingerprint|pendingCoop|processPendingSubmission|composeDualProof|proofLost|proofBackoff|onCleanFrame)\b",
     "retired config polling and disk cache": r"\b(?:ResponseDiskCache|loadSavedResponses|forgetSavedResponses|savedConfig|liveConfigAnswered|fetchConfig|fetchRules|refreshConfigLocked|refreshConfigForSidebar|fetchConfigAndUnlock|seedFromDisk|etagGet|etagGetOrNull|signedInWithoutClan|refreshVersionCaps|siteAdvertises)\b",
     "retired guest, admin and remote appearance": r"\b(?:sendHello|helloSent|HelloResponse|fetchIsAdmin|probeAdmin|reprobeAdminNow|maybeReprobeAdmin|forgetAdminAnswerOnClanChange|fetchBrief|sendBrief|refreshLook|adoptLook|postNotifyPrefs|moveNotifyPrefs|notifyPrefsMoved)\b",
     "retired server-driven panel": r"\b(?:UiView|GifIcon|ClientWindowActivity|LookupSuggestions|SearchAliases|ClanChoiceRenderer|fetchUi|postUi|uiRequest|uiHost|lookupNames|supportsPluginUi)\b",

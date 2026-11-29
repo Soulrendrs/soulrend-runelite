@@ -193,3 +193,7 @@ Removed inherited guest registration, remote admin checks, login brief/chat appe
 ### Wave 5A — legacy config polling and disk cache retirement
 
 Deleted the old config/rules/capability HTTP reads, legacy conditional GET cache and persisted response cache. The native evidence synchronizer, pinned-board reads and sidebar HTTP fallback retain their existing independent polling paths; native token and character transitions are not driven by legacy config. Removed obsolete HTTP/cache tests, retaining the native request tests and unrelated disk persistence tests. Existing on-disk cache files are no longer read; cleanup of historical data is a separate retention task.
+
+### Wave 5A — inherited facts/proof transport retirement
+
+Removed inherited facts submission, split credit/proof uploads, dual-frame capture, fact batch queues and retry loop, cooperation wire payload, and fact replay from the legacy stash. Native AutomaticEvidence retains its capture, persistent queue, stable capture IDs, upload retries and server-side eligibility checks. Manual proof remains on the website. Local acquisition parsers and native evidence frame redaction remain independent. Legacy pending-file compatibility is still present and must not be confused with native replay.

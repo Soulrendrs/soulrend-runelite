@@ -31,13 +31,9 @@ final class PushStash {
 		Map<String, Integer> activity = new HashMap<>();
 		/** Stored as they are: Gson fills the final fields itself, under the same names older files used. */
 		List<SoulrendMoments.Moment> moments = new ArrayList<>();
-		/** Drop and kill facts (POST /api/plugin/facts) still to send, as queued. Never null. */
-		JsonArray facts = new JsonArray();
-		/** Fingerprint of the sign-in token the facts were queued under: another sign-in doesn't send them. */
-		String account;
 
 		boolean isEmpty() {
-			return empty(kc) && empty(xp) && empty(activity) && (moments == null || moments.isEmpty()) && facts.size() == 0;
+			return empty(kc) && empty(xp) && empty(activity) && (moments == null || moments.isEmpty());
 		}
 
 		static boolean empty(Map<?, ?> m) {
@@ -74,21 +70,9 @@ final class PushStash {
 			}
 		}
 		out.moments = new ArrayList<>(byKey.values());
-		// Facts are events, not totals: both sides' in order — only the newer sign-in's when the two
-		// differ — and the oldest dropped past 50, which is what the site reads from one request.
-		out.account = newer.account;
-		if (Objects.equals(older.account, newer.account)) out.facts.addAll(older.facts);
-		out.facts.addAll(newer.facts);
-		while (out.facts.size() > 50) out.facts.remove(0);
 		return out;
 	}
 
-	/** Empty {@code queue}, returning what it held. Call with the queue's monitor held. */
-	static JsonArray drain(JsonArray queue) {
-		var out = queue.deepCopy();
-		while (queue.size() > 0) queue.remove(0);
-		return out;
-	}
 
 	static void mergeMax(Map<String, Integer> into, Map<String, Integer> a, Map<String, Integer> b) {
 		for (var m : Arrays.asList(a, b)) {
@@ -109,7 +93,7 @@ final class PushStash {
 	void save(String key, Data data) {
 		var f = file(key);
 		if (f == null || data == null || data.isEmpty()) return;
-		// Always through merge, which bounds the facts — also when nothing was saved before.
+		// Merge absolute counts and deduplicated moments.
 		var old = DiskFiles.readJson(gson, f, Data.class);
 		try {
 			DiskFiles.writeAtomic(f, gson.toJson(merge(old == null ? new Data() : old, data)));

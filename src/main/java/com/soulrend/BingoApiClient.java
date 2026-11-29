@@ -1013,29 +1013,6 @@ public class BingoApiClient {
 	}
 
 
-	/**
-	 * POST /api/plugin/facts: what happened, for the site to credit; answered with the tiles' real counts.
-	 * With {@code proof} (the meta a screenshot's banner is drawn from) the screenshot follows: the reply's
-	 * {@code proofKey} names the credits it is for ({@link #postProof}).
-	 */
-	JsonObject postFacts(JsonArray facts, JsonObject proof, CoopFingerprint coop) throws IOException {
-		var body = obj("facts", facts);
-		if (proof != null) {
-			body.add("proof", proof);
-			body.addProperty("proofPending", true);
-		}
-		if (coop != null && !coop.isEmpty()) body.add("coop", gson.toJsonTree(coop));
-		return gson.fromJson(post(configUrl("/api/plugin/facts"), json(body), "Facts", true), JsonObject.class);
-	}
-
-	/** POST /api/plugin/facts/proof: the screenshot for the credits {@code key} names. A 410: too late, they were reversed. */
-	void postProof(String key, byte[] image, JsonObject proof) throws IOException {
-		post(configUrl("/api/plugin/facts/proof"), new MultipartBody.Builder().setType(MultipartBody.FORM)
-			.addFormDataPart("key", key)
-			.addFormDataPart("body", gson.toJson(obj("proof", proof)))
-			.addFormDataPart("file", isJpeg(image) ? "proof.jpg" : "proof.png", image(image))
-			.build(), "Proof", true);
-	}
 
 	/** The bytes as a JPEG or PNG part, by their first bytes. */
 	static RequestBody image(byte[] b) {
@@ -1443,18 +1420,6 @@ public class BingoApiClient {
 	}
 
 
-	/** What a client could see of its company at kill time. Both halves are best-effort. */
-	@RequiredArgsConstructor
-	static final class CoopFingerprint {
-		/** Lowercased RSNs of ROSTER teammates seen in the instance — empty when none could be named. */
-		final List<String> teammates;
-		/** Instance/raid party headcount, which is reliable exactly where names aren't. 0 = unknown. */
-		final int partySize;
-
-		boolean isEmpty() {
-			return (teammates == null || teammates.isEmpty()) && partySize <= 1;
-		}
-	}
 
 	/**
 	 * POST /api/plugin/stats — real-time push of ABSOLUTE (idempotent) values, no screenshot. The
