@@ -394,6 +394,7 @@ public class BingoApiClient {
     static final class TeamBoard {
         String captain;
         List<BoardTile> tiles;
+        List<ConfirmedTile> highlights;
         TeamProgress progress;
         List<TeamStanding> standings;
     }

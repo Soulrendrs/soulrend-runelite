@@ -209,6 +209,7 @@ final class BingoCompletionMonitor {
         return added;
     }
 
+    private int pollCursor;
     void poll(List<EventSummary> events, String token, String session, String character) {
         if (!current(session, character)) return;
         useScope(session, character);
@@ -216,10 +217,22 @@ final class BingoCompletionMonitor {
         synchronized (this) { origin = scope; }
 
         var active = new HashSet<Integer>();
+        var eligible = new ArrayList<EventSummary>();
         for (var event : events) {
             if (event == null || event.id <= 0 || !"active".equals(event.status)
                 || event.characters == null || event.characters.stream().noneMatch(name -> Rsn.same(character, name))
-                || active.size() >= MAX_BOARDS || !active.add(event.id)) continue;
+                || !active.add(event.id)) continue;
+            eligible.add(event);
+        }
+        eligible.sort(java.util.Comparator.comparingInt(event -> event.id));
+        int start;
+        synchronized (this) {
+            if (scope != origin) return;
+            start = eligible.isEmpty() ? 0 : Math.floorMod(pollCursor, eligible.size());
+            pollCursor = start + Math.min(MAX_BOARDS, eligible.size());
+        }
+        for (int offset = 0; offset < Math.min(MAX_BOARDS, eligible.size()); offset++) {
+            var event = eligible.get((start + offset) % eligible.size());
             if (!current(session, character)) return;
             var feed = plugin.apiClient.bingoCompletions(event.id, token, character);
             if (!current(session, character)) return;
