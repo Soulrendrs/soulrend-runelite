@@ -1299,16 +1299,6 @@ public class BingoApiClient {
         return TileTracker.Progress.GONE;
     }
 
-	/**
-	 * POST /api/upload — uploads a PNG screenshot, returns the image URL.
-	 */
-	String uploadImage(byte[] pngBytes, String filename) throws IOException {
-		return execute(httpClient, authedRequest(clanUrl("/api/upload")).post(new MultipartBody.Builder().setType(MultipartBody.FORM)
-			.addFormDataPart("file", filename, image(pngBytes)).build()), (r, body) -> {
-			if (!r.isSuccessful()) throw new HttpStatusException("Image upload failed: HTTP " + r.code(), r.code());
-			return new JsonParser().parse(body).getAsJsonObject().get("url").getAsString();
-		});
-	}
 
 
 

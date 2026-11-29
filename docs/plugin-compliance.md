@@ -197,3 +197,5 @@ Deleted the old config/rules/capability HTTP reads, legacy conditional GET cache
 ### Wave 5A — inherited facts/proof transport retirement
 
 Removed inherited facts submission, split credit/proof uploads, dual-frame capture, fact batch queues and retry loop, cooperation wire payload, and fact replay from the legacy stash. Native AutomaticEvidence retains its capture, persistent queue, stable capture IDs, upload retries and server-side eligibility checks. Manual proof remains on the website. Local acquisition parsers and native evidence frame redaction remain independent. Legacy pending-file compatibility is still present and must not be confused with native replay.
+
+The generic legacy screenshot upload endpoint has also been deleted; native evidence uploads use only the scoped v1 event evidence route. The retired announcement-versus-proof regression referenced the deleted transport; native consent and evidence transport tests remain.

@@ -110,16 +110,6 @@ public class NotifyFactsTest
 		assertTrue(send(new NotifyFacts("caTier", null).put("tier", "Elite"), new byte[]{1, 2, 3}, "level"::equals).contains("filename=\"soulrend-shot.png\""));
 	}
 
-	@Test
-	public void aTileProofKeepsItsScreenshotWhateverTheAnnouncementSetting() throws Exception
-	{
-		// Proofs are evidence: they never pass the announcement's screenshot switch.
-		AtomicReference<String> body = new AtomicReference<>();
-		BingoApiClient c = client(body, new CountDownLatch(1));
-		c.noShot = k -> true;
-		c.postProof("k1", new byte[]{(byte) 0x89, 'P', 'N', 'G'}, new com.google.gson.JsonObject());
-		assertTrue(body.get().contains("filename=\"proof.png\""));
-	}
 
 	private static String send(NotifyFacts f, byte[] png) throws InterruptedException
 	{

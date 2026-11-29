@@ -284,16 +284,5 @@ public class ApiClientHttpTest
 			assertEquals(503, ((BingoApiClient.HttpStatusException) e).code);
 			assertEquals("Counter push failed: HTTP 503 — {}", e.getMessage());
 		}
-		code = 401;
-		try
-		{
-			c.uploadImage(new byte[]{1}, "a.png");
-			fail();
-		}
-		catch (IOException e)
-		{
-			assertEquals(401, ((BingoApiClient.HttpStatusException) e).code);
-			assertEquals("Image upload failed: HTTP 401", e.getMessage());
-		}
 	}
 }
