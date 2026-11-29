@@ -82,6 +82,22 @@ public class RuneLiteAuthRouteGateTest
     }
 
     @Test
+    public void nativeSocketUsesOnlyFixedOriginAndExistingBearer() {
+        String token = "srp_" + "a".repeat(43);
+        var request = BingoApiClient.soulrendLiveRequest(token, "Bingo reader");
+        org.junit.Assert.assertNotNull(request);
+        org.junit.Assert.assertEquals("https://soulrend.events/api/runelite/v1/live", request.url().toString());
+        org.junit.Assert.assertEquals("https://soulrend.events", request.header("Origin"));
+        org.junit.Assert.assertEquals("Bearer " + token, request.header("Authorization"));
+        org.junit.Assert.assertEquals("Bingo reader", request.header("X-Soulrend-Character"));
+        assertTrue(BingoApiClient.productionRequestAllowed(request.url(), "GET"));
+        assertFalse(BingoApiClient.productionRequestAllowed(request.url(), "POST"));
+        assertFalse(BingoApiClient.productionRequestAllowed(HttpUrl.parse(request.url() + "?token=x"), "GET"));
+        org.junit.Assert.assertNull(BingoApiClient.soulrendLiveRequest("bad-token", "Bingo reader"));
+        org.junit.Assert.assertNull(BingoApiClient.soulrendLiveRequest(token, "bad\ncharacter"));
+    }
+
+    @Test
     public void rejectsNonProductionOrigins()
     {
         assertFalse(BingoApiClient.productionRouteAllowed(HttpUrl.parse("http://127.0.0.1:8080/api/plugin/config")));

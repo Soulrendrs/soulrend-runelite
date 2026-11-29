@@ -99,6 +99,65 @@ public class BingoCompletionMonitorTest {
         assertFalse(monitor.rememberUploadedProgress(5, 10, latest));
     }
 
+    @Test
+    public void correctionsAndEqualTotalsDoNotReplayProgressSounds() {
+        var monitor = new BingoCompletionMonitor(null);
+        var first = feed(10);
+        monitor.observe(5, first);
+        first.progress = List.of(progress(7, 100, 3));
+        monitor.observeProgress(5, first);
+        first.progress = List.of(progress(7, 100, 2));
+        assertTrue(monitor.observeProgress(5, first).isEmpty());
+        first.progress = List.of(progress(7, 101, 2));
+        assertTrue(monitor.observeProgress(5, first).isEmpty());
+        var next = progress(7, 102, 4);
+        first.progress = List.of(next);
+        assertEquals(List.of(next), monitor.observeProgress(5, first));
+    }
+
+    @Test
+    public void teamChangeDoesNotRetainOldUploadedCompletion() {
+        var monitor = new BingoCompletionMonitor(null);
+        monitor.observe(5, feed(10));
+        var tile = tile(7, "Goblin");
+        tile.self = true;
+        assertTrue(monitor.rememberUploadedNpc(5, tile));
+        monitor.observe(5, feed(20));
+        assertEquals(List.of(tile), monitor.observe(5, feed(20, tile)));
+    }
+
+    @Test
+    public void explicitDenialRetiresTheOldBoardButAnOutageDoesNot() {
+        var monitor = new BingoCompletionMonitor(null);
+        var old = tile(1, "Old");
+        monitor.observe(5, feed(10, old));
+        monitor.observe(5, null);
+        assertEquals(List.of(tile(2, "New").id), monitor.observe(5, feed(10, old, tile(2, "New")))
+            .stream().map(t -> t.id).collect(java.util.stream.Collectors.toList()));
+        monitor.observe(5, feed(0));
+        assertTrue(monitor.observe(5, feed(10, old, tile(3, "Rejoined"))).isEmpty());
+    }
+
+    @Test
+    public void correctionsRetireCurrentNotificationWithoutReplayingHistoricalCompletion() {
+        var monitor = new BingoCompletionMonitor(null);
+        monitor.observe(5, feed(10));
+        var completed = tile(7, "Coins");
+        assertEquals(List.of(completed), monitor.observe(5, feed(10, completed)));
+        assertTrue(monitor.isConfirmed(5, 7));
+        monitor.observe(5, feed(10));
+        assertFalse(monitor.isConfirmed(5, 7));
+        assertTrue(monitor.observe(5, feed(10, completed)).isEmpty());
+        assertTrue(monitor.isConfirmed(5, 7));
+        var current = feed(10);
+        current.progress = List.of(progress(8, 100, 3));
+        monitor.observeProgress(5, current);
+        assertTrue(monitor.isCurrentProgress(5, 8));
+        monitor.observeProgress(5, feed(10));
+        assertFalse(monitor.isCurrentProgress(5, 8));
+        assertTrue(monitor.observeProgress(5, current).isEmpty());
+    }
+
     private static UnlockedTile unlocked(int id, String name) {
         var tile = new UnlockedTile();
         tile.id = id;

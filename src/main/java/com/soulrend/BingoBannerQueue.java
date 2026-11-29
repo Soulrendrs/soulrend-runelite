@@ -132,6 +132,23 @@ final class BingoBannerQueue {
         return Math.max(0, now - started);
     }
 
+    void clearKey(String key) {
+        waiting.removeIf(card -> card.key.equals(key) && !card.evidence);
+        if (visible != null && visible.key.equals(key) && !visible.evidence) {
+            visible = null;
+            started = 0;
+        }
+    }
+
+    void clearEvent(int event) {
+        String prefix = event + ":";
+        waiting.removeIf(card -> card.key.startsWith(prefix));
+        if (visible != null && visible.key.startsWith(prefix)) {
+            visible = null;
+            started = 0;
+        }
+    }
+
     void clear() {
         visible = null;
         waiting.clear();

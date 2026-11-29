@@ -32,6 +32,9 @@ final class BingoCompletionMonitor {
     private static final class Board {
         final long participation;
         final Set<Integer> seen = new HashSet<>();
+        final Set<Integer> confirmed = new HashSet<>();
+        final Set<Integer> currentProgress = new HashSet<>();
+        final Set<Integer> currentUnlocked = new HashSet<>();
         final Map<Integer, ProgressTile> progress = new HashMap<>();
         boolean progressInitialized;
         Boolean teamFinished;
@@ -80,29 +83,68 @@ final class BingoCompletionMonitor {
     synchronized List<ConfirmedTile> observe(int event, CompletionFeed feed) {
         if (feed == null || feed.completed == null) return List.of();
         if (feed.participation <= 0) {
-            boards.remove(event);
+            if (boards.remove(event) != null) forgetEvent(event);
             return List.of();
         }
         var board = boards.get(event);
         boolean baseline = board == null || board.participation != feed.participation;
         if (baseline) {
+            if (board != null) forgetEvent(event);
             board = new Board(feed.participation);
             boards.put(event, board);
         }
         var added = new ArrayList<ConfirmedTile>();
+        var current = new HashSet<Integer>();
         for (var tile : feed.completed) {
+            if (tile != null && tile.id > 0) current.add(tile.id);
             if (tile != null && tile.id > 0 && tile.name != null && !tile.name.isBlank()
                 && board.seen.add(tile.id) && !baseline
                 && !uploadedCompletions.getOrDefault(event, Set.of()).contains(tile.id)) added.add(tile);
         }
+        var previous = new HashSet<>(board.confirmed);
+        previous.addAll(uploadedCompletions.getOrDefault(event, Set.of()));
+        for (int id : previous) {
+            if (!current.contains(id)) {
+                // Keep historical IDs for deduplication but never show a
+                // celebration for an objective that is no longer confirmed.
+                board.seen.add(id);
+                clearCard(event + ":" + id);
+            }
+        }
+        board.confirmed.clear();
+        board.confirmed.addAll(current);
         return added;
+    }
+
+    private void clearCard(String key) {
+        if (plugin != null && plugin.clogBanner != null)
+            plugin.clientThread.invokeLater(() -> plugin.clogBanner.bingoCards.clearKey(key));
+    }
+
+    synchronized boolean isConfirmed(int event, int tile) {
+        var board = boards.get(event);
+        return board != null && board.confirmed.contains(tile);
+    }
+
+    synchronized boolean isCurrentProgress(int event, int tile) {
+        var board = boards.get(event);
+        return board != null && board.currentProgress.contains(tile);
+    }
+
+    private void forgetEvent(int event) {
+        uploadedCompletions.remove(event);
+        if (plugin != null && plugin.clogBanner != null) {
+            plugin.clientThread.invokeLater(() -> plugin.clogBanner.bingoCards.clearEvent(event));
+        }
     }
 
     synchronized boolean rememberUploadedNpc(int event, ConfirmedTile tile) {
         if (tile == null || !tile.self || tile.id <= 0 || tile.name == null || tile.name.isBlank()) return false;
         Board board = boards.get(event);
         if (board != null && board.seen.contains(tile.id)) return false;
-        return uploadedCompletions.computeIfAbsent(event, id -> new HashSet<>()).add(tile.id);
+        boolean added = uploadedCompletions.computeIfAbsent(event, id -> new HashSet<>()).add(tile.id);
+        if (added && board != null) board.confirmed.add(tile.id);
+        return added;
     }
 
     void announceUploadedCompletion(EventSummary event, long participation, ConfirmedTile tile, String session, String character) {
@@ -118,9 +160,13 @@ final class BingoCompletionMonitor {
         plugin.clientThread.invokeLater(() -> {
             if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())) return;
             synchronized (this) {
-                if (scope != origin) return;
+                var board = boards.get(event.id);
+                if (scope != origin || (participation > 0
+                    && (board == null || board.participation != participation))
+                    || (board != null && !board.confirmed.contains(tile.id))
+                    || !uploadedCompletions.getOrDefault(event.id, Set.of()).contains(tile.id)) return;
+                show(event, tile);
             }
-            show(event, tile);
         });
     }
 
@@ -134,7 +180,9 @@ final class BingoCompletionMonitor {
         var before = board.progress.get(tile.id);
         if (before != null && tile.revision <= before.revision) return false;
         board.progress.put(tile.id, tile);
-        return true;
+        board.currentProgress.add(tile.id);
+        if (before != null && tile.value < before.value) clearCard(event + ":" + tile.id);
+        return before == null || tile.value > before.value;
     }
 
     boolean announceUploadedProgress(EventSummary event, long participation, ProgressTile tile, String session, String character) {
@@ -150,6 +198,7 @@ final class BingoCompletionMonitor {
             synchronized (this) {
                 var board = boards.get(event.id);
                 if (scope != origin || board == null || board.participation != participation
+                    || !board.currentProgress.contains(tile.id)
                     || board.progress.get(tile.id) != tile || board.seen.contains(tile.id)
                     || uploadedCompletions.getOrDefault(event.id, Set.of()).contains(tile.id)) return;
             }
@@ -162,15 +211,26 @@ final class BingoCompletionMonitor {
         var board = boards.get(event);
         if (board == null || feed == null || board.participation != feed.participation) return List.of();
         var updated = new ArrayList<ProgressTile>();
+        var current = new HashSet<Integer>();
         if (feed.progress != null) for (var tile : feed.progress) {
             if (tile == null || tile.id <= 0 || tile.revision <= 0 || tile.value <= 0 || tile.target <= 0
                 || tile.name == null || tile.name.isBlank()) continue;
+            current.add(tile.id);
             var before = board.progress.get(tile.id);
             if (before != null && (tile.revision < before.revision
                 || tile.revision == before.revision && tile.value == before.value)) continue;
             board.progress.put(tile.id, tile);
-            if (board.progressInitialized) updated.add(tile);
+            if (before != null && tile.value < before.value) clearCard(event + ":" + tile.id);
+            // Corrections and equal totals must not replay progress sounds.
+            if (board.progressInitialized && !board.seen.contains(tile.id)
+                && (before == null || tile.revision > before.revision && tile.value > before.value)) updated.add(tile);
         }
+        for (int id : board.currentProgress) {
+            if (!current.contains(id) && !board.confirmed.contains(id))
+                clearCard(event + ":" + id);
+        }
+        board.currentProgress.clear();
+        board.currentProgress.addAll(current);
         board.progressInitialized = true;
         return updated;
     }
@@ -180,6 +240,8 @@ final class BingoCompletionMonitor {
         if (board == null || feed == null || board.participation != feed.participation
             || feed.team_finished == null) return false;
         boolean changed = !board.finishAnnounced && Boolean.FALSE.equals(board.teamFinished) && feed.team_finished;
+        if (Boolean.TRUE.equals(board.teamFinished) && !feed.team_finished)
+            clearCard(event + ":team-finished");
         board.teamFinished = feed.team_finished;
         if (changed) board.finishAnnounced = true;
         return changed;
@@ -190,15 +252,22 @@ final class BingoCompletionMonitor {
         if (board == null || feed == null || feed.completed == null
             || board.participation != feed.participation || feed.unlocked == null) return List.of();
         var added = new ArrayList<UnlockedTile>();
+        var current = new HashSet<Integer>();
         for (var tile : feed.unlocked) {
+            if (tile != null && tile.id > 0) current.add(tile.id);
             if (tile != null && tile.id > 0 && tile.name != null && !tile.name.isBlank()
                 && board.seenUnlocked.add(tile.id) && board.unlockInitialized
                 && !board.seen.contains(tile.id)) added.add(tile);
         }
+        for (int id : board.currentUnlocked)
+            if (!current.contains(id)) clearCard(event + ":unlock:" + id);
+        board.currentUnlocked.clear();
+        board.currentUnlocked.addAll(current);
         board.unlockInitialized = true;
         return added;
     }
 
+    private int pollCursor;
     void poll(List<EventSummary> events, String token, String session, String character) {
         if (!current(session, character)) return;
         useScope(session, character);
@@ -206,10 +275,22 @@ final class BingoCompletionMonitor {
         synchronized (this) { origin = scope; }
 
         var active = new HashSet<Integer>();
+        var eligible = new ArrayList<EventSummary>();
         for (var event : events) {
             if (event == null || event.id <= 0 || !"active".equals(event.status)
                 || event.characters == null || event.characters.stream().noneMatch(name -> Rsn.same(character, name))
-                || active.size() >= MAX_BOARDS || !active.add(event.id)) continue;
+                || !active.add(event.id)) continue;
+            eligible.add(event);
+        }
+        eligible.sort(java.util.Comparator.comparingInt(event -> event.id));
+        int start;
+        synchronized (this) {
+            if (scope != origin) return;
+            start = eligible.isEmpty() ? 0 : Math.floorMod(pollCursor, eligible.size());
+            pollCursor = start + Math.min(MAX_BOARDS, eligible.size());
+        }
+        for (int offset = 0; offset < Math.min(MAX_BOARDS, eligible.size()); offset++) {
+            var event = eligible.get((start + offset) % eligible.size());
             if (!current(session, character)) return;
             var feed = plugin.apiClient.bingoCompletions(event.id, token, character);
             if (!current(session, character)) return;
@@ -227,17 +308,33 @@ final class BingoCompletionMonitor {
             if (teamFinished || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty()) plugin.clientThread.invokeLater(() -> {
                 if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())) return;
                 synchronized (this) {
-                    if (scope != origin) return;
+                    var board = boards.get(event.id);
+                    if (scope != origin || board == null || feed == null || board.participation != feed.participation) return;
+                    for (var tile : additions)
+                        if (board.confirmed.contains(tile.id)) show(event, tile);
+                    for (var tile : progress) {
+                        if (board.currentProgress.contains(tile.id) && board.progress.get(tile.id) == tile
+                            && !board.seen.contains(tile.id)) showProgress(event, tile);
+                    }
+                    if (teamFinished && Boolean.TRUE.equals(board.teamFinished)) showTeamFinish(event);
+                    else {
+                        var stillUnlocked = new ArrayList<UnlockedTile>();
+                        for (var tile : unlocked)
+                            if (board.currentUnlocked.contains(tile.id) && !board.confirmed.contains(tile.id))
+                                stillUnlocked.add(tile);
+                        if (!stillUnlocked.isEmpty()) showUnlocks(event, stillUnlocked);
+                    }
                 }
-                for (var tile : additions) show(event, tile);
-                for (var tile : progress) showProgress(event, tile);
-                if (teamFinished) showTeamFinish(event);
-                else if (!unlocked.isEmpty()) showUnlocks(event, unlocked);
             });
         }
         synchronized (this) {
             if (scope == origin) {
-                boards.keySet().retainAll(active);
+                for (Integer event : new HashSet<>(boards.keySet())) {
+                    if (!active.contains(event)) {
+                        boards.remove(event);
+                        forgetEvent(event);
+                    }
+                }
                 uploadedCompletions.keySet().retainAll(active);
             }
         }

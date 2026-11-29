@@ -1324,6 +1324,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	 */
 	int selectedEvent;
     long nextRead;
+    private boolean liveReadPending;
     int retrySeconds = 30;
     String panelToken, panelCharacter;
     long generation;
@@ -1351,6 +1352,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (tokenChanged || !Objects.equals(character, panelCharacter)) {
             generation++;
             reading = false;
+            liveReadPending = false;
             selectedEvent = 0;
             caReminderDismissed = false;
             nextRead = 0;
@@ -1383,7 +1385,18 @@ public class SoulrendSidebarPanel extends PluginPanel {
             invokeLater(() -> {
                 if (generation != version) return;
                 reading = false;
-                if (!onScreen || !Objects.equals(token, api.playerToken) || !Objects.equals(character, data.myRsn()) || api.isAccountPaused()) return;
+                if (!onScreen || !Objects.equals(token, api.playerToken) || !Objects.equals(character, data.myRsn()) || api.isAccountPaused()) {
+                    liveReadPending = false;
+                    return;
+                }
+                if (liveReadPending) {
+                    // Coalesce a frame received during this read; do not paint a
+                    // response that may predate the membership/board change.
+                    liveReadPending = false;
+                    nextRead = 0;
+                    readBingos(false);
+                    return;
+                }
                 var rows = column();
                 var account = new JPanel(new BorderLayout(4, 0));
                 account.setOpaque(false);
@@ -1465,6 +1478,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                 }
                                 if (board.captain != null) overview.add(boardText("Captain: " + board.captain, SMALL, BINGO_TEXT));
                                 rows.add(overview);
+                            }
+                            if (board.highlights != null && !board.highlights.isEmpty()) {
+                                var highlights = bingoCard(BINGO_GOLD);
+                                highlights.add(boardText("Team highlights", BOLD, WHITE));
+                                for (var highlight : board.highlights) {
+                                    if (highlight == null || highlight.name == null) continue;
+                                    highlights.add(boardText(highlight.name + (highlight.contributor == null
+                                        ? "" : " · " + highlight.contributor), SMALL, BINGO_TEXT));
+                                }
+                                rows.add(gap(6));
+                                rows.add(highlights);
                             }
                             if (board.tiles != null) {
                                 var available = board.tiles.stream()
@@ -1727,6 +1751,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
         label.setFont(font);
         label.setForeground(color);
         return left(label);
+    }
+
+    void liveBingoRefresh() {
+        if (!onScreen || !BingoApiClient.productionMode()) return;
+        if (reading) {
+            liveReadPending = true;
+            return;
+        }
+        nextRead = 0;
+        readBingos(false);
     }
 
     void refresh(boolean manual) {
