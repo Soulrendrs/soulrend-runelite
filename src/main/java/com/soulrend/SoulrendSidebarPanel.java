@@ -29,7 +29,6 @@ import static java.awt.Color.WHITE;
 import static com.soulrend.SoulrendSidebarPanel.Tab.*;
 import static javax.swing.JOptionPane.*;
 import static java.awt.BorderLayout.*;
-import static com.soulrend.BannerSoundService.Kind.*;
 import net.runelite.client.config.ConfigManager;
 import java.util.function.*;
 
@@ -62,12 +61,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	/** Wrap width for the connect-status line so a long notice wraps instead of clipping (tooltip carries full text). */
 	static final int STATUS_WRAP_PX = PANEL_WIDTH - 40;
-
-
-	/** Clip rows on the home page before the rest collapse into a "+N more" line. */
-	static final int BANNER_CLIPS_SHOWN = 8;
-
-
 
 
 	final SoulrendSidebarDataSource data;
@@ -167,10 +160,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final JLabel accountLink = small("", BRAND_ORANGE);
 	final JLabel accountStatus = small("", MUTED);
 	final JPanel accountRowPanel = new JPanel(new BorderLayout(4, 2));
-	/** On a seasonal world: whether its progress is shared with the clan, and a switch for it. */
-	final JPanel seasonRow = new JPanel(new BorderLayout(6, 0));
-	final JLabel seasonLabel = small("Sharing season progress", MUTED);
-	final JLabel seasonLink = new JLabel("Turn off");
 	AccountRow shownAccountRow;
 	boolean accountActionInFlight;
 
@@ -315,16 +304,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		accountRowPanel.add(accountStatus, SOUTH);
 		left(accountRowPanel).setVisible(false);
 
-		styleLink(seasonLink, "Your seasonal progress (relics, areas, tasks, with a screenshot) goes to your clan."
-			+ " Your clan chooses what gets posted on the Soulrend website.", () -> data.setShareSeasonal(!data.shareSeasonal()));
-		seasonRow.setBackground(DARKER_GRAY_COLOR);
-		seasonRow.setBorder(createEmptyBorder(4, 8, 4, 8));
-		seasonRow.add(seasonLabel, CENTER);
-		seasonRow.add(seasonLink, EAST);
-		left(capH(seasonRow)).setVisible(false);
-
 		var top = column();
-		addAll(top, titleRow, gap(6), signInRow, accountRowPanel, seasonRow);
+		addAll(top, titleRow, gap(6), signInRow, accountRowPanel);
 		header.add(top, NORTH);
 
 		// Clan filter — selecting a clan re-renders from the held snapshot (no refetch).
@@ -810,9 +791,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	String settingsShown;
 
 	String settingsKey() {
-		var k = new StringBuilder();
-		for (var clip : data.sounds(BANNER)) k.append('|').append(clip).append(data.bannerSoundOn(clip) ? '+' : '-');
-		return k.append("|m").append(data.sounds(MISSION).size()).toString();
+		return "bundled";
 	}
 
 	// ---- Lifecycle (Activatable) — poll only while the panel is on screen -------------------------
@@ -1109,7 +1088,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	// ---- The logged-in character's account row -----------------------------------------------------
 
 	void refreshAccountRow() {
-		seasonalChanged();
 		var row = data.accountRow();
 		var changed = shownAccountRow == null || row == null
 			|| shownAccountRow.state != row.state || !shownAccountRow.rsn.equals(row.rsn);
@@ -1305,17 +1283,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		refresh(false);
 	}
 
-	/** EDT: show or update the seasonal-sharing switch (seasonal world, setting changed, config polled). */
-	void seasonalChanged() {
-		var show = data.seasonalSharingOffered();
-		if (show) {
-			var on = data.shareSeasonal();
-			seasonLabel.setText(on ? "Sharing season progress" : "Season progress not shared");
-			seasonLink.setText(on ? "Turn off" : "Turn on");
-		}
-		if (seasonRow.isVisible() != show) seasonRow.setVisible(show);
-		seasonRow.revalidate();
-	}
 
 	/**
 	 * The plugin's config re-read happens off the EDT (so a fetch never holds the panel), then the
@@ -2197,88 +2164,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
 	JPanel buildBannerSounds() {
-		var clips = data.sounds(BANNER);
 		var panel = column();
 		panel.add(cardTitle("Bingo notification sounds"));
 		panel.add(buildBingoSoundControls());
-		panel.add(gap(8));
-		panel.add(cardTitle("Custom banner sounds"));
-
-		if (clips.isEmpty()) {
-			addAll(panel, note("None added — use Add clip, or the banner folder.", 165), gap(4));
-		} else {
-			for (var clip : clips.subList(0, Math.min(clips.size(), BANNER_CLIPS_SHOWN))) {
-				addAll(panel, buildClipRow(clip, data.bannerSoundOn(clip)), gap(2));
-			}
-			if (clips.size() > BANNER_CLIPS_SHOWN) {
-				var more = small("+" + (clips.size() - BANNER_CLIPS_SHOWN) + " more in the folder", MUTED);
-				more.setBorder(createEmptyBorder(2, CLIP_TEXT_INSET, 0, 0));
-				panel.add(more);
-			}
-			panel.add(gap(4));
-		}
-
-		// Two buttons on one line, equal halves.
-		panel.add(buttons(new GridLayout(1, 2, 4, 0),
-			flatButton("Add clip", "Pick .wav files to copy into the banner sounds folder", WHITE,
-				() -> data.importSounds(BANNER)),
-			flatButton("Copy folder", "Copy the sounds folder's path — paste it into your file manager to rename or delete clips",
-				WHITE, data::copyBannerSoundsPath)));
-
-		// MISSIONS, stated rather than configured. A mission dropping should not sound like a tile
-		// being finished, and what it sounds like is decided by whether this folder has anything in
-		// it — so the panel says which of the two is happening, and the button is how you change it.
-		panel.add(gap(8));
-		var missions = data.sounds(MISSION).size();
-		panel.add(small(missions == 0
-			? "Missions: a game sound (no clip added)"
-			: "Missions: " + missions + (missions == 1 ? " clip" : " clips"), MUTED));
-		panel.add(gap(4));
-		panel.add(fullWidth(flatButton(missions == 0 ? "Add mission clip" : "Add mission clips",
-			"Pick .wav files to play when a mission drops, instead of the game sound used by default",
-			WHITE, () -> data.importSounds(MISSION))));
 		return panel;
-	}
-
-	/** How far a clip's name sits from the panel edge — the swatch's width plus its gap. */
-	static final int CLIP_TEXT_INSET = 14;
-
-	/**
-	 * One clip: a lit swatch, its name, and a click that mutes or unmutes it.
-	 *
-	 * <p>Colour alone carried this before — a green name meant playing, a grey one meant muted — which
-	 * is invisible if you don't already know the rule, and unreadable if you can't separate the two
-	 * greens. The swatch says on/off the way the in-game list does, the row lights under the pointer
-	 * so it's clearly a control, and the tooltip names the action rather than the state.
-	 */
-	JPanel buildClipRow(String clip, boolean on) {
-		var display = BannerSoundService.displayName(clip);
-
-		var row = left(new JPanel(new BorderLayout(6, 0)));
-		row.setBorder(createEmptyBorder(2, 0, 2, 4));
-		row.setToolTipText(plainText(display) + (on ? " — click to mute" : " — muted; click to unmute"));
-
-		var swatch = new JPanel();
-		var size = new Dimension(8, 8); // one for all three: the getters hand out copies
-		swatch.setPreferredSize(size);
-		swatch.setMinimumSize(size);
-		swatch.setMaximumSize(size);
-		swatch.setBackground(on ? PROGRESS_COMPLETE_COLOR : DARK_GRAY_COLOR);
-		swatch.setBorder(createLineBorder(on
-			? PROGRESS_COMPLETE_COLOR : WIDGET_BORDER));
-		// Centre the 8px square against the text line rather than stretching it down the row.
-		var swatchBox = new JPanel(new GridBagLayout());
-		swatchBox.setOpaque(false);
-		swatchBox.setPreferredSize(new Dimension(CLIP_TEXT_INSET - 6, 12));
-		swatchBox.add(swatch);
-
-		row.add(swatchBox, WEST);
-		row.add(small(display.length() <= 26 ? display : display.substring(0, 25).trim() + "…", on ? TEXT_COLOR : MUTED), CENTER);
-		hoverable(capH(row), DARKER_GRAY_COLOR, () -> {
-			data.toggleBannerSound(clip);
-			renderSettings();
-		});
-		return row;
 	}
 
 	// ---- Component builders -----------------------------------------------------------------------

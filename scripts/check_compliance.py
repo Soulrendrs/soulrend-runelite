@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired custom audio and seasonal sharing": r"\b(?:ModeLines|submitModeLines|shareSeasonal|bannerSoundClip|importSounds|copyBannerSoundsPath|playBannerSound)\b",
     "retired starting location routing and live chat widget hiding": r"\b(?:StartSpotMarker|routeToStartSpot|hideChatForShot|hideShotRows|ChatFlairSync)\b",
     "retired PvP opponent tracking": r"\b(?:lastDamagedPlayerAt|pendingMinLootKillAt|creditPvpKillTiles|creditPvpMinLootKillTiles|onPlayerLootReceived|notifyPvpKill|pvpCounterActive|recordEventPvpKill|pvpRoster|eventPvpKills)\b",
     "retired live game-name painting": r"\b(?:flairChatbox|flairSplitPm|flairNameLists|flairMenuTargets|flairChatInput|fetchChatFlairList|fetchChatFlairSince|refreshChatFlairNow)\b",

@@ -1875,20 +1875,6 @@ public class BingoApiClient {
 		submitStats(values, "activities", "key", "value", "Activity push failed");
 	}
 
-	/** POST /api/plugin/mode-lines — highlighted game messages from a game-mode world (ModeLines). */
-
-	/** The same mode-line batch with the frame that was visible when it was sent. */
-	void submitModeLines(List<String> lines, byte[] png, String filename) throws IOException {
-		var arr = new JsonArray();
-		lines.forEach(arr::add);
-		var payload = obj("lines", arr);
-		// Freeze the world into the body as notifications do: a hop while the request is in flight must
-		// not relabel a Hardcore/League event as main-game activity.
-		addWorld(payload);
-		// Without a frame, notifyBody is the plain JSON body.
-		post("/api/plugin/mode-lines", notifyBody(payload.toString(), png, filename), "Mode lines failed", false);
-	}
-
 	/**
 	 * POST /api/plugin/counters — the fun end-of-event recap counters (total deaths, total loot GP and
 	 * PvP kills for the active event). Body is {@code {"deaths":<n>,"lootGp":<gp>,"pvpKills":<n>}} with

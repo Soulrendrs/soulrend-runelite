@@ -244,11 +244,6 @@ public class RacePanelRenderTest {
 	public void rendersTheSettingsTab() throws Exception {
 		SoulrendSidebarDataSource ds = new SoulrendSidebarDataSource(() -> null, null) {
 			@Override
-			public List<String> sounds(BannerSoundService.Kind kind) {
-				return kind == BannerSoundService.Kind.MISSION ? Collections.singletonList("mission-drop.wav") : Collections.emptyList();
-			}
-
-			@Override
 			public String myRsn() {
 				return "Drenvox";
 			}
@@ -263,6 +258,8 @@ public class RacePanelRenderTest {
 			SoulrendSidebarPanel p = new SoulrendSidebarPanel(ds, null, null, null, null, null, null);
 			p.renderSettings();
 			assertNull("Retired roster sync must not appear", label(p.settingsPanel, "Syncing"));
+			assertNull(label(p.settingsPanel, "Custom banner sounds"));
+			assertNotNull(label(p.settingsPanel, "Bingo notification sounds"));
 			img[0] = paint(panel(p.settingsPanel));
 		});
 		ImageIO.write(img[0], "png", out("settings.png"));

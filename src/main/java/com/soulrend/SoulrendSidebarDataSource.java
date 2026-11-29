@@ -25,19 +25,6 @@ public class SoulrendSidebarDataSource {
 	/** The plugin behind the panel's buttons, bound after construction like the capture above. */
 	@Setter volatile SoulrendPlugin plugin;
 
-	/** On a seasonal world the site takes mode activity from: the panel shows the sharing switch. */
-	boolean seasonalSharingOffered() {
-		return fromPlugin(SoulrendPlugin::seasonalSharingOffered, false);
-	}
-
-	boolean shareSeasonal() {
-		return fromPlugin(SoulrendPlugin::shareSeasonal, false);
-	}
-
-	void setShareSeasonal(boolean on) {
-		withPlugin(p -> p.setShareSeasonal(on));
-	}
-
 	/** Hand the keyboard back to the game canvas. */
 	void gameFocus() {
 		withPlugin(SoulrendPlugin::gameFocus);
@@ -75,34 +62,9 @@ public class SoulrendSidebarDataSource {
 		withPlugin(p -> p.accountAction(action, done));
 	}
 
-	/** Is this clip in the play cycle? */
-	boolean bannerSoundOn(String clip) {
-		return fromPlugin(p -> p.bannerSoundSelected(clip), false);
-	}
-
-	/** Flip one clip in or out of the cycle. */
-	void toggleBannerSound(String clip) {
-		withPlugin(p -> p.toggleBannerSound(clip));
-	}
-
 	/** Preview one bundled objective sound using the same player-configured volume. */
 	void previewBingoCue(BannerSoundService.BingoCue cue) {
 		withPlugin(p -> p.bannerSound.previewBingoCue(cue));
-	}
-
-	/** Copy the sounds folder's path — hub releases may not open a file manager (see Clipboards). */
-	void copyBannerSoundsPath() {
-		withPlugin(SoulrendPlugin::copyBannerSoundsPath);
-	}
-
-	/** Import a .wav into {@code kind}'s clips folder. */
-	void importSounds(BannerSoundService.Kind kind) {
-		withPlugin(p -> p.importSounds(kind));
-	}
-
-	/** {@code kind}'s clips; for missions, the folder that decides between a clip and the built-in chime. */
-	List<String> sounds(BannerSoundService.Kind kind) {
-		return fromPlugin(p -> p.soundClips(kind), Collections.emptyList());
 	}
 
 	/**

@@ -114,7 +114,6 @@ public class SoulrendPlugin extends Plugin {
 	BannerSoundService bannerSound;
 
 	// One-shot guard so the "no banner clips yet" nudge prints at most once per session.
-	boolean bannerSoundHintShown;
 
 	@Inject
 	DrawManager drawManager;
@@ -168,7 +167,6 @@ public class SoulrendPlugin extends Plugin {
 	// The startup retries and the 30s loop, cancelled explicitly on shutdown.
 	final List<ScheduledFuture<?>> loopTasks = new ArrayList<>();
 
-	final ModeLines modeLines = new ModeLines();
 
 	// Debounce config refresh — prevents spam when multiple config keys change at once
 	ScheduledFuture<?> pendingRefresh;
@@ -957,8 +955,6 @@ public class SoulrendPlugin extends Plugin {
 			installationIdentity.setDirectory(pluginDir.join("identity"));
 			apiClient.setInstallationIdentity(installationIdentity);
 			pendingSubmissionStore.setRoot(pluginDir);
-			bannerSound.setOnClipsChanged(this::repaintSidebar); // a poll wouldn't redraw for it
-			bannerSound.setRoot(pluginDir.join("sounds"));
 			notifyOutbox.setDir(pluginDir.join("outbox", "notify"));
 			pushStash.setDir(pluginDir.join("outbox"));
 			var rc = new ResponseDiskCache(gson);
@@ -1556,7 +1552,6 @@ public class SoulrendPlugin extends Plugin {
 		var key = event.getKey();
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
-		if ("shareSeasonal".equals(key) && sidebarPanel != null) invokeLater(sidebarPanel::seasonalChanged);
 		if (isInternalStateKey(key)) return;
 		if ("playerToken".equals(key)) {
             sessionGains.reset();
@@ -1622,7 +1617,6 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onWorldChanged(WorldChanged event) {
 		stampWorld();
-		markSeasonalWorld();
 		// Whether this world counts on a board (quiet) is the site's answer for the world just stamped.
 		submit(() -> safely("refreshConfig", this::refreshConfig));
 		// Hopping between the main game and a separate save swaps the whole stat table: baseline
@@ -1684,16 +1678,6 @@ public class SoulrendPlugin extends Plugin {
 
 	}
 
-	void flushModeLines() {
-		var batch = modeLines.drain(now());
-		if (batch == null || pluginConfig == null || !apiClient.isConfigured() || !config.shareSeasonal() || !execLive()) return;
-		captureFrameAsync(png -> {
-			try {
-				apiClient.submitModeLines(batch, png, "soulrend-mode.png");
-			} catch (IOException e) {
-			}
-		});
-	}
 
 	/** Depth-first over every child set, each widget once. */
 	static void walk(Widget root, Consumer<Widget> visit) {
@@ -1723,7 +1707,6 @@ public class SoulrendPlugin extends Plugin {
 		startProofPosition = here;
 		maybeAutoStartProof(here);
 		resolveDuplicateScroll();
-		flushModeLines();
 		// Play time for the recap. Counted from ticks rather than wall-clock so it measures time
 		// actually in-game — a client left open on the login screen doesn't earn anyone an award.
 		recordEventTick();
@@ -1920,7 +1903,6 @@ public class SoulrendPlugin extends Plugin {
 			pendingCaTasks.clear();
 			notifiedCaTasks.clear();
 		}
-		if (on || off) markSeasonalWorld();
 		if (on) pushSoon();
 		if (gs == GameState.LOADING) {
 			automaticEvidence.clearActivityObservations();
@@ -2666,113 +2648,9 @@ public class SoulrendPlugin extends Plugin {
 
 	}
 
-	/**
-	 * Opens the OS file picker to add WAVs of {@code kind}. Wired to the "Banner sounds" and "Mission
-	 * sounds" buttons in the side panel (see SoulrendSidebarPanel.renderSettings).
-	 *
-	 * <p>New banner clips join the cycle automatically (empty allowlist = all clips play); users curate
-	 * it by tapping them in the tab list. Missions get a separate folder rather than a separate
-	 * setting: adding a clip there is the whole act of choosing one, and an empty folder means
-	 * missions keep the built-in chime that tells them apart from a completed tile.</p>
-	 */
-	void importSounds(BannerSoundService.Kind kind) {
-		var banner = kind == BannerSoundService.Kind.BANNER;
-		bannerSound.importSounds(kind, names -> sendChatMessage("Added to " + (banner ? "banner" : "mission")
-				+ " sounds: " + String.join(", ", names) + (banner
-						? ". All clips cycle by default — tap one in the Soulrend side panel to toggle it on/off."
-						: ". Missions play these now, instead of the game sound they used before.")));
-	}
-
-	/** Clip filenames in {@code kind}'s folder — the tab's list; missions say "chime" when it's empty. */
-	List<String> soundClips(BannerSoundService.Kind kind) {
-		return bannerSound.listClips(kind);
-	}
-
-	/**
-	 * Whether {@code name} is currently in the play cycle (for the tab's on/off
-	 * rendering).
-	 */
-	boolean bannerSoundSelected(String name) {
-		return bannerSound.isSelected(name);
-	}
-
-	/**
-	 * Toggles a clip in/out of the play cycle from the tab. The cycle is
-	 * persisted as the comma-separated 'bannerSoundClip' allowlist; an empty
-	 * allowlist means "all clips play", so we materialise the full set before
-	 * removing one, and collapse back to empty when everything's on.
-	 */
-	void toggleBannerSound(String name) {
-		var all = bannerSound.listClips(BannerSoundService.Kind.BANNER);
-		var sel = BannerSoundService.parseSelected(config.bannerSoundClip());
-		if (sel.isEmpty()) sel.addAll(all); // blank = everything on; materialise so we can switch one off
-		sel.remove("-.wav"); // "none ticked", below
-
-		// Toggle by case-insensitive filename match.
-		if (!sel.removeIf(s -> s.equalsIgnoreCase(name))) sel.add(name);
-
-		// If every clip ends up selected, store blank ("all") to keep the value tidy and future-proof
-		// against newly-added files (which should default to on). None ticked can't be blank too (it
-		// read back as "all", so muting the last clip unmuted every one): it is stored as "-", which
-		// parseSelected reads as a name no clip has.
-		cfgSet("bannerSoundClip", sel.size() == all.size() && all.size() > 0 ? "" : sel.isEmpty() ? "-" : String.join(", ", sel));
-	}
-
-	/**
-	 * Puts the sounds folder's path on the clipboard, for deleting clips by hand.
-	 *
-	 * <p>It used to open the folder. LinkBrowser::open is restricted for plugin-hub releases, so the
-	 * player pastes the path instead — and is told that's what happened, because a button that
-	 * silently does something other than what it says is worse than one that does less.
-	 */
-	void copyBannerSoundsPath() {
-		bannerSound.copyFolderPath();
-		sendChatMessage("Sounds folder path copied — paste it into your file manager.");
-	}
-
-
-	/**
-	 * Plays the banner sound and, the first time it fires with sound enabled
-	 * but no clips installed, nudges the user to the "Banner sounds" button in
-	 * the Soulrend side panel. Fires at most once per session so it never
-	 * spams.
-	 */
-	void playBannerSound() {
-		bannerSound.play(BannerSoundService.Kind.BANNER);
-		if (bannerSoundHintShown || !config.bannerSound()) return;
-		// hasClips lists the sounds folder, and this runs on the client thread: look on the executor.
-		submit(() -> {
-			if (!bannerSoundHintShown && !bannerSound.hasClips(BannerSoundService.Kind.BANNER)) {
-				bannerSoundHintShown = true;
-				sendChatMessage("Banner sound is on but you have no clips yet — open the Soulrend side panel "
-						+ "and click \"Banner sounds\" to add a .wav.");
-			}
-		});
-	}
-
-	/**
-	 * The mission cue. A mission DROPPING is the opposite kind of news from a tile being finished, so
-	 * sharing the completion clip made the two indistinguishable.
-	 *
-	 * <p>THE FOLDER DECIDES, not a setting. A .wav in {@code sounds/mission/} is played for missions;
-	 * an empty folder falls back to a short built-in game chime, which needs nothing installed and is
-	 * unmistakably not the completion sound. This used to be a toggle choosing between that chime and
-	 * the banner clip — which meant the one thing nobody could do was give missions a clip of their
-	 * own.</p>
-	 *
-	 * Runs from the config-poll executor, so the actual play hops to the client thread.
-	 *
-	 * @param claimed false when a mission is announced, true when someone claims one — a slightly
-	 *                different chime, so "new thing to do" and "someone beat you to it" don't sound alike.
-	 */
+	/** Legacy mission notices use the fixed local cue, never imported files or game sound APIs. */
 	void playMissionSound(boolean claimed) {
-		if (!config.bannerSound()) return; // the master "make noise at me" switch still wins
-		if (bannerSound.hasClips(BannerSoundService.Kind.MISSION)) {
-			bannerSound.play(BannerSoundService.Kind.MISSION);
-			return;
-		}
-		int id = claimed ? net.runelite.api.SoundEffectID.GE_COLLECT_BLOOP : net.runelite.api.SoundEffectID.GE_ADD_OFFER_DINGALING;
-		clientThread.invoke(() -> client.playSoundEffect(id));
+		bannerSound.playBingoCue(claimed ? BannerSoundService.BingoCue.COMPLETION : BannerSoundService.BingoCue.TEAM_PROGRESS);
 	}
 
 	@Subscribe
@@ -2791,8 +2669,6 @@ public class SoulrendPlugin extends Plugin {
 		if (ct == GAMEMESSAGE || ct == FRIENDSCHATNOTIFICATION)
 			automaticEvidence.combatLine(plain, ct == FRIENDSCHATNOTIFICATION, client.getTickCount());
 
-		// On a game-mode world the site turns the game's announcements into relic/area/task posts.
-		if (ct == GAMEMESSAGE && config.shareSeasonal() && WorldInfo.separateSave(client.getWorldType())) modeLines.offer(msg, now());
 		if (ct == GAMEMESSAGE || ct == SPAM || ct == TRADE) watchLine(plain);
 		// A death with no ActorDeath behind it (doomed in the Colosseum) still prints the game's own line.
 		if (ct == GAMEMESSAGE && plain.equals("Oh dear, you are dead!") && now() - ownDeathAt > 15_000) ownDeath();
@@ -7340,7 +7216,7 @@ public class SoulrendPlugin extends Plugin {
 
 	Me me() {
 		var cfg = pluginConfig;
-		return cfg == null || !seasonalWorld && !config.shareActivity() ? null : cfg.me;
+		return cfg == null || !config.shareActivity() ? null : cfg.me;
 	}
 
 	/**
@@ -7723,30 +7599,6 @@ public class SoulrendPlugin extends Plugin {
 	// Both are the player's OWN data going to the player's OWN clan site -- the pattern the hub
 	// accepts (nothing here reads or reports anybody else). Everything is opt-out in config, and
 	// nothing is read at all while the toggles are off.
-
-	/** Client thread: logged in on a separate-save (seasonal) world, cached for the side panel. */
-	void markSeasonalWorld() {
-		var on = client.getGameState() == GameState.LOGGED_IN && WorldInfo.separateSave(client.getWorldType());
-		if (on != seasonalWorld) {
-			seasonalWorld = on;
-			if (sidebarPanel != null) invokeLater(sidebarPanel::seasonalChanged);
-		}
-	}
-
-	volatile boolean seasonalWorld;
-
-	/** Any thread: whether the side panel should offer the seasonal-sharing switch. */
-	boolean seasonalSharingOffered() {
-		return seasonalWorld && pluginConfig != null;
-	}
-
-	boolean shareSeasonal() {
-		return config.shareSeasonal();
-	}
-
-	void setShareSeasonal(boolean on) {
-		configManager.setConfiguration("soulrendbingo", "shareSeasonal", on);
-	}
 
 	/** Whether the site knows this account, including players without a clan. */
 	boolean siteKnown() {

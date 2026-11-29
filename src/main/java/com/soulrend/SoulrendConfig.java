@@ -140,20 +140,6 @@ public interface SoulrendConfig extends Config {
 	}
 
 	@ConfigItem(
-		keyName = "bannerSoundClip",
-		name = "Banner sound clip",
-		// Hidden from the settings panel: the play-cycle allowlist is managed via the Soulrend side panel's
-		// sound toggles, which read/write this key. Kept as a config key so the selection persists/syncs.
-		description = "Banner clips to cycle (blank = all), managed in the side panel.",
-		position = 7,
-		section = "bingoSection",
-		hidden = true
-	)
-	default String bannerSoundClip() {
-		return "";
-	}
-
-	@ConfigItem(
 		keyName = "autoStartShot",
 		name = "Auto starting shot",
 		description = "Take an event's starting shot automatically once you stand on its pinned spot.",
@@ -241,18 +227,6 @@ public interface SoulrendConfig extends Config {
 		section = "deathsSection"
 	)
 	default boolean shareActivity() {
-		return false;
-	}
-
-	@ConfigItem(
-		keyName = "shareSeasonal",
-		name = "Share seasonal activity",
-		description = "On Leagues, Deadman and other seasonal worlds, share your progress (relics, areas, tasks, with a screenshot) to your clan. What gets posted is set by your clan on the Soulrend website.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		position = 1,
-		section = "deathsSection"
-	)
-	default boolean shareSeasonal() {
 		return false;
 	}
 
