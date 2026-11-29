@@ -158,13 +158,6 @@ public class PluginConfigResponse {
 		int tilesComplete, tilesTotal;
 	}
 
-	/**
-	 * Counters read off a varbit/varp (site lib/gameCounters): each
-	 * positive change credits kill tiles targeting the entry's name (GameValueCounters). Null on
-	 * sites that predate it — then nothing is read.
-	 */
-	List<GameValueCounters.Entry> gameCounters;
-
 	// STARTING SHOT — the anti-stack proof (site: lib/startProof). Non-null only on an event that
 	// requires one; null everywhere else, so the button simply never appears there.
 	StartProof startProof;
@@ -276,7 +269,7 @@ public class PluginConfigResponse {
 
 	/** What this person's posts do, resolved by the site (lib/notifyPrefs): their /settings choices AND the clan's channels. */
 	static class Me {
-		boolean drops, pets, deaths, clog, levels, levelsClan;
+		boolean drops, pets, deaths, levels, levelsClan;
 		/** Screenshot gates: the site judges the post itself. */
 		long dropMin, keyMin;
 		/** CombatAchievementTier names that post; quest difficulties that post ("*" = all). */

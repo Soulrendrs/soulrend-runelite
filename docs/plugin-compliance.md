@@ -155,3 +155,7 @@ Removed the custom WAV picker, disk scanning, migration, selection and playback,
 ### Wave 5 — gameplay and dynamic-rule retirement
 
 Removed LMS placement inference, diary completion tracking and bulk profile progress synchronization (including server-selected combat-task varps), Grand Exchange offer monitoring, cross-plugin announcements, and server-provided chat regex overrides/cache. Bundled patterns and samples remain for supported evidence. Account linking, observed character identity, fixed combat-task detection and server-authoritative scoring are independent of the removed profile endpoint. Separate-save and unsupported player-loot exclusion remain. Collection-log-derived item-name fallback still needs focused review before removing non-objective announcements; do not delete item/pet parsers merely because their source line mentions a collection log.
+
+### Wave 5 — arbitrary counter and collection-log announcement removal
+
+Deleted the unused Anvil server-configured varbit/varp reader and its config field. The first-party activity parser, fixed activity IDs, baseline and epoch protections remain unchanged; unverified activities remain manual until gameplay verification. Removed collection-log totals, general slot announcements, standalone collection-log scoring/feed events, and the old notification-setting nudge. A local unlock message can still identify an already-observed pet or a tracked item acquisition, with existing loot deduplication. No full collection-log sync or raw message upload is introduced.

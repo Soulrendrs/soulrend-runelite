@@ -557,7 +557,6 @@ public class SoulrendPlugin extends Plugin {
 	boolean lootNotifyNudgeSent;
 	// One per login: the in-game collection-log notification is off, so unlocks arrive only if the
 	// clan happens to broadcast them.
-	boolean clogNotifyNudgeSent;
 	// Once-per-session tracking-suppression notices, so a member's client.log answers "why did
 	// nothing track" without a line per suppressed loot event. Keyed by reason; reset at login.
 	final Set<String> loggedSuppressions = new LinkedHashSet<>();
@@ -618,8 +617,7 @@ public class SoulrendPlugin extends Plugin {
 
 	// ---- Kill-count tiles ----------------------------------------------------------------
 	// Lowercased NPC name -> the kill tiles that count it. Rebuilt on each config refresh.
-	// Counters read off varbits/varps (site lib/gameCounters); client thread only.
-	final GameValueCounters gameValueCounters = new GameValueCounters();
+
 
 
 
@@ -1618,7 +1616,6 @@ public class SoulrendPlugin extends Plugin {
 		// Fallback only when RuneLite did not supply the canonical server NPC-loot event.
 		for (int npcId : npcKillEvidenceSignals.expire(client.getTickCount())) automaticEvidence.npcKill(npcId);
 		maybeSettleStats();
-		tickGameCounters();
 		if (movedTick >= 0 && client.getTickCount() >= movedTick) movesSettled();
 		maybeStampIdentityOnTick();
 		var here = needsStartProof() ? realWorldPosition() : null;
@@ -1760,9 +1757,7 @@ public class SoulrendPlugin extends Plugin {
 		if (on) pushSoon();
 		if (gs == GameState.LOADING) {
 			automaticEvidence.clearActivityObservations();
-			gameValueCounters.onLoading();
 		} else if (off || hop || gs == GameState.CONNECTION_LOST) {
-			gameValueCounters.onSessionEnd();
 			automaticEvidence.clearSkillObservations();
 			automaticEvidence.clearActivityObservations();
 			npcKillEvidenceSignals.clear();
@@ -1851,7 +1846,6 @@ public class SoulrendPlugin extends Plugin {
 			announcedQuests.clear();
 			caRepeatNudgeSent = false;
 			lootNotifyNudgeSent = false;
-			clogNotifyNudgeSent = false;
 			// Re-evaluate setup + linking for the next account that logs in.
 			setupWarned = false;
 			unlinkedWarnedFor = null;
@@ -2741,31 +2735,10 @@ public class SoulrendPlugin extends Plugin {
 		var t = now();
 		recentClogUnlocks.values().removeIf(at -> t - at > 15_000 /* CLOG_UNLOCK_SAME_MS */);
 		if (recentClogUnlocks.putIfAbsent(item.toLowerCase(ROOT), t) != null) return; // the other line for this unlock got here first
-		// Retired as a RuneLite bingo evidence source; historical site records remain unchanged.
-		// A pet drop moments ago is still waiting to learn WHICH pet it was — this line is the
-		// only thing that says so. It takes the name and both clog posts stand down, or the same
-		// pet lands twice, once as 🐾 and once as 📕.
-		var claimedPet = claimPetName(item);
-		// Not a pet, so this is the ungated route to the clan's feed for an unlock that the
-		// loot path can't see: an untradeable with no GE price to clear a floor, or anything
-		// handed over without a loot event at all.
-		if (claimedPet == null) recordClogUnlockMoment(item);
-		if (claimedPet == null || !claimedPet.announce) {
-			// Two posts, deliberately different audiences: the prestige allowlist shouts a notable
-			// unlock at the drops channel, while every OTHER new slot goes quietly to the
-			// achievements channel. maybeNotifyClogSlot skips anything the allowlist just claimed,
-			// so a Dizana's quiver never lands twice.
-			maybeNotifyCollectionUnlock(item);
-			maybeNotifyClogSlot(item);
-			recordFeedMoment(new Moment("clog", null, item, 1, null, null, null, null, now(),
-					"clog|" + item.toLowerCase(ROOT)));
-		}
-		// Credit bingo drop/collection tiles for items that never fire a loot event — shop-bought
-		// minigame rewards (Barbarian Assault torso/hats), gamble pets (Penance Queen), and any
-		// other collection-log-only unlock. Loot-fired items are deduped by processLoot.
+		// A local unlock line may identify an item or an already-observed pet acquisition.
+		// Never publish the slot, its collection count, or a standalone collection-log event.
+		claimPetName(item);
 		creditClogUnlock(item);
-		// Collection-log tiles: the line is a new slot (once per account per item); the site checks it.
-		if (!trackingOff()) emit(rules.event("clog", RuleEngine.named(RuleEngine.key(item)), 0, null, null, "what", item));
 	}
 
 	/**
@@ -2798,12 +2771,6 @@ public class SoulrendPlugin extends Plugin {
 	 */
 	void creditClogUnlock(String itemName) {
 		if (itemName == null || itemName.isEmpty() || trackingOff() || !rules.active()) return;
-		// Notable clog unlocks (a ToA Cursed phalanx, a raid ornament kit) that fire ONLY the clog line and
-		// no loot event still deserve a rare-drop post. Route through maybeNotifyRareDrop — its per-item +
-		// name-keyed dedup absorbs the duplicate if a loot event fired for the same item — and do it
-		// independent of whether any TILE tracks the item (the webhook shouldn't need a tile).
-		var notableId = notableIdForName(itemName);
-		if (notableId != null) maybeNotifyRareDrop(itemName, singletonList(new ItemStack(notableId, 1)), "clog");
 		var synthetic = new ArrayList<ItemStack>(1);
 		var now = now();
 		for (var id : idsNamed(rules.dropItemIds(), itemName)) {
@@ -2826,14 +2793,6 @@ public class SoulrendPlugin extends Plugin {
 		var petFrom = DropSource.petEntry(dropFacts(), itemName) != null ? petSource(itemName) : null;
 		processLoot(petFrom != null ? petFrom : itemName, synthetic, petFrom != null ? "npc" : "clog");
 		chatCredits.note(synthetic, now);
-	}
-
-	/** The notable-item id whose name matches {@code name} (case-insensitive), or null. Lets the clog-unlock
-	 *  path resolve an untradeable prestige item to its id for a rare-drop post without a GE search. */
-	Integer notableIdForName(String name) {
-		if (name == null || name.isEmpty()) return null;
-		var ids = idsNamed(notableItemIds, name);
-		return ids.isEmpty() ? null : ids.get(0);
 	}
 
 	/** The ids among {@code ids} whose item is called {@code name} (case-insensitive). */
@@ -3320,30 +3279,6 @@ public class SoulrendPlugin extends Plugin {
 		if (me == null) return -1;
 		var wp = WorldPoint.fromLocalInstance(client, me.getLocalLocation());
 		return wp == null ? -1 : wp.getRegionID();
-	}
-
-	/**
-	 * Per tick: read the catalog's varbits/varps that some kill tile targets and credit each positive
-	 * change (GameValueCounters). Reading a handful of ids a tick is cheaper than filtering every
-	 * VarbitChanged, and catches changes that landed while the baseline was settling.
-	 */
-	void tickGameCounters() {
-		if (!loggedIn()) return;
-		var cfg = pluginConfig;
-		gameValueCounters.configure(cfg != null ? cfg.gameCounters : null);
-		if (gameValueCounters.entries().isEmpty()) return;
-		gameValueCounters.onLoggedIn();
-		var credits = gameValueCounters.tick(
-				(varp, id) -> varp ? client.getVarpValue(id) : client.getVarbitValue(id),
-				e -> rules.tracksKill(e.name));
-		if (credits.isEmpty()) return;
-		var amounts = new HashMap<String, Integer>();
-		var unverified = new HashSet<String>();
-		for (var c : credits) {
-			amounts.merge(c.entry.name, c.amount, Math::max);
-			if (!c.entry.confirmed) unverified.add(c.entry.name);
-		}
-		if (!trackingOff()) emit(rules.kill(amounts, unverified, null));
 	}
 
 	/* ----------------------------- Item-gain tiles ----------------------------- */
@@ -5069,7 +5004,6 @@ public class SoulrendPlugin extends Plugin {
 			// tiles going live mid-session via the periodic refresh. No-ops once sent.
 			maybeNudgeCaRepeatSetting();
 			maybeNudgeLootNotifications();
-			maybeNudgeClogNotifications();
 			maybeNudgeStartProof();
 			maybeReprobeAdmin();
 
@@ -5657,31 +5591,6 @@ public class SoulrendPlugin extends Plugin {
 		}
 	}
 
-	/**
-	 * Note a collection-log unlock for the feed.
-	 *
-	 * <p>This is the route for the unlocks the loot path can't see: an untradeable worth nothing on
-	 * the GE will never clear a price floor, and some rewards are handed over with no loot event at
-	 * all. It fires on the ungated chat line, so a member with every notification off still lands
-	 * on the clan's feed.
-	 *
-	 * <p>Skips anything a real loot event just reported — that is the SAME acquisition arriving
-	 * twice (the chest, then the pickup), and the loot copy already carries the price and stack.
-	 */
-	void recordClogUnlockMoment(String itemName) {
-		if (empty(itemName) || !momentsEnabled()) return;
-		var itemId = resolveItemIdByName(itemName);
-		var now = now();
-		if (itemId != null) {
-			synchronized (recentLootItemIds) {
-				recentLootItemIds.values().removeIf(t -> now - t > CLOG_LOOT_DEDUP_MS);
-				if (recentLootItemIds.containsKey(itemId)) return;
-			}
-		}
-		var src = lootSourceAt(now);
-		recordDropMoment(src[0], src[1], itemId, itemName, 1, itemId != null ? Math.max(0, itemManager.getItemPrice(itemId)) : 0);
-	}
-
 	/** {source, kind} of the last loot event when it is within the clog window of {@code now}, else {null, null}. */
 	String[] lootSourceAt(long now) {
 		synchronized (recentLootIds) {
@@ -6058,63 +5967,10 @@ public class SoulrendPlugin extends Plugin {
 		}
 	}
 
-	/**
-	 * Posts a prestige item unlocked via the collection log — the reliable
-	 * signal for awarded items (Infernal cape, Dizana's quiver, …) that don't
-	 * fire a loot event. Only allowlisted items post; shared name-dedup with
-	 * the loot path stops a double post.
-	 */
-	void maybeNotifyCollectionUnlock(String itemName) {
-		var me = me();
-		if (me == null || !me.drops || empty(itemName) || !isAlwaysNotifyItem(itemName)
-				|| !claimAllowlistNotify(itemName, now())) return;
-		// No source came with this line — the collection log says what, never from where — so only a
-		// clan override that named no sources ("guaranteed wherever it drops") can answer the
-		// guaranteed question. No item id either (the message gives only a name), so no value.
-		postNotable(itemName, "unlock", null, null, -1, 1, 0, null);
-	}
-
 	/** A notable item's drop post; the site sets its earned / guaranteed / lucky-drop flags (lib/notifyDrops). */
 	void postNotable(String name, String via, String source, String sourceKind, int itemId, int qty,
 			long value, Integer kc) {
 		postDrop(dropPost(source, sourceKind, kc).item(itemId, name, qty, value).put("notable", via).flag("judge", true));
-	}
-
-	/**
-	 * Posts a NEW collection-log slot to the clan achievements channel.
-	 *
-	 * The unlock line is already parsed here to credit bingo tiles; this turns the same signal into
-	 * the post other notifiers have had for years. Deliberately separate from
-	 * {@link #maybeNotifyCollectionUnlock}: that one is the prestige allowlist shouting at the drops
-	 * channel, this is every other slot filling in quietly next to diaries and combat tasks. An
-	 * allowlisted item is skipped here so the two never double-post the same unlock.
-	 *
-	 * Carries the log's own completion count ("548/1712 (32.0%)") when the client can answer for it,
-	 * which it can't until the collection log has synced this session — the field is dropped in that
-	 * case rather than guessed at.
-	 */
-	void maybeNotifyClogSlot(String itemName) {
-		var me = me();
-		if (me == null || !me.clog || empty(itemName)) return;
-		// The prestige path already posted this one to the drops channel. And the unlock line can echo
-		// on more than one chat channel; the shared name dedup keeps this to one post per item.
-		if (isAlwaysNotifyItem(itemName)
-				|| !claimAllowlistNotify(itemName, now())) return;
-
-		// How much of the log this fills in (0 until the log has synced this session; the site then
-		// leaves the count and rank out rather than guessing).
-		var f = facts("clogSlot").put("item", itemName)
-				.put("itemId", resolveItemIdByName(itemName))
-				.put("slots", ActivityStats.clogSlots(client::getVarpValue))
-				.put("slotsMax", ActivityStats.clogSlotsMax(client::getVarpValue));
-		// This item's own source first. The fallback still answers for an unlock with no loot event
-		// behind it at all — a skilling pet, a quest reward — where "the last thing that dropped"
-		// is the only signal there is.
-		var source = sourceForLootedItem(itemName);
-		if (source == null) source = freshLootSource();
-		// The kill count when it finally dropped. Absent when the source keeps none we can read.
-		if (source != null) f.put("source", source).put("kc", killCountFor(source));
-		postWithScreenshot("collectionLog", f, "soulrend-clog.png");
 	}
 
 	/**
@@ -6614,31 +6470,6 @@ public class SoulrendPlugin extends Plugin {
 			caRepeatNudgeSent = true;
 			sendChatMessage("This event has Combat Achievement tiles — enable Settings > Combat Achievements"
 					+ " > \"Repeat completion\" so tasks you've already done can still count.");
-		});
-	}
-
-	/**
-	 * The in-game collection-log notification, which is what prints the line the plugin reads.
-	 *
-	 * <p>With it off, an unlock is invisible here: no achievements post, no tile credit, no
-	 * kill-count stamp. The clan broadcast covers it for anyone in a clan that announces slots —
-	 * that is the fallback in {@link #handleClogUnlock} — but a solo player, or a clan that doesn't
-	 * broadcast them, has nothing at all. Worth one line per account, since the cost of not saying
-	 * it is a log that silently never fills in.</p>
-	 *
-	 * <p>Only when the setting is OFF outright. The option has more than two values and the others
-	 * are not worth guessing at: a nudge that fires for a correctly-configured client is the kind
-	 * that teaches people to ignore the next one.</p>
-	 */
-	void maybeNudgeClogNotifications() {
-		var me = me();
-		if (clogNotifyNudgeSent || me == null || !me.clog) return;
-		whenLoggedIn(() -> {
-			if (client.getVarbitValue(VarbitID.OPTION_COLLECTION_NEW_ITEM) != 0) return;
-			clogNotifyNudgeSent = true;
-			sendChatMessage("Your collection log notifications are off in game (Settings > All settings > Chat"
-					+ " > \"Collection log - New addition notification\") — new slots won't post to the clan"
-					+ " unless your clan broadcasts them.");
 		});
 	}
 

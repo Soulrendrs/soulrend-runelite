@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired generic game-value reads and collection-log announcements": r"\b(?:GameValueCounters|gameValueCounters|tickGameCounters|maybeNotifyClogSlot|maybeNotifyCollectionUnlock|recordClogUnlockMoment|clogSlots|clogSlotsMax|maybeNudgeClogNotifications)\b",
     "retired LMS, diary, profile sync and dynamic chat rules": r"\b(?:trackLmsTick|recordLmsPlacement|lmsInGame|creditDiaryTiles|maybeNotifyDiaryCompletion|AccountProgress|pushAccountProgress|submitProgress|fetchChatPatterns|applyOverrides|SiteOverride|OverridesResponse|onGrandExchangeOfferChanged|geSlots|onPluginMessage)\b",
     "retired custom audio and seasonal sharing": r"\b(?:ModeLines|submitModeLines|shareSeasonal|bannerSoundClip|importSounds|copyBannerSoundsPath|playBannerSound)\b",
     "retired starting location routing and live chat widget hiding": r"\b(?:StartSpotMarker|routeToStartSpot|hideChatForShot|hideShotRows|ChatFlairSync)\b",
