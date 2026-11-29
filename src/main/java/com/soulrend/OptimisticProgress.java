@@ -109,14 +109,22 @@ final class OptimisticProgress {
     }
     private final Map<String, Queued> queue = new ConcurrentHashMap<>();
 
-    void queued(String capture, String session, String character, int event, int tile, long now) {
-        if (capture == null || session == null || character == null || event <= 0 || tile <= 0) return;
-        queue.entrySet().removeIf(e -> e.getValue().expires < now);
-        if (queue.size() < 128) queue.putIfAbsent(capture, new Queued(session, character, event, tile, now + TTL_MS));
+    // A single game occurrence intentionally shares its capture ID across
+    // matching tiles and events. Settlement must identify just one delivery.
+    private static String queueKey(String capture, String session, String character, int event, int tile) {
+        return capture + "|" + session + "|" + Rsn.normalize(character) + "|" + event + "|" + tile;
     }
 
-    void settled(String capture) {
-        if (capture != null) queue.remove(capture);
+    void queued(String capture, String session, String character, int event, int tile, long now) {
+        if (capture == null || session == null || Rsn.normalize(character).isEmpty() || event <= 0 || tile <= 0) return;
+        queue.entrySet().removeIf(e -> e.getValue().expires < now);
+        if (queue.size() < 128) queue.putIfAbsent(queueKey(capture, session, character, event, tile),
+            new Queued(session, character, event, tile, now + TTL_MS));
+    }
+
+    void settled(String capture, String session, String character, int event, int tile) {
+        if (capture != null && session != null && character != null)
+            queue.remove(queueKey(capture, session, character, event, tile));
     }
 
     long queuedCount(String session, String character, int event, int tile, long now) {

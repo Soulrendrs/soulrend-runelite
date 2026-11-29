@@ -439,7 +439,7 @@ public class BingoApiClient {
         }
     }
     static String unitSuffix(String unit) {
-        return unit != null && java.util.Set.of("sets", "unique items", "items", "GP", "kills", "XP", "KC", "clears", "completions", "requirements").contains(unit)
+        return unit != null && java.util.Set.of("sets", "unique items", "items", "GP", "kills", "XP", "KC", "clears", "completions", "requirements", "skills", "bosses").contains(unit)
             ? " " + unit : "";
     }
     static boolean isBingoIconPath(String path) {

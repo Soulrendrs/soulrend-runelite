@@ -215,7 +215,7 @@ final class AutomaticEvidence {
             if (!sameSession(session, character)) break;
             if (screenshot == null) {
                 plugin.pendingSubmissionStore.remove(proof);
-                plugin.optimistic.settled(proof.runeliteCaptureId);
+                plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
                 held--;
                 continue;
             }
@@ -250,8 +250,8 @@ final class AutomaticEvidence {
                 }
                 if ((status >= 200 && status < 300) || status == 400 || status == 404 || status == 413) {
                     plugin.pendingSubmissionStore.remove(proof);
-                    plugin.optimistic.settled(proof.runeliteCaptureId);
-                    if (plugin.tileTracker.tracks(proof.tileId)) changedPins.add(proof.tileId);
+                    plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
+                    if (plugin.tileTracker != null && plugin.tileTracker.tracks(proof.tileId)) changedPins.add(proof.tileId);
                     held--;
                 }
                 if (status == 429 || status >= 500) break;
