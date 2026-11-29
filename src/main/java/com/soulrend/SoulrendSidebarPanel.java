@@ -1332,6 +1332,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     private final Map<Integer, Icon> objectiveItems = BingoApiClient.capped(64, true);
     String lastBingoRenderKey;
     private final Map<JLabel, BingoApiClient.BoardTile> observedRows = new LinkedHashMap<>();
+    private JLabel sessionStatsLabel;
     private final Timer observedGainsTimer = new Timer(1000, e -> refreshObservedGains());
 
     /** Prefer the active bingo, but retain an explicit choice while it is eligible. */
@@ -1411,6 +1412,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 if (!manual && Objects.equals(renderKey, lastBingoRenderKey)) return;
                 lastBingoRenderKey = renderKey;
                 observedRows.clear();
+                sessionStatsLabel = null;
                 if (list == null || list.events == null) {
                     rows.add(boardText(api.lastBingoHttpStatus == 401
                         ? "Soulrend session expired or revoked. Sign out and connect again."
@@ -1419,6 +1421,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 else {
                     connectedWebsiteUser = list.username;
                     refreshAccountRow();
+                    sessionStatsLabel = left(small("", MUTED));
+                    sessionStatsLabel.setToolTipText("Local session observations only; not bingo score.");
+                    rows.add(sessionStatsLabel);
                     if (list.events.isEmpty()) {
                         rows.add(boardText(list.rename_check_available
                             ? "Character not verified yet. If you changed your name, approve it on Wise Old Man. Soulrend will check again automatically."
@@ -1606,14 +1611,15 @@ public class SoulrendSidebarPanel extends PluginPanel {
     private void showObjectiveDetails(BingoApiClient.BoardTile tile, String status, String scope) {
         String text = status + " · " + scope;
         if (tile.target != null) text += "\n" + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit);
-        if (tile.projected_amount != null && tile.value_amount != null && tile.projected_amount > tile.value_amount) {
-            card.add(boardText("Including pending · " + String.format(Locale.ROOT, "%,d", tile.projected_amount)
-                + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_GOLD));
-        }
+        if (tile.projected_amount != null && tile.value_amount != null && tile.projected_amount > tile.value_amount)
+            text += "\nIncluding pending · " + String.format(Locale.ROOT, "%,d", tile.projected_amount) + BingoApiClient.unitSuffix(tile.unit);
+        String cap = contributionCapText(tile);
+        if (cap != null) text += "\n" + cap;
         String collaboration = collaborationProgressText(tile);
         if (collaboration != null) text += "\n" + collaboration;
         if (hasPersonalProgress(tile)) text += "\n" + personalProgressText(tile);
         if (tile.description != null && !tile.description.isBlank()) text += "\n\n" + tile.description;
+        if (tile.notes != null && !tile.notes.isBlank()) text += "\n\nNotes: " + tile.notes;
         if (visibleCombatAchievement(tile)) {
             text += tile.allow_repeat ? "\n\nThis objective allows repeat completions."
                 : "\n\nThis objective requires a first-time completion.";
@@ -1666,6 +1672,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (tile.target != null && tile.value_amount != null && tile.target_amount != null) {
             card.add(bingoMeter(tile.value_amount, tile.target_amount, accent));
         }
+        if (tile.projected_amount != null && tile.value_amount != null && tile.projected_amount > tile.value_amount) {
+            card.add(boardText("Including pending · " + String.format(Locale.ROOT, "%,d", tile.projected_amount)
+                + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_GOLD));
+        }
+        String cap = contributionCapText(tile);
+        if (cap != null) card.add(boardText(cap, SMALL, BINGO_TEXT));
         String collaboration = collaborationProgressText(tile);
         if (collaboration != null) {
             var teammates = boardText(collaboration, SMALL, BINGO_TEXT);
@@ -1677,6 +1689,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
             personal.setToolTipText("Your credited website-player progress in this event, across eligible characters. Individual item-pool totals need not add up to team progress.");
             card.add(personal);
         }
+    }
+
+    static String contributionCapText(BingoApiClient.BoardTile tile) {
+        var rule = tile.collaboration;
+        return "team".equals(tile.scope) && visibleBingoTile(tile) && rule != null
+            && rule.maximum_each != null && rule.maximum_each > 0
+            ? "Cap · " + String.format(Locale.ROOT, "%,d", rule.maximum_each) + BingoApiClient.unitSuffix(tile.unit) + " / player" : null;
     }
 
     static String collaborationProgressText(BingoApiClient.BoardTile tile) {
@@ -1722,11 +1741,15 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     private void refreshObservedGains() {
-        if (tab != CLAN || observedRows.isEmpty()) return;
+        if (tab != CLAN) return;
         String token = api.playerToken;
         String character = data.myRsn();
         var gains = Objects.equals(token, panelToken) && Objects.equals(character, panelCharacter) && !api.isAccountPaused()
             ? data.sessionGains(character, token) : Map.<String, Long>of();
+        if (sessionStatsLabel != null) {
+            sessionStatsLabel.setText(SessionGains.summary(gains));
+            sessionStatsLabel.setVisible(!gains.isEmpty());
+        }
         observedRows.forEach((label, tile) -> {
             long gain = gains.getOrDefault(tile.objective_type + ":" + tile.metric, 0L);
             String text = gain > 0 ? "Observed: +" + gain + ("skill_xp".equals(tile.objective_type) ? " XP" : " KC") + " this session" : "";

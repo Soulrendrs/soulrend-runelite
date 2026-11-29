@@ -467,7 +467,9 @@ public class TileTracker {
 		long goal;
 		boolean canonical;
 		String status, scope, unit;
-		Long projected;
+		Long projected, maximumEach;
+		boolean numeric;
+		String note;
 		transient String token, character;
 		List<Team> teams;
 		/** Fetch result for "the site says this tile is not on your boards". */
@@ -623,19 +625,27 @@ public class TileTracker {
 
 		void buildOwnTeam(Progress p, Team t, boolean compact) {
 			mine = t;
+			if (!p.canonical || p.numeric) {
 			bar = new ProgressBarComponent();
 			bar.setMaximum(Math.max(1, p.goal));
 			bar.setValue(Math.min(t.current, p.goal));
 			bar.setForegroundColor(t.complete ? new Color(0, 160, 0) : Ui.teamColor(t.color, Color.WHITE).darker());
 			bar.setLabelDisplayMode(ProgressBarComponent.LabelDisplayMode.FULL);
 			lines.add(bar);
+			}
 			if (t.complete) lines.add(LineComponent.builder().left("Completed").leftColor(Color.GREEN).build());
 			else if (p.canonical) {
 				lines.add(LineComponent.builder().left("solo".equals(p.scope) ? "Solo best" : "Team")
-					.right(Ui.count(t.current) + "/" + Ui.count(p.goal) + BingoApiClient.unitSuffix(p.unit)).build());
+					.right(p.numeric ? Ui.count(t.current) + "/" + Ui.count(p.goal) + BingoApiClient.unitSuffix(p.unit) : "Available").build());
 				if (p.projected != null && p.projected > t.current)
 					lines.add(LineComponent.builder().left("Including pending").right(Ui.count(p.projected)).rightColor(GOLD).build());
 				else if ("pending".equals(p.status)) lines.add(LineComponent.builder().left("Pending approval").leftColor(GOLD).build());
+				if (p.maximumEach != null && p.maximumEach > 0)
+					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach)).build());
+				if (!compact && p.note != null && !p.note.isBlank()) {
+					String note = Ui.plainText(p.note).replaceAll("\\s+", " ").strip();
+					lines.add(LineComponent.builder().left(note.length() > 64 ? note.substring(0, 64) + "…" : note).leftColor(Color.LIGHT_GRAY).build());
+				}
 			} else {
 				pending = LineComponent.builder().left("Local estimate").right("—").rightColor(GOLD).build();
 				lines.add(pending);

@@ -63,6 +63,15 @@ final class SessionGains {
             ? Map.copyOf(gains) : Map.of();
     }
 
+    static String summary(Map<String, Long> gains) {
+        long xp = 0, kc = 0;
+        for (var entry : gains.entrySet()) {
+            if (entry.getKey().startsWith("skill_xp:")) xp += entry.getValue();
+            else if (entry.getKey().startsWith("boss_kc:")) kc += entry.getValue();
+        }
+        return String.format(ROOT, "Session · %,d XP · %,d KC", xp, kc);
+    }
+
     synchronized void reset() {
         character = null;
         sessionToken = null;

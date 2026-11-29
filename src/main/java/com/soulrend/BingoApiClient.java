@@ -406,13 +406,13 @@ public class BingoApiClient {
     }
     static final class CollaborationProgress {
         Integer minimum_players, qualifying_players;
-        Long minimum_each;
+        Long minimum_each, maximum_each;
         String mode;
     }
     static final class BoardTile {
         int id;
         Long projected_amount;
-        String name, status, value, target, scope, objective_type, metric, description, icon_path, unit;
+        String name, status, value, target, scope, objective_type, metric, description, notes, icon_path, unit;
         int item_id;
         boolean allow_repeat;
         Long value_amount, target_amount, personal_amount, personal_useful_items;
@@ -1514,6 +1514,9 @@ public class BingoApiClient {
             p.scope = tile.scope;
             p.unit = tile.unit;
             p.projected = tile.projected_amount;
+            p.numeric = tile.target_amount != null && tile.value_amount != null;
+            p.maximumEach = tile.collaboration == null ? null : tile.collaboration.maximum_each;
+            p.note = tile.notes;
             var own = new TileTracker.Team();
             own.mine = true;
             own.complete = tile.credited;
