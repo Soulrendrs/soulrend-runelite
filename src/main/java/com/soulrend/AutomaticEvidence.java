@@ -88,7 +88,7 @@ final class AutomaticEvidence {
             Long previous = portraitAttempts.get(path);
             if (previous != null && now - previous < 60_000) continue;
             portraitAttempts.put(path, now);
-            plugin.apiClient.thumb(path, 32, 32, false, icon -> {});
+            plugin.apiClient.objectiveIcon(path, icon -> {});
             if (++requested >= 8) break;
         }
     }
