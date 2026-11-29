@@ -101,11 +101,8 @@ public class SoulrendPlugin extends Plugin {
 	BingoClogBannerOverlay clogBanner;
 	@Inject
 	TileTracker tileTracker;
-	/** The site's live channel; while it's up, the timed polls only back it up (PUSH_FALLBACK_MS). */
+	/** Authenticated native WebSocket invalidations. */
 	PushSocket pushSocket;
-	// Every table a config reads (tiles, teams, events, seats, submissions, completions) pushes on
-	// change, and a (re)connect sends the team's view at once — so this is only a long safety net.
-	static final long PUSH_FALLBACK_MS = 600_000L;
 
 	@Inject
 	BannerSoundService bannerSound;
@@ -149,7 +146,6 @@ public class SoulrendPlugin extends Plugin {
 	volatile NotifyOutbox notifyOutbox;
 	volatile PushStash pushStash;
 	/** The last config poll failed to reach the site (down, slow, 5xx) — the next success is a recovery. */
-	volatile boolean siteUnreachable;
 
 	// The last thing we landed a hit on, and when.
 	volatile String lastCombatTarget;
@@ -164,22 +160,11 @@ public class SoulrendPlugin extends Plugin {
 
 
 	// Debounce config refresh — prevents spam when multiple config keys change at once
-	ScheduledFuture<?> pendingRefresh;
 	// REFRESH_DEBOUNCE_MS = 1000, inlined at its one use.
 
 	@Getter
 	volatile PluginConfigResponse pluginConfig;
 
-	// ── SAVED ANSWERS (ResponseDiskCache) ─────────────────────────────────────────────────────
-	// The last session's config, read off disk at startUp so the side panel draws at once
-	// instead of "Loading…" for a full round trip. FOR DISPLAY ONLY: `pluginConfig` above — the one
-	// tracking, submissions, overlays and every gate read — stays null until the site itself answers,
-	// so an event that ended (or a team that changed) since last time can never be tracked off this.
-	// The first live answer, of any kind, retires it.
-	volatile ResponseDiskCache responseCache;
-	volatile PluginConfigResponse savedConfig;
-	/** The site has answered a config poll this session (a body, a 304, or a definite 4xx). */
-	volatile boolean liveConfigAnswered;
 	/** Set while the client is coming back from the login screen, so a hop can't be mistaken for it. */
 	volatile boolean freshLoginPending;
 
@@ -602,7 +587,7 @@ public class SoulrendPlugin extends Plugin {
 	// Debounce buffer: in-game boss name (as seen in chat) → latest ABSOLUTE kill count. Absolute
 	// counts are idempotent, so a kill streak collapses to a single push of the newest value.
 	final CoalescedPush kcPush = new CoalescedPush("KC", KC_PUSH_COALESCE_MS, false,
-			() -> executor, () -> statPushAllowed(), b -> apiClient.submitStatKc(b), () -> refreshConfig());
+			() -> executor, () -> statPushAllowed(), b -> apiClient.submitStatKc(b), this::boardChanged);
 	// KC ticks per kill; wait out a streak before pushing. Even a long window beats hiscores' ~1h.
 	static final long KC_PUSH_COALESCE_MS = 15_000;
 	// ── Recap "fun stat" counters (deaths + total loot GP) for the active event. Cosmetic only (feeds the
@@ -689,7 +674,7 @@ public class SoulrendPlugin extends Plugin {
 	// Debounce buffer: skill name → latest ABSOLUTE XP. Idempotent like KC, so a training burst
 	// collapses to one push of the newest value. Shares KC_PUSH_COALESCE_MS.
 	final CoalescedPush skillXpPush = new CoalescedPush("Skill XP", KC_PUSH_COALESCE_MS, false,
-			() -> executor, () -> statPushAllowed(), b -> apiClient.submitStatXp(b), () -> refreshConfig());
+			() -> executor, () -> statPushAllowed(), b -> apiClient.submitStatXp(b), this::boardChanged);
 	// ---- Real-time activity push (clue tiers, Colosseum glory, collection-log slots) ------------
 	// The site stat keys the event tracks that ActivityStats can actually read; rebuilt each config
 	// refresh, empty unless the event has such tiles.
@@ -697,7 +682,7 @@ public class SoulrendPlugin extends Plugin {
 	// Debounced like KC; only a RISE over what was last sent goes out, so a varbit firing repeatedly
 	// with the same number doesn't re-send.
 	final CoalescedPush activityPush = new CoalescedPush("Activity", KC_PUSH_COALESCE_MS, true,
-			() -> executor, () -> statPushAllowed(), b -> apiClient.submitStatActivities(b), () -> refreshConfig());
+			() -> executor, () -> statPushAllowed(), b -> apiClient.submitStatActivities(b), this::boardChanged);
 	// Ticks between safety re-reads. The varbit hook is what makes a finished clue land in seconds;
 	// this is the backstop for a counter that moves without one firing (or fires before login
 	// completes), which is cheap enough at one pass a minute to be worth not having to be sure.
@@ -857,7 +842,6 @@ public class SoulrendPlugin extends Plugin {
 			return m != null && m.noShot != null && m.noShot.contains(k);
 		};
 		pushStash = new PushStash(gson);
-		siteUnreachable = false;
 		// WHERE THIS PLUGIN IS ALLOWED TO TOUCH DISK, resolved once and handed out.
 		//
 		// `getPluginDirectory()` is protected on Plugin, so this class is the only one that can ask
@@ -873,10 +857,6 @@ public class SoulrendPlugin extends Plugin {
 			pendingSubmissionStore.setRoot(pluginDir);
 			notifyOutbox.setDir(pluginDir.join("outbox", "notify"));
 			pushStash.setDir(pluginDir.join("outbox"));
-			var rc = new ResponseDiskCache(gson);
-			rc.setDir(pluginDir.join("cache"));
-			responseCache = rc;
-			apiClient.setDiskCache(rc);
 		} catch (IOException | RuntimeException e) {
 			log.warn("No plugin directory", e);
 		}
@@ -929,7 +909,6 @@ public class SoulrendPlugin extends Plugin {
 		executor = Executors.newSingleThreadScheduledExecutor();
         liveRefreshQueued.set(false);
 		pushSocket = new PushSocket(apiClient, executor, gson, this::onPush);
-		liveConfigAnswered = false;
 		configureApiClient();
 		optedOutAccounts = AccountOptOut.parse(cfgGet(CFG_OPTED_OUT_ACCOUNTS));
 		announcedAccounts = AccountOptOut.parse(cfgGet(CFG_ANNOUNCED_ACCOUNTS));
@@ -946,26 +925,13 @@ public class SoulrendPlugin extends Plugin {
 		freshLoginPending = client.getGameState() == GameState.LOGIN_SCREEN;
 		if (!loggedIn()) unsettleStats();
 
-		// Last session's config + board first (disk, so on the executor): the panel draws them now,
-		// and the fetches below go out as If-None-Match. Queued ahead of them on the one thread.
-		executor.submit(() -> safely("loadSavedResponses", this::loadSavedResponses));
 		// Notifications a previous session couldn't deliver.
 		executor.submit(() -> safely("notifyOutbox", outbox::load));
 
 		// Initial config fetch. If the plugin was enabled mid-session (already logged in),
-		// no LOGGED_IN transition will fire — stamp the RSN/account hash and greet now so
-		// the very first authed request carries the identity headers.
+		// Native identity sync starts immediately when enabled mid-session.
 		if (loggedIn()) executor.submit(this::stampIdentityAndGreet);
-		else if (apiClient.isConfigured()) {
-			// At the login screen. Admin is a question about the PERSON, so it needn't wait for a
-			// character; with the launcher hint the config is this character's already. Paint both now
-			// rather than on the panel's next 15s poll.
-			executor.submit(() -> {
-				safely("refreshConfig", this::refreshConfig);
-				repaintSidebar();
-			});
-		}
-
+		else repaintSidebar();
 		// Retry any pending submissions from a previous session
 		loopTasks.add(executor.schedule(() -> safely("initial retry", this::retryPendingSubmissions), 3, TimeUnit.SECONDS));
 		// Pins restored from last session fill in now rather than on the first 30s tick.
@@ -975,11 +941,7 @@ public class SoulrendPlugin extends Plugin {
 		// Wrap in try/catch — an uncaught throw inside a scheduleAtFixedRate task silently
 		// cancels the task forever, so a single hiccup would stop all future refreshes.
 		loopTasks.add(executor.scheduleAtFixedRate(() -> {
-			// With the live push up, the site says when something moved; these are only its backstop.
-			if (!pushLive() || now() - lastConfigAttemptAt >= PUSH_FALLBACK_MS) {
-				safely("refreshConfig", this::refreshConfig);
-				safely("tileTracker", tileTracker::poll);
-			}
+			safely("tileTracker", tileTracker::poll);
 			safely("retryPendingSubmissions", this::retryPendingSubmissions);
 
 			safely("pruneDedupMap", this::pruneDedupMap);
@@ -1040,8 +1002,6 @@ public class SoulrendPlugin extends Plugin {
 		loopTasks.clear();
 		synchronized (this) {
 		}
-		cancel(pendingRefresh);
-		pendingRefresh = null;
 		synchronized (moments) {
 			cancel(momentPushTask);
 			momentPushTask = null;
@@ -1109,8 +1069,6 @@ public class SoulrendPlugin extends Plugin {
 			executor = null;
 		}
 		pluginConfig = null;
-		forgetSavedResponses();
-		apiClient.setDiskCache(null);
 		rules.set(null);
 		forgetHeldItems();
 		kcPush.reset();
@@ -1344,7 +1302,6 @@ public class SoulrendPlugin extends Plugin {
 		// was live, the cache filled ~1s later, but the panel only repaints on its own timer. Fetch
 		// now and poke the panel when it lands.
 		if ("playerToken".equals(key)) refreshNowAndRepaint();
-		else scheduleRefresh();
 
 		// Setup pasted mid-session (the typical first install: enable the plugin while
 		// logged in, then sign in or paste the Account Token): stamp the RSN/account hash and
@@ -1389,8 +1346,6 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onWorldChanged(WorldChanged event) {
 		stampWorld();
-		// Whether this world counts on a board (quiet) is the site's answer for the world just stamped.
-		submit(() -> safely("refreshConfig", this::refreshConfig));
 		// Hopping between the main game and a separate save swaps the whole stat table: baseline
 		// again, or one character's levels would read as the other's level-ups.
 		var realm = EnumSet.noneOf(WorldType.class);
@@ -1815,10 +1770,6 @@ public class SoulrendPlugin extends Plugin {
 		// The legacy config refresh is not required by the native evidence API.
 		safely("initial bingo evidence sync", automaticEvidence::sync);
 		if (BingoApiClient.productionMode()) syncPush();
-		// Refresh config for the character we just logged into so tracking reflects THIS
-		// account's enrollment right away — when one person plays several accounts, only
-		// the enrolled one should track drops (don't wait for the 30s refresh cycle).
-		safely("refreshConfig", this::refreshConfig);
 		// Pinned tiles fetched before the name was known came back with no team marked as yours, so
 		// they showed a bare title until the 30s poll. Re-read them now that the site knows who's asking.
 		safely("tileTracker", tileTracker::poll);
@@ -1859,7 +1810,6 @@ public class SoulrendPlugin extends Plugin {
         if (pushSocket != null) pushSocket.scope(null);
         bingoCompletions.clear();
 		pluginConfig = null;
-		forgetSavedResponses();
 		rebuildItemDropIndex();
 	}
 
@@ -2962,7 +2912,6 @@ public class SoulrendPlugin extends Plugin {
 		}
 		completeSoon(getLocalPlayerName(), done);
 		RuleEngine.fold(no).forEach(s -> sendChatMessage(WARN, s));
-		refreshConfig();
 		// Our proof is on the site now: the open view (its proofs, who's on it) shows it at once.
 		boardChanged();
 	}
@@ -3617,7 +3566,6 @@ public class SoulrendPlugin extends Plugin {
 		} else proofBackoff.onSuccess();
 
 		// Refresh config to get updated counts from server
-		refreshConfig();
 	}
 
 	/**
@@ -3630,7 +3578,6 @@ public class SoulrendPlugin extends Plugin {
 		// member who just changed their settings would sit looking at the clan they left.
 		invokeLater(sidebarPanel::clearForCredentialChange);
 		if (!execLive()) return;
-		cancel(pendingRefresh);
 		if (!apiClient.isConfigured()) {
 			// SIGNING OUT HAS TO CLEAR WHAT SIGNING IN PUT THERE. The panel wipes its own view above,
 			// then rebuilds it from these fields — so leaving them set repaints the clan that was
@@ -3653,18 +3600,10 @@ public class SoulrendPlugin extends Plugin {
 			return;
 		}
 		submit(() -> {
-			safely("refreshConfig", this::refreshConfig);
 			repaintSidebar();
 		});
 	}
 
-	/**
-	 * Debounced config refresh — collapses multiple rapid onConfigChanged calls
-	 * into one fetch.
-	 */
-	synchronized void scheduleRefresh() {
-		if (apiClient.isConfigured() && execLive()) pendingRefresh = reschedule(pendingRefresh, this::refreshConfig, 1000 /* REFRESH_DEBOUNCE_MS */);
-	}
 
 	/* -------------------------------------------------------------- */
  /* Player/account helpers                                          */
@@ -3772,66 +3711,12 @@ public class SoulrendPlugin extends Plugin {
 		var save = stashPushes();
 		if (save != null) event.waitFor(sharedExecutor.submit(save));
 	}
-
-	/**
-	 * The site answered after a stretch of not answering. Everything that backed off while it was down
-	 * goes now rather than sitting out the rest of its wait (up to ten minutes for the profile syncs).
-	 */
-	void onSiteRecovered() {
-		log.info("Site back");
-		proofBackoff.reset();
-		kcPush.kick();
-		skillXpPush.kick();
-		activityPush.kick();
-		synchronized (moments) {
-			momentFailures = 0;
-		}
-		if (!moments.isEmpty()) scheduleMomentPush();
-		var outbox = notifyOutbox;
-		if (outbox != null) outbox.kick();
-		submit(() -> {
-			safely("retryPendingSubmissions", this::retryPendingSubmissions);
-		});
-	}
-
 	void configureApiClient() {
 		apiClient.configure(config.playerToken());
-		// Signing out, or another account signing in: the saved answers were the last account's.
-		var rc = responseCache;
-		var stale = rc == null ? null : rc.switchAccount(config.playerToken());
-		if (stale != null) {
-			forgetSavedResponses();
-			submit(() -> rc.clear(stale));
-		}
 	}
 
-	/** Read last session's config off disk for the panel. Executor only (disk). */
-	void loadSavedResponses() {
-		if (BingoApiClient.productionMode()) return; // do not revive unsupported legacy UI/config
-		var rc = responseCache;
-		if (rc == null || !apiClient.isConfigured() || liveConfigAnswered) return;
-		var cfgEntry = rc.load(ResponseDiskCache.CONFIG);
-		// Saved for another character than the one about to play: their team, not this one's.
-		var who = apiClient.getCurrentRsn() != null ? apiClient.getCurrentRsn() : apiClient.getRsnHint();
-		if (cfgEntry != null && cfgEntry.rsn != null && who != null && !Rsn.same(cfgEntry.rsn, who)) return;
-		var cfg = apiClient.seedFromDisk(cfgEntry, PluginConfigResponse.class);
-		if (cfg == null || liveConfigAnswered) return; // the site beat the disk to it
-		savedConfig = cfg;
-		repaintSidebar();
-	}
-
-	/** The site has answered (or the account changed): stop showing last session's copy. */
-	void forgetSavedResponses() {
-		savedConfig = null;
-	}
-
-	/**
-	 * What the SIDE PANEL draws from: the live config, or — until the site's first answer this
-	 * session — last session's saved copy. Never read by tracking; that is {@link #pluginConfig}.
-	 */
 	PluginConfigResponse sidebarConfig() {
-		var live = pluginConfig;
-		return live != null || liveConfigAnswered ? live : savedConfig;
+		return pluginConfig;
 	}
 
 
@@ -3967,7 +3852,6 @@ public class SoulrendPlugin extends Plugin {
 			}
 		}
 		// The rule table dropped the tile when it finished, and pushes only raise counts: fetch it again.
-		if (reopened) submit(() -> safely("refreshConfig", this::refreshConfig));
 		for (var t : cfg.completedTiles) {
 			if (!notifiedCompletedTiles.add(t.tileId)) continue;
 			// The grace covers completions this client announced, not ones it found already done on
@@ -4134,7 +4018,6 @@ public class SoulrendPlugin extends Plugin {
 		// config has landed re-renders the clan they just switched away from — a click that visibly
 		// does nothing, then quietly works fifteen seconds later. Fetch first, repaint second.
 		if (executor != null) executor.execute(() -> {
-			refreshConfig();
 			repaintSidebar();
 		});
 		// No executor means startUp hasn't run, so there is no panel waiting on a fetch either.
@@ -4152,63 +4035,14 @@ public class SoulrendPlugin extends Plugin {
 		return Objects.toString(cfgGet(CFG_ACTIVE_CLAN), "").trim();
 	}
 
-	/**
-	 * The sidebar's visible refresh cadence is tighter than the always-on tracker poll. A manual
-	 * click always re-reads; background sidebar paints only do so when the last config is genuinely
-	 * stale, avoiding two requests landing together around the regular 30-second poll.
-	 */
-	void refreshConfigForSidebar(boolean force) {
-		// The provider smoke test deliberately invokes the sidebar graph on an uninjected plugin;
-		// the source must remain usable in that state just as it was before this freshness hook.
-		if (apiClient == null) return;
-		if (!force) {
-			// NEVER WAIT FOR A FETCH TO DRAW. A background paint that finds one in flight (the 30s poll,
-			// the login greet) draws from the config already held and picks up the new one next tick —
-			// queueing behind it left "Loading…" up for as long as the site took, up to the read timeout.
-			// The plugin's own poll keeps the config fresh; this only covers a gap in it.
-			if (now() - lastConfigAttemptAt >= (pushLive() ? PUSH_FALLBACK_MS : 25_000L) && configFetchLock.tryLock()) fetchConfigAndUnlock();
-			return;
-		}
-		// A clicked Refresh wants the newest answer. If a fetch is already running, its answer is that —
-		// wait for it rather than sending a second one behind it.
-		var asked = now();
-		configFetchLock.lock();
-		if (lastConfigAttemptAt < asked) fetchConfigAndUnlock();
-		else configFetchLock.unlock();
-	}
-
-	/**
-	 * Serializes config fetches on a lock of their own. NOT the plugin monitor: the fetch is a
-	 * blocking HTTP call (90s read timeout), and the client thread takes the plugin monitor via
-	 * onConfigChanged → scheduleRefresh whenever it writes a config key — every banked play minute,
-	 * new biggest hit, death. Sharing it froze the game for as long as the site took to answer,
-	 * most visibly right after a proof upload.
-	 */
+	// Retained only for the legacy completion bookkeeping until that engine is removed.
 	final ReentrantLock configFetchLock = new ReentrantLock();
-
-	/** When a config fetch last FINISHED, success or not — so a failing site isn't asked again on every paint. */
-	volatile long lastConfigAttemptAt;
-
-	/** Signed in, and no config fetch has finished yet — the sidebar shows "Loading", not "no clans". */
-	boolean awaitingFirstConfig() {
-		return apiClient != null && apiClient.isConfigured() && pluginConfig == null && lastConfigAttemptAt == 0;
-	}
 
 
 	boolean opaqueChatbox() {
 		return !client.isResized() || client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) == 0;
 	}
 
-	void refreshConfig() {
-		if (BingoApiClient.productionMode()) return; // dedicated v1 polling lives in AutomaticEvidence/sidebar
-		configFetchLock.lock();
-		fetchConfigAndUnlock();
-	}
-
-	boolean pushLive() {
-		var p = pushSocket;
-		return !BingoApiClient.productionMode() && p != null && p.live();
-	}
 
 	/**
 	 * Live push on, off, or re-ticketed: it listens for the board (and team) this config answers for,
@@ -4280,97 +4114,6 @@ public class SoulrendPlugin extends Plugin {
 		liveCountsMoved();
 	}
 
-	/** The fetch, by a caller already holding {@link #configFetchLock}, which this releases. */
-	void fetchConfigAndUnlock() {
-		try {
-			refreshConfigLocked();
-			syncPush();
-		} finally {
-			lastConfigAttemptAt = now();
-			configFetchLock.unlock();
-		}
-	}
-
-	void refreshConfigLocked() {
-		if (BingoApiClient.CANONICAL_SITE.equals(BingoApiClient.site())) return;
-		if (!apiClient.isConfigured()) return;
-		try {
-			var askedAt = now();
-			var fresh = apiClient.fetchConfig();
-			if (fresh != null) fresh.asOf = askedAt;
-			liveConfigAnswered = true;
-			forgetSavedResponses();
-			if (siteUnreachable) {
-				siteUnreachable = false;
-				onSiteRecovered();
-			}
-			// A refresh that returned (HTTP 200/304, no throw) proves the token is good — clear any
-			// connection-failure streak and announce recovery if we'd nagged.
-			noteConnectionOk();
-			adoptResolvedClan(fresh);
-			// Also without a board: the rule table carries the rare-drop screenshot gate. A failed fetch
-			// keeps the last table (a blip must not stop tracking); the site rejects any tile it no longer has.
-			var table = fresh != null ? apiClient.fetchRules() : null;
-			if (table != null || fresh == null) rules.set(table);
-
-			// No board in the addressed clan (event: null). Boards elsewhere still ride the tracked lists
-			// and `boards`, and are tracked like any other; with none, tracking reflects that.
-			if (fresh != null && fresh.event == null) {
-				pluginConfig = fresh;
-
-				rebuildItemDropIndex();
-				if (apiClient.getCurrentRsn() != null) checkTileCompletions(fresh);
-				if (!empty(fresh.unlinkedActiveEvent)) {
-					// The diagnostic "money line" for debug exports: the token is valid AND this RSN
-					// IS a player in a live bingo — but the account/token isn't linked to it, so
-					// tracking is silently OFF. Distinct from a genuine "not enrolled anywhere" below.
-					log.warn("{} plays in {} unlinked; tracking off", getLocalPlayerName(), fresh.unlinkedActiveEvent);
-				} else log.info("No active event");
-				warnUnlinkedRsn(fresh.unlinkedActiveEvent);
-				return;
-			}
-			// If the linked event has ended, drop it so tracking stops for the stale event.
-			if (fresh != null && eventIsOver(fresh.event)) {
-				log.info("Event '{}' ended", fresh.event.name);
-				pluginConfig = null;
-				rebuildItemDropIndex();
-				return;
-			}
-			adoptTracking(fresh);
-			// One tracking-state summary, logged only when it CHANGES (the refresh runs every
-			// ~30s) — the first thing to read in a client.log when "nothing tracked": it says
-			// what the plugin believed it was tracking, and when that belief changed.
-			var summary = String.format(ROOT, "event='%s' team='%s' completed=%d",
-					pluginConfig.event.name, pluginConfig.team.name, sizeOf(pluginConfig.completedTiles));
-			if (!summary.equals(lastTrackingFingerprint)) {
-				lastTrackingFingerprint = summary;
-				log.info("Tracking: {}", summary);
-			}
-
-			// Before login stamps an RSN, the event can only have come off the launcher hint. Everything
-			// below speaks in chat or seeds the completion baseline, and each latches once per login —
-			// run now, the line would go nowhere and the latch would eat the real one. The refresh
-			// stampIdentityAndGreet makes after login does it for real.
-			if (apiClient.getCurrentRsn() == null) return;
-			checkTileCompletions(pluginConfig);
-			checkMissionAlerts(pluginConfig);
-			// Covers login (stampIdentityAndGreet calls refreshConfig) AND an event with CA
-			// tiles going live mid-session via the periodic refresh. No-ops once sent.
-			maybeNudgeCaRepeatSetting();
-			maybeNudgeLootNotifications();
-
-		} catch (IOException e) {
-			log.warn("Config refresh failed: {}", e.getMessage());
-			// A definite refusal (no clan, bad token) is an answer too: the saved copy goes. A site
-			// that is down or slow is not — keep showing it until one does answer.
-			int code = e instanceof HttpStatusException ? ((HttpStatusException) e).code : 0;
-			if (code >= 400 && code < 500 && code != 408 && code != 429) {
-				liveConfigAnswered = true;
-				forgetSavedResponses();
-			} else siteUnreachable = true; // down, slow or 5xx: the next answer is a recovery
-			noteConnectionProblem(e);
-		}
-	}
 
 
 
@@ -4548,17 +4291,9 @@ public class SoulrendPlugin extends Plugin {
 		return cfg != null;
 	}
 
-	/**
-	 * Also when signed in with no clan: the site keeps a person's stats on their own account with or
-	 * without one (the stats route's account-only path), and it alone decides whether the character
-	 * is theirs — an unclaimed or someone else's character is simply not stored.
-	 */
-	static boolean statPushAllowed(PluginConfigResponse cfg, boolean signedInWithoutClan) {
-		return statPushAllowed(cfg) || signedInWithoutClan;
-	}
 
 	boolean statPushAllowed() {
-		return statPushAllowed(pluginConfig, apiClient != null && apiClient.signedInWithoutClan());
+		return statPushAllowed(pluginConfig);
 	}
 
 	/**
@@ -6300,15 +6035,6 @@ public class SoulrendPlugin extends Plugin {
 		});
 	}
 
-	// -- Profile sync: collection log + personal bests ---------------------------------------
-	// Both are the player's OWN data going to the player's OWN clan site -- the pattern the hub
-	// accepts (nothing here reads or reports anybody else). Everything is opt-out in config, and
-	// nothing is read at all while the toggles are off.
-
-	/** Whether the site knows this account, including players without a clan. */
-	boolean siteKnown() {
-		return pluginConfig != null || apiClient.signedInWithoutClan();
-	}
 
 	/**
 	 * Reset the local event highlight buffer when the active character changes.

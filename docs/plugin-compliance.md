@@ -189,3 +189,7 @@ Native boss-name normalization retains the exact punctuation-folding behavior wi
 ### Wave 5A — legacy identity auxiliaries and pinned progress
 
 Removed inherited guest registration, remote admin checks, login brief/chat appearance and notification preference migration. A local identity-stamped latch replaces the guest-registration latch; character stamping, native verification and evidence synchronization remain. Pinned objectives read only the native authenticated team board, with no legacy rival-team endpoint or separate ETag cache.
+
+### Wave 5A — legacy config polling and disk cache retirement
+
+Deleted the old config/rules/capability HTTP reads, legacy conditional GET cache and persisted response cache. The native evidence synchronizer, pinned-board reads and sidebar HTTP fallback retain their existing independent polling paths; native token and character transitions are not driven by legacy config. Removed obsolete HTTP/cache tests, retaining the native request tests and unrelated disk persistence tests. Existing on-disk cache files are no longer read; cleanup of historical data is a separate retention task.

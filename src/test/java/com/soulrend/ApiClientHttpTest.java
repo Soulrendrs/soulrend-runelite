@@ -162,19 +162,6 @@ public class ApiClientHttpTest
         assertEquals(1, seen.size());
     }
 
-	@Test
-	public void conditionalGetReusesTheCachedBodyOn304() throws IOException
-	{
-		BingoApiClient c = client();
-		etag = "\"v1\"";
-		reply = "{\"clanName\":\"Foo\"}";
-		PluginConfigResponse first = c.fetchConfig();
-		assertEquals("Foo", first.clanName);
-		assertNull(seen.get(0).header("If-None-Match"));
-		code = 304;
-		assertSame(first, c.fetchConfig());
-		assertEquals("\"v1\"", seen.get(1).header("If-None-Match"));
-	}
 
 	@Test
 	public void theWorldRidesEveryRequestAndIsFrozenIntoNotifications() throws Exception
@@ -203,22 +190,6 @@ public class ApiClientHttpTest
 		assertTrue(body, body.contains("\"world\":{\"types\":\"DEADMAN,MEMBERS\",\"activity\":\"Deadman\"}"));
 	}
 
-	@Test
-	public void configFetch404IsTheNoClanState()
-	{
-		BingoApiClient c = client();
-		code = 404;
-		try
-		{
-			c.fetchConfig();
-			fail();
-		}
-		catch (IOException e)
-		{
-			assertEquals("Config fetch failed: HTTP 404", e.getMessage());
-		}
-		assertTrue(c.signedInWithoutClan());
-	}
 
 	@Test
 	public void statPushesShareOneShapeAndPlainErrors() throws IOException
@@ -324,17 +295,6 @@ public class ApiClientHttpTest
 		assertEquals(okhttp3.HttpUrl.parse(c.rootUrl("/")).host(), okhttp3.HttpUrl.parse(link).host());
 	}
 
-	@Test
-	public void tokenOptionalCallsCarryThePluginVersion() throws IOException
-	{
-		BingoApiClient c = client();
-		c.hello("Main Guy");
-		for (Request r : seen)
-		{
-			assertEquals(BingoApiClient.PLUGIN_VERSION, r.header("X-Soulrend-Plugin-Version"));
-			assertEquals("Bearer tok", r.header("Authorization"));
-		}
-	}
 
 	@Test
 	public void signOutRevokesTheTokenItHeldAndIgnoresAnOlderSite() throws Exception

@@ -1012,64 +1012,6 @@ public class BingoApiClient {
 		}
 	}
 
-	/** The last config poll was the site's "no clan for this account yet" (lib/pluginNoClan). */
-	volatile boolean lastConfigNoClan;
-
-	/**
-	 * Signed in, and the site says this person is in no clan. Not an error state: their stats are still
-	 * theirs, and the stats route takes a push for a character the token owns (the site's account-only
-	 * path), so the plugin keeps reporting — that's what makes the profile useful without a clan.
-	 */
-	boolean signedInWithoutClan() {
-		return isConfigured() && lastConfigNoClan;
-	}
-
-	// What the site can do, for someone the config can't tell: a person in no clan gets a 404 config
-	// and so no `server.capabilities`. /api/version is public and tiny; read at most every 10 minutes,
-	// only on that path, from the config poll (already off the EDT).
-	static final long VERSION_CAPS_TTL_MS = 10 * 60_000L;
-	volatile Set<String> versionCaps = emptySet();
-	volatile long versionCapsAt;
-
-	/** A capability /api/version advertised (the no-clan fallback for {@link PluginConfigResponse#serverSupports}). */
-	boolean siteAdvertises(String capability) {
-		return versionCaps.contains(capability);
-	}
-
-	void refreshVersionCaps() {
-		var now = System.currentTimeMillis();
-		if (now - versionCapsAt < VERSION_CAPS_TTL_MS) return;
-		versionCapsAt = now;
-		var info = getOrNull(plainRequest(site() + "/api/version").get(), VersionInfo.class);
-		if (info != null) versionCaps = info.capabilities == null ? emptySet() : new HashSet<>(info.capabilities);
-	}
-
-	/** The part of /api/version the plugin reads. */
-	static final class VersionInfo {
-		List<String> capabilities;
-	}
-
-	/** GET /api/plugin/config — event, team, player and everything the client tracks. */
-	PluginConfigResponse fetchConfig() throws IOException {
-		try {
-			var parsed = etagGet(configUrl("/api/plugin/config"), PluginConfigResponse.class, polls, "Config fetch",
-				ResponseDiskCache.CONFIG);
-			lastConfigNoClan = false;
-			return parsed;
-		} catch (HttpStatusException e) {
-			lastConfigNoClan = e.code == 404;
-			if (lastConfigNoClan) refreshVersionCaps();
-			throw e;
-		}
-	}
-
-	/** GET /api/plugin/rules ({@link RuleEngine}), addressed like the config it is built from. Null on failure. */
-	RuleEngine.Table fetchRules() {
-		var t = etagGetOrNull(configUrl("/api/plugin/rules"), RuleEngine.Table.class, polls, "Rules", null);
-		// A fresh copy each time: the engine counts on the table it holds, and a 304 hands back the cached
-		// object — so a guess the site never took (a refused credit) would outlive every refresh.
-		return t == null ? null : gson.fromJson(gson.toJson(t), RuleEngine.Table.class);
-	}
 
 	/**
 	 * POST /api/plugin/facts: what happened, for the site to credit; answered with the tiles' real counts.
@@ -1133,10 +1075,6 @@ public class BingoApiClient {
 		return "couldn't reach the site";
 	}
 
-	/** A bounded URL → {etag, parsed body} cache, for If-None-Match. */
-	static Map<String, Object[]> etagCache(int max) {
-		return synchronizedMap(capped(max, true));
-	}
 
 	/** A map that drops its eldest entry (least recently used with {@code lru}, else first put) past {@code max}. */
 	static <K, V> Map<K, V> capped(int max, boolean lru) {
@@ -1147,64 +1085,6 @@ public class BingoApiClient {
 		};
 	}
 
-	// Conditional-GET caches. The config poll runs every 30s and a clan's board rarely changes between
-	// polls, so the last ETag + parsed body per URL rides along as If-None-Match: a 304 reuses the cached
-	// body and costs a few header bytes instead of the whole board. The roster gets its own cache so
-	// paging back and forth never evicts the polls.
-	final Map<String, Object[]> polls = etagCache(16);
-
-	/**
-	 * Where the last good config and board are saved between sessions (ResponseDiskCache). Null until
-	 * the plugin hands one over, and in tests — nothing is saved then.
-	 */
-	@Setter volatile ResponseDiskCache diskCache;
-
-	/**
-	 * Load a saved answer into the conditional-GET cache, so the first poll of a session asks
-	 * If-None-Match and an unchanged config or board comes back as a 304. Returns the parsed body for
-	 * display, or null. Blocking (disk); call on the executor.
-	 */
-	<T> T seedFromDisk(ResponseDiskCache.Entry saved, Class<T> type) {
-		if (saved == null) return null;
-		try {
-			var parsed = gson.fromJson(saved.body, type);
-			var base = getApiUrl();
-			if (parsed != null && saved.etag != null && saved.url.startsWith(base) && !base.isEmpty()) polls.putIfAbsent(saved.url, new Object[]{saved.etag, parsed});
-			return parsed;
-		} catch (JsonParseException | IllegalStateException e) {
-			return null;
-		}
-	}
-
-	/**
-	 * An authed conditional GET: the cached body on a 304, else the parsed 2xx body. Throws
-	 * {@link HttpStatusException} otherwise. A {@code persistAs} kind also saves a fresh body to disk.
-	 */
-	<T> T etagGet(String url, Class<T> type, Map<String, Object[]> cache, String label, String persistAs) throws IOException {
-		var rb = authedRequest(url).get();
-		var hit = cache.get(url);
-		if (hit != null) rb.header("If-None-Match", (String) hit[0]);
-		return execute(readClient, rb, (response, text) -> {
-			var code = response.code();
-			if (code == 304 && hit != null) return type.cast(hit[1]); // unchanged since the last poll — reuse it, no body transferred
-			if (!response.isSuccessful()) throw new HttpStatusException(label + " failed: HTTP " + code + (code == 410 ? " — " + text : ""), code);
-			var parsed = gson.fromJson(text, type);
-			var etag = response.header("ETag");
-			if (etag != null && parsed != null) cache.put(url, new Object[]{etag, parsed});
-			var disk = diskCache;
-			if (persistAs != null && disk != null && parsed != null) disk.store(persistAs, url, etag, text, currentRsn != null ? currentRsn : rsnHint);
-			return parsed;
-		});
-	}
-
-	/** {@link #etagGet} for the sidebar's reads: null on any failure. */
-	<T> T etagGetOrNull(String url, Class<T> type, Map<String, Object[]> cache, String label, String persistAs) {
-		try {
-			return etagGet(url, type, cache, label, persistAs);
-		} catch (IOException | JsonParseException e) {
-			return null;
-		}
-	}
 
 
 	/** A page on the site this plugin talks to: a view's link names a path, never a host. */

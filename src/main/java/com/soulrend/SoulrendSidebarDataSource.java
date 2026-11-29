@@ -80,10 +80,6 @@ public class SoulrendSidebarDataSource {
 		return eventId > 0 ? fromPlugin(p -> p.tileTracker().pinned(eventId), none) : none;
 	}
 
-	/** Signed in, and the first config answer hasn't come back (or failed) yet. */
-	boolean awaitingFirstConfig() {
-		return fromPlugin(SoulrendPlugin::awaitingFirstConfig, false);
-	}
 
 	/** Take every pin on {@code eventId} off the screen. */
 	void unpinAll(int eventId) {

@@ -53,11 +53,4 @@ public class StatPushGateTest
 			SoulrendPlugin.statPushAllowed(null));
 	}
 
-	@Test
-	public void signedInWithNoClanStillReports()
-	{
-		assertTrue("no clan is an answer, not a stop: the stats are the person's",
-			SoulrendPlugin.statPushAllowed(null, true));
-		assertFalse(SoulrendPlugin.statPushAllowed(null, false));
-	}
 }

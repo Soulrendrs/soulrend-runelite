@@ -120,7 +120,7 @@ public class DiskFilesTest
 	}
 
 	@Test
-	public void stashAndCacheTreatCorruptFilesAsNothingSaved() throws Exception
+	public void stashTreatsCorruptFilesAsNothingSaved() throws Exception
 	{
 		Gson gson = new Gson();
 		PushStash stash = new PushStash(gson);
@@ -130,12 +130,6 @@ public class DiskFilesTest
 		assertNull(stash.take("k", 0));
 		stash.clearAll();
 
-		ResponseDiskCache cache = new ResponseDiskCache(gson);
-		cache.setDir(root.joinSegment("cache"));
-		cache.switchAccount("token");
-		assertNull(cache.load(ResponseDiskCache.CONFIG));
-		cache.store(ResponseDiskCache.CONFIG, "u", "e", "{}", null);
-		assertEquals("{}", cache.load(ResponseDiskCache.CONFIG).body);
 	}
 
 	/** What a proof still owes (facts to credit, keys to upload to) is rewritten in place; the screenshot stays. */
