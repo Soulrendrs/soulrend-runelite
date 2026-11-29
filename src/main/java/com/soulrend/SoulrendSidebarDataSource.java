@@ -30,10 +30,7 @@ public class SoulrendSidebarDataSource {
 		withPlugin(SoulrendPlugin::gameFocus);
 	}
 
-	/** The Feed tab came on screen, or went (SoulrendPlugin.feedOnScreen). */
-	void feedOnScreen(boolean on) {
-		withPlugin(p -> p.feedOnScreen(on));
-	}
+
 
 	/** Run {@code f} on the bound plugin; a no-op when none is bound (tests, a panel driven by hand). */
 	void withPlugin(Consumer<SoulrendPlugin> f) {

@@ -153,8 +153,6 @@ public class SoulrendPlugin extends Plugin {
 	volatile PushStash pushStash;
 	/** The last config poll failed to reach the site (down, slow, 5xx) — the next success is a recovery. */
 	volatile boolean siteUnreachable;
-	/** The board and team a pushed view last made us refetch the config for (applyPush). */
-	volatile String seatRefetchedFor;
 
 	// The last thing we landed a hit on, and when.
 	volatile String lastCombatTarget;
@@ -1166,9 +1164,6 @@ public class SoulrendPlugin extends Plugin {
 		for (var task : loopTasks) cancel(task);
 		loopTasks.clear();
 		synchronized (this) {
-			cancel(feedLinger);
-			feedLinger = null;
-			feedWatching = false;
 			cancel(feedHeldFlush);
 			feedHeldFlush = null;
 		}
@@ -4713,32 +4708,6 @@ public class SoulrendPlugin extends Plugin {
 		if (canvas != null) canvas.requestFocusInWindow();
 	}
 
-	/** The Feed tab is on screen (or was, within the last minute): only then does a player with no board listen. */
-	volatile boolean feedWatching;
-	ScheduledFuture<?> feedLinger;
-
-	/**
-	 * The side panel's Feed tab came on screen, or went. A player on a board already listens, so this
-	 * only opens (or, a minute after the tab goes, closes) the socket of one who isn't.
-	 */
-	void feedOnScreen(boolean on) {
-		var ex = executor;
-		if (ex == null) return;
-		synchronized (this) {
-			cancel(feedLinger);
-			feedLinger = null;
-			if (on) {
-				feedWatching = true;
-				ex.execute(() -> safely("push", this::syncPush));
-			} else if (feedWatching) {
-				feedLinger = ex.schedule(() -> safely("push", () -> {
-					feedWatching = false;
-					syncPush();
-				}), 60, TimeUnit.SECONDS);
-			}
-		}
-	}
-
 	void syncPush() {
 		var p = pushSocket;
         if (BingoApiClient.productionMode()) {
@@ -4748,12 +4717,7 @@ public class SoulrendPlugin extends Plugin {
                 ? PushSocket.soulrendScope(token, character) : null);
             return;
         }
-		var cfg = pluginConfig;
-		int eventId = cfg == null ? 0 : cfg.event != null ? cfg.event.id : cfg.homeBoard != null ? cfg.homeBoard.eventId : 0;
-		var feed = config.chatFeed();
-		var rows = eventId > 0 || feed || feedWatching;
-		if (p != null) p.scope(rows && apiClient.isConfigured() && pushEnabled()
-				? eventId + ":" + (cfg != null && cfg.team != null ? cfg.team.id : 0) + (feed ? ":f" : "") : null);
+		if (p != null) p.scope(null);
 	}
 
 	/** A view from the live push (docs/PLUGIN_WIRE.md), applied off the socket's thread. */
@@ -4788,122 +4752,6 @@ public class SoulrendPlugin extends Plugin {
             }
             return;
         }
-		if (execLive()) executor.execute(() -> safely("push", () -> applyPush(m)));
-	}
-
-	/**
-	 * "tile": a pinned tile's numbers for every team. "team": our team's share of the config, its
-	 * board, and each member's own numbers — laid over the config we hold (PushMerge) and adopted the
-	 * way a fetched one is, so tile completions and missions announce exactly as they do on a poll.
-	 */
-	void applyPush(JsonObject m) {
-		var kind = m.get("t").getAsString();
-		switch (kind) {
-			case "feed":
-				feedLine(m);
-				// A tile opening or a mission dropping on one of our boards: the line, plus the mission chime.
-				if (config.chatFeed() && m.has("kind") && "reveal".equals(m.get("kind").getAsString())) playMissionSound(false);
-				return;
-			case "look":
-				refreshLook();
-				return;
-			case "relay":
-			case "here":
-			case "gone":
-			case "ask":
-				return;
-			case "hello":
-			case "flair":
-				return;
-		}
-		if (kind.startsWith("rows")) {
-			// Panel rows (the Feed tab's lists): never the chatbox, never capped — the list batches them.
-			var panel = sidebarPanel;
-			if (panel != null && !m.has("cb")) panel.feedPush(m);
-			return;
-		}
-		var cfg = pluginConfig;
-		int eventId = m.get("eventId").getAsInt();
-		int myTeam = cfg != null && cfg.team != null ? cfg.team.id : 0;
-		int me = cfg != null && cfg.player != null ? cfg.player.id : 0;
-		if ("tile".equals(kind)) {
-			tileTracker.pushed(eventId, m.get("tileId").getAsInt(),
-					gson.fromJson(m.get("progress"), TileTracker.Progress.class), myTeam, me);
-			return;
-		}
-		var ours = cfg != null && cfg.event != null && cfg.event.id == eventId && myTeam == m.get("teamId").getAsInt();
-		var panel = sidebarPanel;
-		var meKey = String.valueOf(me);
-		if ("counts".equals(kind)) {
-			// Only counts moved: the team's by tile in c, ours over them, laid on what we hold. The
-			// panel's live counts follow at once; the rest of it (who's on what) catches up lazily.
-			if (ours) {
-				var members = m.has("m") ? m.getAsJsonObject("m") : new JsonObject();
-				var own = members.has(meKey) ? members.getAsJsonObject(meKey) : new JsonObject();
-				var counts = m.has("c") ? m.getAsJsonObject("c").deepCopy() : new JsonObject();
-				if (own.has("c")) own.getAsJsonObject("c").entrySet().forEach(e -> counts.add(e.getKey(), e.getValue()));
-				var mine = new JsonObject();
-				mine.add("c", counts);
-				if (own.has("y")) mine.add("y", own.get("y"));
-				adoptPushed(cfg, PushMerge.merge(gson.toJsonTree(cfg).getAsJsonObject(), new JsonObject(), mine));
-			}
-			if (panel != null) panel.countsChanged();
-			return;
-		}
-		// A whole view for a different team of the event we hold: the site moved us (it re-scopes the
-		// socket on a team change). Fetch the config now instead of tracking the old team until the
-		// slow while-live poll.
-		if ("team".equals(kind) && cfg != null && cfg.event != null && cfg.event.id == eventId
-				&& m.get("teamId").getAsInt() != myTeam) {
-			refreshConfig();
-		}
-		// A team's view for a board our config doesn't hold: the site just seated us there (it re-tickets
-		// the socket on a new seat, and the ticket's first board is the seat's). Fetch the config now
-		// rather than at the next poll — once per board and team, so a config that settles elsewhere
-		// can't refetch on every view.
-		int pushedTeam = m.has("teamId") ? m.get("teamId").getAsInt() : 0;
-		if ("team".equals(kind) && pushedTeam != 0 && (cfg == null || cfg.event == null || cfg.event.id != eventId)) {
-			var seat = eventId + ":" + pushedTeam;
-			if (!seat.equals(seatRefetchedFor)) {
-				seatRefetchedFor = seat;
-				refreshConfig();
-			}
-		}
-		if (ours && m.has("config")) {
-			var members = m.has("members") ? m.getAsJsonObject("members") : new JsonObject();
-			var mine = members.has(meKey) ? members.getAsJsonObject(meKey) : null;
-			adoptPushed(cfg, PushMerge.merge(gson.toJsonTree(cfg).getAsJsonObject(), m.getAsJsonObject("config"), mine));
-		}
-		// A whole view (something other than counts changed) or "moved" (the board did, not our team).
-		if (panel != null) panel.boardChanged();
-	}
-
-	/** A config built from a push, taken up like a fetched one — unless a fetch landed meanwhile. */
-	void adoptPushed(PluginConfigResponse held, JsonObject merged) {
-		var fresh = gson.fromJson(merged, PluginConfigResponse.class);
-		// Built on the held config: its completions are as old as that fetch, whatever the push changed.
-		fresh.asOf = held.asOf;
-		configFetchLock.lock();
-		try {
-			// A fetch that landed meanwhile is at least as new: keep it.
-			if (pluginConfig == held) {
-				adoptTracking(fresh);
-				// A teammate's progress reaches the rule table too, so completion is spotted off it.
-				Map<Integer, Long> have = new HashMap<>();
-				if (fresh.tiles != null) fresh.tiles.forEach(r -> have.put(r.t, r.have));
-				rules.raise(have);
-				// A count went down (a proof deleted): the rule table can only rise, and a finished tile
-				// left it, so fetch it again or the next drop for that tile is never seen.
-				if (held.tiles != null && held.tiles.stream().anyMatch(r -> have.getOrDefault(r.t, r.have) < r.have))
-					submit(() -> safely("refreshConfig", this::refreshConfig));
-				if (apiClient.getCurrentRsn() != null) {
-					checkTileCompletions(fresh);
-					checkMissionAlerts(fresh);
-				}
-			}
-		} finally {
-			configFetchLock.unlock();
-		}
 	}
 
 	static boolean sameTeam(PluginConfigResponse a, PluginConfigResponse b) {
@@ -7175,17 +7023,6 @@ public class SoulrendPlugin extends Plugin {
 	boolean siteKnown() {
 		return pluginConfig != null || apiClient.signedInWithoutClan();
 	}
-
-	/**
-	 * Live push is a runtime switch on the site, advertised only while it is on. In no clan the config
-	 * is a 404 and carries no capabilities; /api/version answers instead.
-	 */
-	boolean pushEnabled() {
-		var cfg = pluginConfig;
-		return cfg != null ? cfg.serverSupports("push-ws")
-				: apiClient.signedInWithoutClan() && apiClient.siteAdvertises("push-ws");
-	}
-
 
 	/**
 	 * Reset the local event highlight buffer when the active character changes.

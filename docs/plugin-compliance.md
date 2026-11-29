@@ -159,3 +159,7 @@ Removed LMS placement inference, diary completion tracking and bulk profile prog
 ### Wave 5 — arbitrary counter and collection-log announcement removal
 
 Deleted the unused Anvil server-configured varbit/varp reader and its config field. The first-party activity parser, fixed activity IDs, baseline and epoch protections remain unchanged; unverified activities remain manual until gameplay verification. Removed collection-log totals, general slot announcements, standalone collection-log scoring/feed events, and the old notification-setting nudge. A local unlock message can still identify an already-observed pet or a tracked item acquisition, with existing loot deduplication. No full collection-log sync or raw message upload is introduced.
+
+### Wave 5 — native live transport only
+
+Removed the legacy ticket endpoint, externally supplied WebSocket URL, board/team/feed payload handling and pushed configuration merge. The sole socket uses the canonical first-party `/api/runelite/v1/live` endpoint with existing bearer and character authorization. Only exact hello and invalidate messages are accepted after validating the current connection. HTTP reads remain authoritative. Retry backoff, stale-socket rejection and scope-change closure remain. Legacy HTTP client code is a separate cleanup target.

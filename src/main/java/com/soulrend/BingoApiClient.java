@@ -750,26 +750,6 @@ public class BingoApiClient {
 		return isConfigured() ? getOrNull(authedRequest(configUrl("/api/plugin/brief")).get(), Brief.class) : null;
 	}
 
-	/** GET /api/plugin/push/ticket: a pass onto the live push socket ({@link PushSocket}). */
-	static class PushTicket {
-		String url, ticket;
-	}
-
-	/**
-	 * {@code feed}: also hear chat-feed lines, so there is something to listen to even with no board.
-	 * Null when signed out, refused, or there's no board to listen to (204) — and when the socket it
-	 * names isn't on the site this plugin already talks to, which it never dials anywhere else.
-	 */
-	PushTicket fetchPushTicket(boolean feed) {
-		if (productionMode()) return null; // No reviewed production WebSocket protocol.
-		// Site board updates, feed rows and flair deltas use the same socket.
-		var path = "/api/plugin/push/ticket?flair=1&rows=1" + (feed ? "&feed=1" : "");
-		var t = isConfigured() ? getOrNull(authedRequest(clanUrl(path)).get(), PushTicket.class) : null;
-		var socket = t == null || t.url == null ? null : HttpUrl.parse(t.url.replaceFirst("^ws", "http"));
-		var site = HttpUrl.parse(getApiUrl());
-		return allowedOrigin(socket, site) ? t : null;
-	}
-
 	/**
 	 * Pings keep the push socket honest: without them a connection that died quietly (sleep, a Wi-Fi
 	 * change, an expired NAT entry) sends no close and no failure, and the plugin would believe it's
@@ -794,14 +774,6 @@ public class BingoApiClient {
         var request = soulrendLiveRequest(token, character);
         return request == null ? null : pushClient.newWebSocket(request, listener);
     }
-
-	WebSocket openPush(PushTicket ticket, WebSocketListener listener) {
-		// OkHttp WebSocket handshakes can bypass ordinary HTTP route interceptors.
-		if (productionMode()) throw new IllegalStateException("Legacy push is disabled on Soulrend");
-		var url = ticket == null || ticket.url == null ? null : HttpUrl.parse(ticket.url.replaceFirst("^ws", "http"));
-		if (!allowedOrigin(url, HttpUrl.parse(site()))) throw new IllegalArgumentException("Unexpected push origin");
-		return pushClient.newWebSocket(plainRequest(ticket.url).header("Authorization", "Bearer " + ticket.ticket).build(), listener);
-	}
 
 	/** Poll the device sign-in. Null on transport failure (caller treats as a pending tick). */
 	public DeviceAuthPoll authPoll(String deviceCode) {

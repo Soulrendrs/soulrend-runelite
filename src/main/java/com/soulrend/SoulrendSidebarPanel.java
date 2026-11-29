@@ -490,7 +490,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	void selectTab(Tab next) {
 		tab = next;
 		feedRead();
-		data.feedOnScreen(onScreen && next == FEED);
 		tabBody.removeAll();
 		tabBody.add(next == CLAN ? content : next == FEED ? feedView : next == YOU ? youView : next == LOOKUP ? lookupPanel : next == NOTIFICATIONS ? notificationPanel : settingsPanel,
 			NORTH);
@@ -805,7 +804,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		refreshNotificationCountIfDue();
 		refreshDeviceSessionIfDue();
 		feedRead();
-		data.feedOnScreen(tab == FEED);
 		refresh();
 		autoRefresh.start();
 		for (var v : views) v.resume();
@@ -819,7 +817,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         nextRead = 0;
 		onScreen = false;
 		signInTimer.stop();
-		data.feedOnScreen(false);
 		autoRefresh.stop();
 		for (var v : views) v.stop();
 		startProofTimer.stop();
