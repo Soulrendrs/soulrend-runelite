@@ -80,12 +80,13 @@ final class BingoCompletionMonitor {
     synchronized List<ConfirmedTile> observe(int event, CompletionFeed feed) {
         if (feed == null || feed.completed == null) return List.of();
         if (feed.participation <= 0) {
-            boards.remove(event);
+            if (boards.remove(event) != null) forgetEvent(event);
             return List.of();
         }
         var board = boards.get(event);
         boolean baseline = board == null || board.participation != feed.participation;
         if (baseline) {
+            if (board != null) forgetEvent(event);
             board = new Board(feed.participation);
             boards.put(event, board);
         }
@@ -96,6 +97,13 @@ final class BingoCompletionMonitor {
                 && !uploadedCompletions.getOrDefault(event, Set.of()).contains(tile.id)) added.add(tile);
         }
         return added;
+    }
+
+    private void forgetEvent(int event) {
+        uploadedCompletions.remove(event);
+        if (plugin != null && plugin.clogBanner != null) {
+            plugin.clientThread.invokeLater(() -> plugin.clogBanner.bingoCards.clearEvent(event));
+        }
     }
 
     synchronized boolean rememberUploadedNpc(int event, ConfirmedTile tile) {
@@ -134,7 +142,7 @@ final class BingoCompletionMonitor {
         var before = board.progress.get(tile.id);
         if (before != null && tile.revision <= before.revision) return false;
         board.progress.put(tile.id, tile);
-        return true;
+        return before == null || tile.value > before.value;
     }
 
     boolean announceUploadedProgress(EventSummary event, long participation, ProgressTile tile, String session, String character) {
@@ -169,7 +177,9 @@ final class BingoCompletionMonitor {
             if (before != null && (tile.revision < before.revision
                 || tile.revision == before.revision && tile.value == before.value)) continue;
             board.progress.put(tile.id, tile);
-            if (board.progressInitialized) updated.add(tile);
+            // Corrections and equal totals must not replay progress sounds.
+            if (board.progressInitialized && !board.seen.contains(tile.id)
+                && (before == null || tile.revision > before.revision && tile.value > before.value)) updated.add(tile);
         }
         board.progressInitialized = true;
         return updated;
@@ -227,17 +237,25 @@ final class BingoCompletionMonitor {
             if (teamFinished || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty()) plugin.clientThread.invokeLater(() -> {
                 if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())) return;
                 synchronized (this) {
-                    if (scope != origin) return;
+                    var board = boards.get(event.id);
+                    if (scope != origin || board == null || feed == null || board.participation != feed.participation) return;
+                    for (var tile : additions) show(event, tile);
+                    for (var tile : progress) {
+                        if (board.progress.get(tile.id) == tile && !board.seen.contains(tile.id)) showProgress(event, tile);
+                    }
+                    if (teamFinished) showTeamFinish(event);
+                    else if (!unlocked.isEmpty()) showUnlocks(event, unlocked);
                 }
-                for (var tile : additions) show(event, tile);
-                for (var tile : progress) showProgress(event, tile);
-                if (teamFinished) showTeamFinish(event);
-                else if (!unlocked.isEmpty()) showUnlocks(event, unlocked);
             });
         }
         synchronized (this) {
             if (scope == origin) {
-                boards.keySet().retainAll(active);
+                for (Integer event : new HashSet<>(boards.keySet())) {
+                    if (!active.contains(event)) {
+                        boards.remove(event);
+                        forgetEvent(event);
+                    }
+                }
                 uploadedCompletions.keySet().retainAll(active);
             }
         }

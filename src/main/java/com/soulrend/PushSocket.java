@@ -30,6 +30,9 @@ final class PushSocket extends WebSocketListener {
 	final Consumer<JsonObject> onMessage;
 
 	String scope;
+    static String soulrendScope(String token, String character) {
+        return "sr:" + DiskFiles.fingerprint(token) + ":" + character;
+    }
 	volatile WebSocket socket;
 	ScheduledFuture<?> pending;
 	int failures;
@@ -75,6 +78,14 @@ final class PushSocket extends WebSocketListener {
 			pending = null;
 			s = scope;
 		}
+        if (s != null && s.startsWith("sr:")) {
+            synchronized (this) {
+                if (!Objects.equals(scope, s) || socket != null) return;
+                socket = api.openSoulrendPush(s, this);
+                if (socket == null) retryIn(backoff());
+            }
+            return;
+        }
 		var feed = s != null && s.contains(":f");
 		// A blocking HTTP call: on OkHttp's pool, not the one executor thread every push and flush shares
 		// (a hung site would stall all of it for the read timeout, on every retry).
@@ -97,21 +108,26 @@ final class PushSocket extends WebSocketListener {
 		}
 	}
 
-	public void onMessage(WebSocket ws, String text) {
+	public synchronized void onMessage(WebSocket ws, String text) {
 		JsonObject m;
 		try {
 			m = gson.fromJson(text, JsonObject.class);
 		} catch (RuntimeException e) {
 			return;
 		}
-		if (m == null || ws != socket || !m.has("t")) return;
-		if ("hello".equals(m.get("t").getAsString())) {
+        if (m == null || ws != socket || !m.has("t") || !m.get("t").isJsonPrimitive()
+            || !m.getAsJsonPrimitive("t").isString()) return;
+        String kind = m.get("t").getAsString();
+        if (scope != null && scope.startsWith("sr:")
+            && (!("hello".equals(kind) || "invalidate".equals(kind)) || m.size() != 1)) return;
+		if ("hello".equals(kind)) {
 			// Connected; the site sends our team's view straight after.
 			synchronized (this) {
 				failures = 0;
 			}
 			live = true;
 		}
+        if (scope != null && scope.startsWith("sr:") && !live) return;
 		onMessage.accept(m);
 	}
 

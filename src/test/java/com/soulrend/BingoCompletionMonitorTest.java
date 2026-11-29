@@ -99,6 +99,33 @@ public class BingoCompletionMonitorTest {
         assertFalse(monitor.rememberUploadedProgress(5, 10, latest));
     }
 
+    @Test
+    public void correctionsAndEqualTotalsDoNotReplayProgressSounds() {
+        var monitor = new BingoCompletionMonitor(null);
+        var first = feed(10);
+        monitor.observe(5, first);
+        first.progress = List.of(progress(7, 100, 3));
+        monitor.observeProgress(5, first);
+        first.progress = List.of(progress(7, 100, 2));
+        assertTrue(monitor.observeProgress(5, first).isEmpty());
+        first.progress = List.of(progress(7, 101, 2));
+        assertTrue(monitor.observeProgress(5, first).isEmpty());
+        var next = progress(7, 102, 4);
+        first.progress = List.of(next);
+        assertEquals(List.of(next), monitor.observeProgress(5, first));
+    }
+
+    @Test
+    public void teamChangeDoesNotRetainOldUploadedCompletion() {
+        var monitor = new BingoCompletionMonitor(null);
+        monitor.observe(5, feed(10));
+        var tile = tile(7, "Goblin");
+        tile.self = true;
+        assertTrue(monitor.rememberUploadedNpc(5, tile));
+        monitor.observe(5, feed(20));
+        assertEquals(List.of(tile), monitor.observe(5, feed(20, tile)));
+    }
+
     private static UnlockedTile unlocked(int id, String name) {
         var tile = new UnlockedTile();
         tile.id = id;

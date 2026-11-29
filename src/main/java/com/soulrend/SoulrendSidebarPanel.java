@@ -1729,6 +1729,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
         return left(label);
     }
 
+    void liveBingoRefresh() {
+        if (!onScreen || !BingoApiClient.productionMode()) return;
+        nextRead = 0;
+        readBingos(false);
+    }
+
     void refresh(boolean manual) {
         if (onScreen && BingoApiClient.CANONICAL_SITE.equals(BingoApiClient.site())) {
             readBingos(manual);

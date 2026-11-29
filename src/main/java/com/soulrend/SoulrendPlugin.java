@@ -1013,7 +1013,7 @@ public class SoulrendPlugin extends Plugin {
 		resetCompletionBaseline();
 		executor = Executors.newSingleThreadScheduledExecutor();
 		pushSocket = new PushSocket(apiClient, executor, gson, this::onPush);
-		sidebarPanel.setPushLive(pushSocket::live);
+		sidebarPanel.setPushLive(() -> !BingoApiClient.productionMode() && pushSocket.live());
 		liveConfigAnswered = false;
 		configureApiClient();
 		optedOutAccounts = AccountOptOut.parse(cfgGet(CFG_OPTED_OUT_ACCOUNTS));
@@ -1904,6 +1904,7 @@ public class SoulrendPlugin extends Plugin {
 		boolean on = gs == GameState.LOGGED_IN, off = gs == GameState.LOGIN_SCREEN, hop = gs == GameState.HOPPING;
 		if (!on) automaticEvidence.clearCombatObservations();
 		if (off) {
+			if (pushSocket != null) pushSocket.scope(null);
 			bingoCompletions.clear();
 			clogBanner.removeBanners(BingoStartReminder.TITLE);
 			lastCaPoints = -1;
@@ -2150,6 +2151,7 @@ public class SoulrendPlugin extends Plugin {
 		// Load Soulrend evidence rules immediately after identity and pause gates are resolved.
 		// The legacy config refresh is not required by the native evidence API.
 		safely("initial bingo evidence sync", automaticEvidence::sync);
+		if (BingoApiClient.productionMode()) syncPush();
 		// Refresh config for the character we just logged into so tracking reflects THIS
 		// account's enrollment right away — when one person plays several accounts, only
 		// the enrolled one should track drops (don't wait for the 30s refresh cycle).
@@ -4302,6 +4304,7 @@ public class SoulrendPlugin extends Plugin {
 	 * Retries any pending submissions with exponential backoff.
 	 */
 	void retryPendingSubmissions() {
+		if (BingoApiClient.productionMode()) syncPush();
 		automaticEvidence.sync();
 		if (BingoApiClient.productionMode() || !apiClient.isConfigured()) return;
 
@@ -5083,7 +5086,7 @@ public class SoulrendPlugin extends Plugin {
 
 	boolean pushLive() {
 		var p = pushSocket;
-		return p != null && p.live();
+		return !BingoApiClient.productionMode() && p != null && p.live();
 	}
 
 	/**
@@ -5124,10 +5127,13 @@ public class SoulrendPlugin extends Plugin {
 
 	void syncPush() {
 		var p = pushSocket;
-		if (BingoApiClient.productionMode()) {
-			if (p != null) p.scope(null);
-			return; // Dedicated v1 polling remains authoritative.
-		}
+        if (BingoApiClient.productionMode()) {
+            String character = apiClient.getCurrentRsn(), token = apiClient.playerToken;
+            if (p != null) p.scope(loggedIn() && !statsAreArtificial() && !apiClient.isAccountPaused()
+                && token != null && !token.isBlank() && character != null && !character.isBlank()
+                ? PushSocket.soulrendScope(token, character) : null);
+            return;
+        }
 		var cfg = pluginConfig;
 		int eventId = cfg == null ? 0 : cfg.event != null ? cfg.event.id : cfg.homeBoard != null ? cfg.homeBoard.eventId : 0;
 		var feed = config.chatFeed();
@@ -5137,7 +5143,29 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 	/** A view from the live push (docs/PLUGIN_WIRE.md), applied off the socket's thread. */
+    // Coalesce native invalidations. The normal HTTP reads revalidate identity.
+    private final java.util.concurrent.atomic.AtomicBoolean liveRefreshQueued = new java.util.concurrent.atomic.AtomicBoolean();
+
 	void onPush(JsonObject m) {
+        if (BingoApiClient.productionMode()) {
+            if (!execLive() || !liveRefreshQueued.compareAndSet(false, true)) return;
+            var ex = executor;
+            try {
+                ex.schedule(() -> {
+                    liveRefreshQueued.set(false);
+                    safely("live bingo refresh", () -> {
+                        if (!loggedIn() || apiClient.needsSignIn() || apiClient.isAccountPaused()
+                            || statsAreArtificial()) return;
+                        automaticEvidence.sync();
+                        var panel = sidebarPanel;
+                        if (panel != null) invokeLater(panel::liveBingoRefresh);
+                    });
+                }, 250, TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                liveRefreshQueued.set(false);
+            }
+            return;
+        }
 		if (execLive()) executor.execute(() -> safely("push", () -> applyPush(m)));
 	}
 
