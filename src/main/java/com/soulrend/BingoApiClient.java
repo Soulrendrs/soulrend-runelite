@@ -120,6 +120,7 @@ public class BingoApiClient {
 		if (isBingoIconPath(path)) return get && url.query() == null;
 		if (path.equals("/api/runelite/v1/device/start") || path.equals("/api/runelite/v1/device/poll")
 			|| path.equals("/api/runelite/v1/session/revoke") || path.equals("/api/runelite/v1/character/verify")) return post;
+		if (path.equals("/api/runelite/v1/live")) return get && url.query() == null;
 		if (path.equals("/api/runelite/v1/me") || path.equals("/api/runelite/v1/events")) return get;
 		if (path.equals("/api/runelite/v1/notifications")) return get || post;
 		if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/board")) return get;
@@ -393,6 +394,7 @@ public class BingoApiClient {
     static final class TeamBoard {
         String captain;
         List<BoardTile> tiles;
+        List<ConfirmedTile> highlights;
         TeamProgress progress;
         List<TeamStanding> standings;
     }
@@ -499,7 +501,21 @@ public class BingoApiClient {
     CompletionFeed bingoCompletions(int eventId, String token, String character) {
         var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/board")).newBuilder()
             .addQueryParameter("view", "completions").addQueryParameter("character", character).build().toString();
-        return getOrNull(plainRequest(url).header("Authorization", "Bearer " + token).get(), CompletionFeed.class);
+        try {
+            return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token).get(),
+                (response, body) -> {
+                    // An explicit denial is not an outage: retire the cached
+                    // participation and its queued popups immediately.
+                    if (response.code() == 401 || response.code() == 403 || response.code() == 404) {
+                        var denied = new CompletionFeed();
+                        denied.completed = java.util.List.of();
+                        return denied;
+                    }
+                    return response.isSuccessful() ? gson.fromJson(body, CompletionFeed.class) : null;
+                });
+        } catch (IOException | JsonParseException e) {
+            return null;
+        }
     }
 
     static final class EvidenceRules {
@@ -759,6 +775,24 @@ public class BingoApiClient {
 	 * live — polling slowly — forever. Derived from the injected client, so it shares its pool.
 	 */
 	final OkHttpClient pushClient;
+
+    // Fixed first-party endpoint: no ticket-supplied URL or legacy API.
+    static Request soulrendLiveRequest(String token, String character) {
+        if (token == null || !token.matches("srp_[A-Za-z0-9_-]{43}")
+            || character == null || !character.matches("[A-Za-z0-9 _-]{1,12}")) return null;
+        return plainRequest(CANONICAL_SITE + "/api/runelite/v1/live")
+            .header("Origin", CANONICAL_SITE)
+            .header("Authorization", "Bearer " + token)
+            .header("X-Soulrend-Character", character).build();
+    }
+
+    WebSocket openSoulrendPush(String scope, WebSocketListener listener) {
+        String token = playerToken, character = getCurrentRsn();
+        if (!productionMode() || isAccountPaused() || token == null || character == null
+            || !scope.equals(PushSocket.soulrendScope(token, character))) return null;
+        var request = soulrendLiveRequest(token, character);
+        return request == null ? null : pushClient.newWebSocket(request, listener);
+    }
 
 	WebSocket openPush(PushTicket ticket, WebSocketListener listener) {
 		// OkHttp WebSocket handshakes can bypass ordinary HTTP route interceptors.
