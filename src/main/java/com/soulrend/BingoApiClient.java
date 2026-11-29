@@ -423,6 +423,7 @@ public class BingoApiClient {
     }
     static final class BoardTile {
         java.util.List<ObjectiveStage> composition;
+        boolean composition_personal;
         int id;
         Long projected_amount;
         String name, status, value, target, scope, objective_type, metric, description, notes, icon_path, unit;
@@ -1563,6 +1564,7 @@ public class BingoApiClient {
             p.maximumEach = tile.collaboration == null ? null : tile.collaboration.maximum_each;
             p.note = tile.notes;
             p.composition = tile.composition;
+            p.compositionPersonal = tile.composition_personal;
             var own = new TileTracker.Team();
             own.mine = true;
             own.complete = tile.credited;

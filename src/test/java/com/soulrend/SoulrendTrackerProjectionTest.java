@@ -31,6 +31,30 @@ public class SoulrendTrackerProjectionTest {
         assertTrue(TileTracker.ownTeamDone(BingoApiClient.trackerProjection(board, 7)));
     }
 
+    @Test public void soloStageDetailIsDistinctFromBestTeamMemberScore() {
+        var tile = new BingoApiClient.BoardTile();
+        tile.id = 12;
+        tile.name = "Combination";
+        tile.status = "available";
+        tile.scope = "solo";
+        tile.value_amount = 2L;
+        tile.target_amount = 3L;
+        tile.personal_amount = 0L;
+        tile.composition_personal = true;
+        var stage = new BingoApiClient.ObjectiveStage();
+        stage.number = 1;
+        stage.needed = 2;
+        tile.composition = List.of(stage);
+        var board = new BingoApiClient.TeamBoard();
+        board.tiles = List.of(tile);
+        var progress = BingoApiClient.trackerProjection(board, 12);
+        assertTrue(progress.compositionPersonal);
+        assertEquals(2L, progress.teams.get(0).current);
+        assertEquals(0L, progress.teams.get(0).members.get(0).amount);
+        assertEquals(1, progress.composition.get(0).number);
+        assertFalse(TileTracker.ownTeamDone(progress));
+    }
+
     @Test public void hiddenLockedAndMissingTilesCannotBeTracked() {
         var tile = new BingoApiClient.BoardTile();
         tile.id = 9;

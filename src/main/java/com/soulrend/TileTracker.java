@@ -472,6 +472,7 @@ public class TileTracker {
 		boolean numeric;
 		String note;
 		List<BingoApiClient.ObjectiveStage> composition;
+		boolean compositionPersonal;
 		transient String token, character;
 		List<Team> teams;
 		/** Fetch result for "the site says this tile is not on your boards". */
@@ -654,7 +655,7 @@ public class TileTracker {
                         if (stage == null || stage.locked || stage.parts == null) continue;
                         long done = stage.parts.stream().filter(part -> part != null && part.quantity > 0 && part.approved >= part.quantity).count();
                         if (done >= stage.needed) continue;
-                        lines.add(LineComponent.builder().left("Stage " + stage.number).right(done + "/" + stage.needed).build());
+                        lines.add(LineComponent.builder().left((p.compositionPersonal ? "Your stage " : "Stage ") + stage.number).right(done + "/" + stage.needed).build());
                         if (!compact) for (var part : stage.parts) {
                             if (part == null || part.label == null || part.approved >= part.quantity) continue;
                             String name = Ui.plainText(part.label);
