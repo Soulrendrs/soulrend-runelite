@@ -1243,89 +1243,60 @@ public class BingoApiClient {
 	}
 
 	static final int THUMB_MAX_BYTES = 2 * 1024 * 1024;
-	/** Decoded panel pictures by path and size, least recently used first. */
+	/** Public, same-origin native objective artwork, cached at the native tile size. */
 	final Map<String, Icon> thumbs = new LinkedHashMap<String, Icon>(16, 0.75f, true) {
 		protected boolean removeEldestEntry(Map.Entry<String, Icon> e) {
-			// Animated pictures hold every frame (megabytes each): no more than 8 of them either.
-			return size() > 50 || values().stream().filter(v -> v instanceof GifIcon).count() > 8;
+			return size() > 50;
 		}
 	};
 
-	/**
-	 * A view's picture (node {@code img}): a PATH on this site, fetched off the EDT, scaled once to fit
-	 * {@code w}x{@code h} and kept. {@code done} gets it (null on any failure) on an OkHttp thread, or at
-	 * once from the cache. Anything bigger than {@link #THUMB_MAX_BYTES} is dropped unread.
-	 */
 	Icon cachedObjectiveIcon(String path) {
 		if (!isBingoIconPath(path)) return null;
 		synchronized (thumbs) {
-			return thumbs.get("32x32:false" + path);
+			return thumbs.get(path);
 		}
 	}
 
-	void thumb(String path, int w, int h, boolean motion, Consumer<Icon> done) {
-		var key = w + "x" + h + ":" + motion + path;
-		Icon hit;
-		synchronized (thumbs) {
-			hit = thumbs.get(key);
-		}
-		var url = path.startsWith("/") && !path.startsWith("//") && path.indexOf('\\') < 0 ? HttpUrl.parse(siteLink(path)) : null;
-		if (url != null && motion) url = url.newBuilder().setQueryParameter("motion", "1").build();
-		// Panel-media routes render animated GIFs at the exact widget size. Swing can scale a still
-		// safely, but scaling ImageIcon's GIF frames destroys their animation (and a 36px clan logo in
-		// an 18px row used to be rejected as unsafe), so ask the site for the final dimensions once.
-		if (url != null && path.startsWith("/api/plugin/media/")) url = url.newBuilder().setQueryParameter("w", "" + w).setQueryParameter("h", "" + h).build();
-		var base = HttpUrl.parse(siteLink("/"));
-		if (hit != null || url == null || base == null || !url.host().equals(base.host()) || w <= 0 || h <= 0) {
-			done.accept(hit instanceof GifIcon ? ((GifIcon) hit).copy() : hit);
+	void objectiveIcon(String path, Consumer<Icon> done) {
+		if (!isBingoIconPath(path)) {
+			done.accept(null);
 			return;
 		}
-		// Objective artwork is public; never attach character or bearer headers to it.
-		var imageRequest = isBingoIconPath(path) ? plainRequest(url.toString())
-			: accountPaused ? publicRequest(url.toString()) : authedRequest(url.toString());
-		readClient.newCall(imageRequest.get().build()).enqueue(new Callback() {
+		Icon hit = cachedObjectiveIcon(path);
+		if (hit != null) {
+			done.accept(hit);
+			return;
+		}
+		var url = HttpUrl.parse(siteLink(path));
+		var base = HttpUrl.parse(siteLink("/"));
+		if (url == null || base == null || !url.host().equals(base.host())
+			|| !url.scheme().equals(base.scheme()) || url.port() != base.port()) {
+			done.accept(null);
+			return;
+		}
+		readClient.newCall(plainRequest(url.toString()).get().build()).enqueue(new Callback() {
 			public void onFailure(Call call, IOException e) {
 				done.accept(null);
 			}
-
 			public void onResponse(Call call, Response r) {
 				Icon img = null;
 				try (var res = r) {
 					var body = res.body();
-					// request() is false once the whole body is buffered: it fit under the cap.
-					if (res.isSuccessful() && body != null && body.contentLength() <= THUMB_MAX_BYTES && !body.source().request(THUMB_MAX_BYTES + 1L)) {
-						var bytes = body.source().buffer().readByteArray();
-						// Motion asked for, but the site may answer with a still (over its size cap, or the
-						// clan/tier isn't entitled to motion): show that still rather than nothing.
-						img = motion ? animatedIcon(bytes, w, h) : null;
-						if (img == null) {
-							var still = fit(decodeSmall(bytes, w, h), w, h);
-							img = still == null ? null : new ImageIcon(still);
-						}
+					if (res.isSuccessful() && body != null && body.contentLength() <= THUMB_MAX_BYTES
+						&& !body.source().request(THUMB_MAX_BYTES + 1L)) {
+						var still = fit(decodeSmall(body.source().buffer().readByteArray(), 32, 32), 32, 32);
+						img = still == null ? null : new ImageIcon(still);
 					}
-				} catch (IOException | RuntimeException e) {
+				} catch (IOException | RuntimeException ignored) {
 				}
 				if (img != null) {
-					synchronized (thumbs) {
-						thumbs.put(key, img);
-					}
+					synchronized (thumbs) { thumbs.put(path, img); }
 				}
 				done.accept(img);
 			}
 		});
 	}
 
-	/** Manual Refresh must be able to see a replaced upload at the same media route immediately. */
-	void clearThumbs() {
-		synchronized (thumbs) {
-			thumbs.clear();
-		}
-	}
-
-	/** A bounded GIF already sized by the site, played by {@link GifIcon}; null when not a safe GIF. */
-	static Icon animatedIcon(byte[] bytes, int w, int h) {
-		return GifIcon.decode(bytes, w, h);
-	}
 
 	/** {@code src} scaled to fit inside w x h (never up). */
 	/** Larger than this many pixels is refused unread: a few compressed KB can claim gigabytes decoded. */

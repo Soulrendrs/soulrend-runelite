@@ -183,3 +183,5 @@ Deleted the inherited chat-feed list renderer, its remote row/lock/reaction hand
 ### Wave 5A — server-driven panel retirement
 
 Removed the old JSON view renderer, lookup and name-list collection, server-defined UI action endpoints, clan selector and their fixtures/tests. The sidebar now uses its native bingo event/board read path, retains the item and skill managers directly, retains its notification inbox and bundled sound controls, and refreshes on the native invalidation path with periodic HTTP fallback.
+
+Native boss-name normalization retains the exact punctuation-folding behavior without the obsolete alias-search class. Public objective artwork now uses a dedicated allowlisted still-image loader with the existing size limits and cache; no legacy media endpoint, auth headers, motion handling or client window listener is retained.

@@ -1013,8 +1013,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 // Unknown metrics retain the default icon.
             }
         } else if (BingoApiClient.isBingoIconPath(tile.icon_path)) {
-            uiHost().image(tile.icon_path, 32, 32, false, loaded -> {
-                if (loaded != null) icon.setIcon(loaded);
+            if (api != null) api.objectiveIcon(tile.icon_path, loaded -> {
+                if (loaded != null) {
+                    if (SwingUtilities.isEventDispatchThread()) icon.setIcon(loaded);
+                    else invokeLater(() -> icon.setIcon(loaded));
+                }
             });
         }
         var title = new ClipLabel(wrapHtml(esc(fontSafe(tile.name)), STATUS_WRAP_PX - 51));

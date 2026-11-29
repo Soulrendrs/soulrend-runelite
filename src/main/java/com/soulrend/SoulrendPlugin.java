@@ -927,7 +927,6 @@ public class SoulrendPlugin extends Plugin {
 		apiClient.setChosenClan(cfgGet(CFG_ACTIVE_CLAN));
 		overlayManager.add(overlay);
 		overlayManager.add(clogBanner);
-		invokeLater(() -> ClientWindowActivity.watch(client.getCanvas() == null ? null : SwingUtilities.getWindowAncestor(client.getCanvas())));
 		// A count the site lowered (a deleted submission): the panel asks for its views again now,
 		// not at the 15s catch-up, so the old number doesn't sit on screen.
 		optimistic.onDrop(this::boardChanged);
@@ -1114,7 +1113,6 @@ public class SoulrendPlugin extends Plugin {
 		automaticEvidence.clear();
 		npcKillEvidenceSignals.clear();
 		sessionGains.reset();
-		invokeLater(() -> ClientWindowActivity.watch(null));
 		overlayManager.remove(overlay);
 		overlayManager.remove(clogBanner);
 		tileTracker.shutDown();
@@ -4740,7 +4738,7 @@ public class SoulrendPlugin extends Plugin {
 	 * regardless of punctuation — e.g. "Tombs of Amascut: Expert Mode" ↔ "tombs of amascut expert mode".
 	 */
 	static String normalizeBossName(String s) {
-		return SearchAliases.fold(s);
+		return s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
 	}
 
 	/**
