@@ -94,7 +94,19 @@ final class OptimisticProgress {
 
     // Native evidence uses stable capture IDs, not a guessed team-score floor.
     // A queue may contain duplicates, capped quantities, or a non-additive set.
-    private record Queued(String session, String character, int event, int tile, long expires) {}
+    private static final class Queued {
+        final String session, character;
+        final int event, tile;
+        final long expires;
+
+        Queued(String session, String character, int event, int tile, long expires) {
+            this.session = session;
+            this.character = character;
+            this.event = event;
+            this.tile = tile;
+            this.expires = expires;
+        }
+    }
     private final Map<String, Queued> queue = new ConcurrentHashMap<>();
 
     void queued(String capture, String session, String character, int event, int tile, long now) {
