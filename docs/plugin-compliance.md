@@ -163,3 +163,7 @@ Deleted the unused Anvil server-configured varbit/varp reader and its config fie
 ### Wave 5 — native live transport only
 
 Removed the legacy ticket endpoint, externally supplied WebSocket URL, board/team/feed payload handling and pushed configuration merge. The sole socket uses the canonical first-party `/api/runelite/v1/live` endpoint with existing bearer and character authorization. Only exact hello and invalidate messages are accepted after validating the current connection. HTTP reads remain authoritative. Retry backoff, stale-socket rejection and scope-change closure remain. Legacy HTTP client code is a separate cleanup target.
+
+### Wave 5A — starting-location proof retirement
+
+Removed the inherited starting-location screenshot capture, automatic capture trigger, position/session checklist, server configuration, UI card and overlay, upload endpoint and special retry exception. Native evidence capture and retry handling remain independent. The existing login-transition refresh for pinned objectives remains; no change to native pre-event WOM baseline verification. General HTTP submission-error tests are retained separately. The source guard rejects reintroduction of the retired starting-location implementation.

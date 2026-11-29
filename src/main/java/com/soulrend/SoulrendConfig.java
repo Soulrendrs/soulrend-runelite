@@ -139,28 +139,6 @@ public interface SoulrendConfig extends Config {
 		return 25;
 	}
 
-	@ConfigItem(
-		keyName = "autoStartShot",
-		name = "Auto starting shot",
-		description = "Take an event's starting shot automatically once you stand on its pinned spot.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		position = 8,
-		section = "bingoSection"
-	)
-	default boolean autoStartShot() {
-		return false;
-	}
-
-	@ConfigItem(
-		keyName = "startSpotGuide",
-		name = "Starting shot guide",
-		description = "Show the legacy starting-shot checklist if available. No navigation or hint arrows.",
-		position = 9,
-		section = "bingoSection"
-	)
-	default boolean startSpotGuide() {
-		return true;
-	}
 
 	@ConfigItem(
 		keyName = "trackerOnePanel",

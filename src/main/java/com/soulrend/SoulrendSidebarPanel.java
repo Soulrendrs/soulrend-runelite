@@ -48,8 +48,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	static final int POLL_INTERVAL_MS = 15_000;
 	/** While the live push is up, one poll per this many ticks (5 minutes). */
 	static final int PUSH_SAFETY_TICKS = 20;
-	/** Client property on the start-proof checks panel: what it shows now (renderStartProofChecks). */
-	static final String START_PROOF_SHOWN = "soulrend.startProofShown";
 
 
 	// Soulrend theme for the interactive widgets: flat dark surfaces with the gold/orange accent the
@@ -168,9 +166,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	// Only re-renders while the panel is visible; started on activate, stopped on deactivate.
 	final Timer autoRefresh;
 
-	/** Re-checks the starting-shot card's requirements once a second while it's up; null with no card. */
-	final Timer startProofTimer = new Timer(1000, e -> tickStartProof());
-	Runnable startProofTick;
 
 	// Guards against ActionEvents fired while we rebuild the combo model.
 	boolean rebuildingPicker;
@@ -585,8 +580,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			}
 
 			public JComponent nativePart(String name) {
-				var proof = "start-proof".equals(name) ? data.startProof() : null;
-				return proof == null ? null : buildStartProofCard(proof);
+				return null;
 			}
 
 			public void post(String act, Map<String, String> args, Map<String, String> fields, Consumer<JsonObject> done) {
@@ -807,7 +801,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		refresh();
 		autoRefresh.start();
 		for (var v : views) v.resume();
-		startProofTimer.start();
 		observedGainsTimer.start();
 	}
 
@@ -819,7 +812,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		signInTimer.stop();
 		autoRefresh.stop();
 		for (var v : views) v.stop();
-		startProofTimer.stop();
 		observedGainsTimer.stop();
 	}
 
@@ -1924,9 +1916,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		});
 	}
 
-	void tickStartProof() {
-		if (startProofTick != null) startProofTick.run();
-	}
 
 	/**
 	 * Repopulate the clan dropdown, suppressing the selection-event storm a setModel provokes.
@@ -2169,107 +2158,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	// ---- Component builders -----------------------------------------------------------------------
 
-	/**
-	 * The starting-shot prompt: where to stand, this account's keyword, and the one button that
-	 * captures the frame, burns the proof banner onto it and files it. Rendered only while a shot is
-	 * actually owed — {@link SoulrendSidebarDataSource#startProof()} returns null the moment one is filed.
-	 */
-	JPanel buildStartProofCard(PluginConfigResponse.StartProof proof) {
-		var card = block();
-		card.setBorder(createCompoundBorder(
-			createLineBorder(BRAND_ORANGE),
-			createEmptyBorder(6, 8, 8, 8)));
-		card.add(small("Starting shot needed", BRAND_ORANGE));
-
-		if (proof.location != null && !proof.location.isEmpty()) {
-			var where = small("Go to " + proof.location, WHITE);
-			where.setToolTipText(plainText(proof.location));
-			addAll(card, gap(4), where);
-		}
-
-		if (proof.keyword != null && !proof.keyword.isEmpty()) {
-			addAll(card, gap(2), small("Keyword: " + proof.keyword, MUTED));
-		}
-
-		// The requirements the button checks — session age, position — shown live, so a player can
-		// see each one go green instead of finding out from a refusal in chat. Ticks every second
-		// while the card is on screen, on the panel's own second tick; dropped once the card is replaced.
-		var checks = column();
-		checks.setOpaque(false);
-		renderStartProofChecks(checks, proof);
-		if (checks.getComponentCount() > 0) {
-			addAll(card, gap(4), checks);
-			startProofTick = () -> {
-				if (checks.isDisplayable()) {
-					renderStartProofChecks(checks, proof);
-				} else startProofTick = null;
-			};
-		}
-
-		if ("rejected".equals(proof.status)) {
-			addAll(card, gap(2), small("Your last shot was rejected — take another.", PROGRESS_ERROR_COLOR));
-		}
-
-		// WHY it matters, which the card never said. A player who reads "starting shot needed" and
-		// carries on has no way to know their drops are landing in a review queue meanwhile.
-		addAll(card, gap(4), small("Drops you send now are held for review until this is filed.", PROGRESS_ERROR_COLOR));
-
-		var left = StartProofRules.describeWindow(proof, System.currentTimeMillis());
-		if (left != null) {
-			var expires = small("Asked for another " + left + ", then it lapses", WHITE);
-			expires.setToolTipText("Six hours in, the game has logged everyone out anyway, so the shot stops being asked for.");
-			addAll(card, gap(2), expires);
-		}
-
-		if (proof.spot != null && data.autoStartShot()) {
-			addAll(card, gap(2), small("Taken and sent automatically once both are green.", LIGHT_GRAY_COLOR));
-
-		}
-
-		var take = new JButton("Take starting shot");
-		styleFlatButton(take, BRAND_ORANGE);
-		take.addActionListener(e -> {
-			take.setEnabled(false);
-			take.setText("Sending...");
-			// The capture itself hops to the next rendered frame and then to a worker; the panel just
-			// asks for it. The button goes away entirely on the next poll, once the site agrees.
-			data.captureStartProof();
-			// ...unless the capture refused it — standing in the wrong place, or a session too old to
-			// have flushed the hiscores. That answer arrives in chat, so the button has to come back
-			// rather than sit on "Sending..." until the next poll redraws the card.
-			UiView.once(4000, ev -> {
-				take.setText("Take starting shot");
-				take.setEnabled(true);
-			});
-		});
-		addAll(card, gap(6), take);
-
-
-		return card;
-	}
-
-	void renderStartProofChecks(JPanel into, PluginConfigResponse.StartProof proof) {
-		var list = data.startProofChecks(proof);
-		// Ticked every second, but the checks only move when you log in or walk to the spot: rebuild
-		// only when what they say changes.
-		var said = new StringBuilder();
-		for (var c : list) said.append(c.state).append('|').append(c.text).append('\n');
-		var key = said.toString();
-		if (key.equals(into.getClientProperty(START_PROOF_SHOWN))) return;
-		into.putClientProperty(START_PROOF_SHOWN, key);
-		into.removeAll();
-		for (var c : list) {
-			var ok = c.state == StartProofRules.Check.State.OK;
-			var color = ok ? PROGRESS_COMPLETE_COLOR : c.state == StartProofRules.Check.State.BAD ? PROGRESS_ERROR_COLOR : LIGHT_GRAY_COLOR;
-			var shape = ok ? CHECK : CLOSE;
-			var row = small(c.text, color);
-			row.setIcon(new GlyphIcon(shape, 9, color));
-			row.setIconTextGap(4);
-			row.setToolTipText("Hiscores only save when you log out, so a fresh session is what sets your starting totals.");
-			into.add(row);
-		}
-		redraw(into);
-	}
 
 	// ---- Tiles and Teams pages --------------------------------------------------------------------
 

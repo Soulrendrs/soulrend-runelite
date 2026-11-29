@@ -167,9 +167,7 @@ public class BingoApiClient {
 	//
 	// Two things fall out of it that are worth having on purpose. A member in two live boards stops
 	// being at the mercy of "latest start wins". And the handful of routes outside /api/plugin that
-	// still resolve a clan from the ADDRESS rather than the token — filing a submission, filing the
-	// starting shot, uploading its image — resolve correctly on the bare apex, which they do not when
-	// nothing names a clan.
+	// still resolve a clan from the ADDRESS rather than the token — filing a submission or uploading its image.
 
 	/** A clan slug as the site accepts one; anything else is treated as naming no clan. */
 	static final Pattern CLAN_SLUG = Pattern.compile("[a-z0-9-]{2,32}");
@@ -182,8 +180,7 @@ public class BingoApiClient {
 	// `resolved` is what the server last told us it answered for. In Auto we adopt it for every call
 	// EXCEPT the config poll itself, which stays unaddressed so the server keeps re-deciding: a member
 	// whose live board moves to their other clan should follow it without touching a dropdown. Adopting
-	// it everywhere else is what makes a submission, a starting shot and its upload land in the right
-	// clan on the canonical address, where nothing in the URL says which clan is meant.
+	// it everywhere else makes submissions and image uploads land in the right clan.
 
 	/** The member's explicit pick, or "" for Auto. Survives restarts (SoulrendPlugin persists it). */
 	@Getter volatile String chosenClan = "";
@@ -1660,13 +1657,6 @@ public class BingoApiClient {
 		}
 	}
 
-	/**
-	 * The one 4xx that is NOT permanent: the site requires a starting shot (site lib/startProof) and
-	 * this player hasn't filed one yet. The drop really happened — throwing it away because a
-	 * screenshot is outstanding is the worst possible outcome — so it stays in the pending store and
-	 * goes up on a later retry, once they've taken their shot.
-	 */
-	static final String START_PROOF_REQUIRED = "start_proof_required";
 
 	/**
 	 * A server that told us to wait, and for how long.
@@ -1712,14 +1702,14 @@ public class BingoApiClient {
 		}
 	}
 
-	/** "context: HTTP n — body", classified for the retry loop (the rule is pinned in StartProofTest). */
+	/** Classify an HTTP submission failure for the retry loop. */
 	static HttpStatusException submissionError(String context, int code, String responseBody) {
 		return classified(context + ": HTTP " + code + " — " + responseBody, code, responseBody);
 	}
 
-	/** Permanent (a 4xx other than 401/408/429 — RetryPolicy) unless it's waiting on a starting shot. */
+	/** Permanent (a 4xx other than 401/408/429 — RetryPolicy). */
 	static HttpStatusException classified(String message, int code, String body) {
-		return (RetryPolicy.isPermanent(code) && !(body != null && body.contains(START_PROOF_REQUIRED))
+		return (RetryPolicy.isPermanent(code)
 			? new PermanentSubmissionException(message, code)
 			: new HttpStatusException(message, code)).withPlayerMessage(friendlyError(code, body));
 	}
@@ -1763,31 +1753,6 @@ public class BingoApiClient {
 		return out;
 	}
 
-	/**
-	 * POST /api/events/:id/start-proof — file this account's STARTING SHOT (site lib/startProof).
-	 *
-	 * The image has already been through {@link #uploadImage}; this hands over its URL plus the
-	 * keyword we baked into the banner, which the server recomputes. A capture from an authenticated
-	 * plugin whose keyword matches is accepted outright; anything else waits for staff.
-	 *
-	 * <p>The world position and session start ride along so the server can record what the two
-	 * client-side checks (StartProofRules) saw — it re-measures both rather than trusting our
-	 * verdict, and a shot that fails one lands `pending` instead of accepted. Both are optional:
-	 * pass null when we can't answer, and the server simply doesn't run that check.
-	 */
-	void submitStartProof(int eventId, String imageUrl, String keyword, String capturedAt,
-		Integer x, Integer y, String loginAt) throws IOException {
-		var payload = obj("imageUrl", imageUrl);
-		if (keyword != null) payload.addProperty("keyword", keyword);
-		if (capturedAt != null) payload.addProperty("capturedAt", capturedAt);
-		if (x != null && y != null) {
-			payload.addProperty("x", x);
-			payload.addProperty("y", y);
-		}
-		if (loginAt != null) payload.addProperty("loginAt", loginAt);
-		postJson("/api/events/" + eventId + "/start-proof", payload, "Starting shot failed", true);
-		log.info("Starting shot filed for event {}", eventId);
-	}
 
 	/** What a client could see of its company at kill time. Both halves are best-effort. */
 	@RequiredArgsConstructor

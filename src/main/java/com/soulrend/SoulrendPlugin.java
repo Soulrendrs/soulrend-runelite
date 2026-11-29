@@ -107,8 +107,6 @@ public class SoulrendPlugin extends Plugin {
 	// Every table a config reads (tiles, teams, events, seats, submissions, completions) pushes on
 	// change, and a (re)connect sends the team's view at once — so this is only a long safety net.
 	static final long PUSH_FALLBACK_MS = 600_000L;
-	@Inject
-	StartProofOverlay startProofOverlay;
 
 	@Inject
 	BannerSoundService bannerSound;
@@ -183,30 +181,6 @@ public class SoulrendPlugin extends Plugin {
 	volatile PluginConfigResponse savedConfig;
 	/** The site has answered a config poll this session (a body, a 304, or a definite 4xx). */
 	volatile boolean liveConfigAnswered;
-	/** Last successful config read; lets an open sidebar tighten freshness without duplicating polls. */
-
-	// STARTING SHOT (site lib/startProof). `startProofFiled` latches the moment one is accepted by
-	// the server so the button/nudge go away immediately instead of waiting on the next config poll;
-	// `startProofInFlight` keeps an impatient double-click from filing two. Both reset on logout,
-	// since the next login may be a different account with a different obligation.
-	volatile boolean startProofFiled;
-	volatile boolean startProofInFlight;
-	// When this session filed its shot, so the on-screen card can say "you're tracked" before leaving.
-	volatile long startProofFiledAt;
-	/** One nudge per login — a reminder that repeats every poll is just noise. */
-	volatile boolean startProofNudged;
-	/** One "this credit is being held" line per login — see {@link #warnStartProofBeforeCredit()}. */
-	volatile boolean startProofCreditWarned;
-	/**
-	 * When THIS game session began, for the starting shot's session window (see StartProofRules).
-	 * {@link StartProofRules#UNKNOWN_LOGIN} means we didn't see the login that started it — the
-	 * plugin was enabled mid-session, or the client reconnected — and the rule treats not knowing
-	 * exactly like a stale session: log out and back in, and then we do know.
-	 *
-	 * <p>Stamped on the login-screen → in-game transition only. A world hop keeps the older stamp,
-	 * because a hop is not the logout that flushes the hiscores.
-	 */
-	volatile long sessionLoginAtMs = StartProofRules.UNKNOWN_LOGIN;
 	/** The in-game clan row the site last accepted ("name|rank|title|joined", or "" for none) — see pushGameClan. */
 	volatile String lastSentGameClan;
 	/** Consecutive checks that found no clan settings. Two in a row means no clan, not "still loading". */
@@ -979,7 +953,6 @@ public class SoulrendPlugin extends Plugin {
 			this::boardChanged);
 		tileTracker.setOnePanel(config.trackerOnePanel());
 		tileTracker.startUp();
-		overlayManager.add(startProofOverlay);
 
 		// Mount the always-on progress sidebar in the RuneLite toolbar.
 		sidebarNavButton = NavigationButton.builder()
@@ -1008,14 +981,9 @@ public class SoulrendPlugin extends Plugin {
 		// Undecided until the first stamp (see the logout reset): closed if anything is opted out.
 		apiClient.setAccountPaused(!optedOutAccounts.isEmpty());
 
-		// Session clock for the starting shot: starting up AT the login screen means the next
-		// LOGGED_IN is a real login we can vouch for — the ordinary "launched the client" case.
-		// Starting up already in-game leaves it unknown, which the rule reads as "log out and back
-		// in", since we can't say when the last hiscores flush was.
+		// Keep login transitions for the in-game pinned tracker.
 		freshLoginPending = client.getGameState() == GameState.LOGIN_SCREEN;
 		if (!loggedIn()) unsettleStats();
-		sessionLoginAtMs = StartProofRules.UNKNOWN_LOGIN;
-		autoStartProofTried = false;
 
 		// Last session's config + board first (disk, so on the executor): the panel draws them now,
 		// and the fetches below go out as If-None-Match. Queued ahead of them on the one thread.
@@ -1213,7 +1181,6 @@ public class SoulrendPlugin extends Plugin {
 		overlayManager.remove(overlay);
 		overlayManager.remove(clogBanner);
 		tileTracker.shutDown();
-		overlayManager.remove(startProofOverlay);
 		if (sidebarNavButton != null) {
 			clientToolbar.removeNavigation(sidebarNavButton);
 			sidebarNavButton = null;
@@ -1436,12 +1403,7 @@ public class SoulrendPlugin extends Plugin {
 		// shared client-lifetime scheduler (NOT this.executor, which only exists between startUp/shutDown).
 		// Kept in the signature because the sidebar's device sign-in still paces its poll on it.
 		var delegate = new SoulrendSidebarDataSource(this::sidebarConfig, apiClient);
-		// The starting-shot button's action. Bound after construction for the same reason the
-		// suppliers above are method references: this provider can run before the plugin's own
-		// @Inject fields exist, and the capture only ever fires from a click, long after that.
-		delegate.setStartProofCapture(this::captureStartProof);
-		// The panel's buttons act on the plugin: roster sync, profile sync, and the local banner
-		// clips (which live in a folder on this machine, not on any account).
+		// Bind the plugin after construction; sidebar actions run after injection.
 		delegate.setPlugin(this);
 		return delegate;
 	}
@@ -1613,10 +1575,6 @@ public class SoulrendPlugin extends Plugin {
 		maybeSettleStats();
 		if (movedTick >= 0 && client.getTickCount() >= movedTick) movesSettled();
 		maybeStampIdentityOnTick();
-		var here = needsStartProof() ? realWorldPosition() : null;
-		startProofStillTicks = here != null && here.equals(startProofPosition) ? startProofStillTicks + 1 : 0;
-		startProofPosition = here;
-		maybeAutoStartProof(here);
 		resolveDuplicateScroll();
 		// Play time for the recap. Counted from ticks rather than wall-clock so it measures time
 		// actually in-game — a client left open on the login screen doesn't earn anyone an award.
@@ -1760,13 +1718,9 @@ public class SoulrendPlugin extends Plugin {
 			movedFrom = null;
 			movedTick = -1;
 		}
-		// SESSION CLOCK for the starting shot (StartProofRules). Only the login screen starts a new
-		// session: LOGGED_IN also fires on every loading zone, and a world hop reconnects without the
-		// logout that flushes the hiscores — treating either as a fresh login would hand out a clean
-		// bill of health to a client that has been up for hours.
+		// Refresh the in-game tracker only on a real login, not on loading zones or hops.
 		if (on && freshLoginPending) {
 			freshLoginPending = false;
-			sessionLoginAtMs = now();
 			repaintSidebar(); // "Track on screen" is in-game only
 		}
 		// Re-read on every login: the levels belong to the account that just logged in, and the
@@ -1811,8 +1765,6 @@ public class SoulrendPlugin extends Plugin {
 			// Back at the login screen: the next LOGGED_IN really is a new session, and until it
 			// arrives we don't have one at all.
 			freshLoginPending = true;
-			sessionLoginAtMs = StartProofRules.UNKNOWN_LOGIN;
-			autoStartProofTried = false;
 			// Membership is per-ACCOUNT: the next login may be an alt that's only a guest here, so drop
 			// the answer rather than let the sidebar rank clans on the previous account's standing.
 			knownMember = null;
@@ -1825,11 +1777,6 @@ public class SoulrendPlugin extends Plugin {
 			lastSentGameClan = null;
 			gameClanMissingChecks = 0;
 			gameClanRetryAt = 0;
-			// The starting shot is per ACCOUNT: the next login may be an alt that still owes one,
-			// so forget that this one filed (the server's config is the real answer either way).
-			startProofFiled = false;
-			startProofNudged = false;
-			startProofCreditWarned = false;
 			// Next login gets its one line back: "it ran and agreed with the site" is worth saying
 			// once per session, and only once.
 			recentClogUnlocks.clear();
@@ -3042,7 +2989,6 @@ public class SoulrendPlugin extends Plugin {
 		submit(() -> {
 			var again = facts;
 			try {
-				warnStartProofBeforeCredit();
 				var reply = apiClient.postFacts(facts, null, coop);
 				adoptFacts(reply);
 				again = PendingSubmissionStore.retries(reply); // only the facts whose filing failed
@@ -3126,7 +3072,6 @@ public class SoulrendPlugin extends Plugin {
 	 */
 	JsonArray credit(PendingSubmission p, JsonArray facts) {
 		try {
-			if (p.clan == null) warnStartProofBeforeCredit(); // the active board's starting shot, not another board's
 			var reply = apiClient.postFacts(facts, p.proof, pendingCoop(p));
 			adoptFacts(reply);
 			if (reply != null && reply.has("proofKey")) {
@@ -3725,77 +3670,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/**
-	 * Burns a self-attesting proof banner (title + detail line + RSN/team/event/UTC) onto the
-	 * top-left of a screenshot. Starting shots only: bingo proofs are stamped by the site.
-	 */
-	void annotateProofBanner(BufferedImage img, String title, String detail, String rsn) {
-		var g = img.createGraphics();
-		try {
-			g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-
-			var meta = new ArrayList<String>();
-			var cfg = pluginConfig;
-			if (rsn != null && !rsn.isEmpty()) meta.add("RSN: " + rsn);
-			if (cfg != null && cfg.team != null && cfg.team.name != null) meta.add("Team: " + cfg.team.name);
-			if (cfg != null && cfg.event != null && cfg.event.name != null) meta.add("Event: " + cfg.event.name);
-			meta.add("UTC: " + ZonedDateTime.now(ZoneOffset.UTC)
-					.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
-
-			var titleFont = new Font(Font.SANS_SERIF, Font.BOLD, 14);
-			var detailFont = new Font(Font.SANS_SERIF, Font.BOLD, 18);
-			var metaFont = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
-			var tfm = g.getFontMetrics(titleFont);
-			var dfm = g.getFontMetrics(detailFont);
-			var mfm = g.getFontMetrics(metaFont);
-
-			int textW = Math.max(dfm.stringWidth(detail), tfm.stringWidth(title));
-			for (var s : meta) textW = Math.max(textW, mfm.stringWidth(s));
-
-			int padX = 14, padY = 10;
-			int boxW = textW + padX * 2;
-			int contentH = tfm.getHeight() + dfm.getHeight() + 4 + 6 + meta.size() * (mfm.getHeight() + 1);
-			int boxH = contentH + padY * 2;
-			int boxX = 12, boxY = 12;
-
-			// Drop shadow
-			g.setColor(new Color(0, 0, 0, 120));
-			g.fillRoundRect(boxX + 3, boxY + 3, boxW, boxH, 10, 10);
-			// Background
-			g.setColor(new Color(20, 18, 14, 230));
-			g.fillRoundRect(boxX, boxY, boxW, boxH, 10, 10);
-			// Gold accent border
-			var gold = new Color(212, 160, 23);
-			g.setStroke(new BasicStroke(2f));
-			g.setColor(gold);
-			g.drawRoundRect(boxX, boxY, boxW, boxH, 10, 10);
-
-			int textX = boxX + padX;
-
-			// Title in gold
-			g.setFont(titleFont);
-			g.setColor(gold);
-			int textY = boxY + padY + tfm.getAscent();
-			g.drawString(title, textX, textY);
-
-			// Detail in white
-			g.setFont(detailFont);
-			g.setColor(Color.WHITE);
-			int detailY = textY + tfm.getHeight() + 4;
-			g.drawString(detail, textX, detailY);
-
-			// Proof meta lines
-			g.setFont(metaFont);
-			g.setColor(new Color(220, 220, 220));
-			int my = detailY + 6;
-			for (var s : meta) {
-				my += mfm.getHeight() + 1;
-				g.drawString(s, textX, my);
-			}
-		} finally {
-			g.dispose();
-		}
-	}
 
 	/**
 	 * The game said something was found but not WHICH (a duplicate pet or champion's scroll with
@@ -3806,95 +3680,6 @@ public class SoulrendPlugin extends Plugin {
 				+ "If a tile needs it, submit it on the Soulrend site with a screenshot.");
 	}
 
-	/**
-	 * Is a STARTING SHOT outstanding for this account right now? Drives the sidebar button and the
-	 * login nudge. False on every site/event that doesn't ask for one, and the moment one is filed.
-	 */
-	boolean needsStartProof() {
-		if (BingoApiClient.productionMode()) return false;
-		var cfg = pluginConfig;
-		var sp = cfg == null ? null : cfg.startProof;
-		return sp != null
-				&& sp.required
-				&& sp.drawn
-				&& sp.needsUpload
-				&& !startProofFiled
-				&& !cfg.quiet
-				&& cfg.event != null
-				&& SoulrendOverlay.isEventActive(cfg.event);
-	}
-
-
-	/**
-	 * Take the STARTING SHOT (site lib/startProof): grab the next frame, burn the standard proof
-	 * banner onto it (RSN / team / event / UTC) with the drawn location and this player's keyword,
-	 * upload it and file it. The keyword is derived server-side from a stamp that didn't exist before
-	 * the event went live, so a shot carrying it could not have been staged in advance.
-	 *
-	 * Filed exactly once — {@link #startProofFiled} latches on success and the button disappears the
-	 * moment the next config poll agrees. A failure says so in chat and leaves the button up, since
-	 * the whole action is one keypress to repeat.
-	 */
-	void captureStartProof() {
-		// The click arrives on the Swing thread; where the player stands is client-thread state.
-		clientThread.invokeLater(this::captureStartProofOnClientThread);
-	}
-
-	void captureStartProofOnClientThread() {
-		if (BingoApiClient.productionMode()) return; // unsupported legacy endpoint; no capture
-		var cfg = pluginConfig;
-		if (cfg == null || cfg.startProof == null || cfg.event == null || !cfg.startProof.drawn) {
-			sendChatMessage("No starting shot is being asked for right now.");
-			return;
-		}
-		if (drawManager == null || !execLive()) return;
-		if (startProofInFlight) {
-			sendChatMessage("Starting shot already in progress.");
-			return;
-		}
-
-		// Where this account is standing, for the drawn spot's position check. Read before anything
-		// async: by the time the frame arrives the player may have taken a step.
-		var worldX = localWorldX();
-		var worldY = localWorldY();
-		var loginAtMs = sessionLoginAtMs;
-
-		// Refuse rather than file something staff will only have to chase: standing in the wrong
-		// place or on a session too old to have flushed the hiscores are both fixable in-game, in
-		// seconds, and the message says how.
-		var blocked = StartProofRules.blockReason(cfg.startProof, loginAtMs, now(), worldX, worldY);
-		if (blocked != null) {
-			sendChatMessage(blocked);
-			return;
-		}
-
-		startProofInFlight = true;
-
-		int eventId = cfg.event.id;
-		var location = cfg.startProof.location;
-		var keyword = cfg.startProof.keyword;
-		var capturedRsn = getLocalPlayerName();
-		var capturedAt = Instant.now().toString();
-		var loginAt = loginAtMs == StartProofRules.UNKNOWN_LOGIN ? null : Instant.ofEpochMilli(loginAtMs).toString();
-
-		onNextFrame(image -> {
-			try {
-				var detail = keyword != null ? keyword : "";
-				if (!empty(location)) detail = detail.isEmpty() ? location : detail + "  @  " + location;
-				var url = apiClient.uploadImage(bakeCopy(image, "STARTING SHOT", detail, capturedRsn), "start-proof-" + eventId + ".png");
-				apiClient.submitStartProof(eventId, url, keyword, capturedAt, worldX, worldY, loginAt);
-				startProofFiled = true;
-				startProofFiledAt = now();
-				sendChatMessage(Tone.DONE, "Starting shot sent. You're clear to play.");
-				refreshConfig();
-			} catch (IOException e) {
-				log.error("Starting shot failed: {}", e.getMessage());
-				sendChatMessage(WARN, "Starting shot failed: " + BingoApiClient.forPlayer(e) + " — try again.");
-			} finally {
-				startProofInFlight = false;
-			}
-		}, () -> startProofInFlight = false);
-	}
 
 	/**
 	 * Uploads screenshot and submits a pending drop. Removes from disk on
@@ -4068,58 +3853,6 @@ public class SoulrendPlugin extends Plugin {
 		});
 	}
 
-	// Where the player really stands, refreshed every tick for the starting-shot card's live checks
-	// (the panel reads it off the Swing thread, where the client can't be asked). Null when unknown.
-	volatile WorldPoint startProofPosition;
-
-	/** Client thread. The real-world square, not the instance copy — a POH or raid reads as itself. */
-	WorldPoint realWorldPosition() {
-		var me = client.getLocalPlayer();
-		if (me == null || me.getLocalLocation() == null) return null;
-		return WorldPoint.fromLocalInstance(client, me.getLocalLocation());
-	}
-
-	Integer localWorldX() {
-		var p = realWorldPosition();
-		return p == null ? null : p.getX();
-	}
-
-	Integer localWorldY() {
-		var p = realWorldPosition();
-		return p == null ? null : p.getY();
-	}
-
-	int startProofStillTicks;
-	// One automatic attempt per login: a failure says so in chat and leaves the button, rather than
-	// retrying a broken upload every tick. Reset with the session clock.
-	boolean autoStartProofTried;
-
-	/** Client thread, every tick: take the starting shot unprompted once every check is green. */
-	void maybeAutoStartProof(WorldPoint here) {
-		if (here == null || autoStartProofTried || startProofInFlight || !config.autoStartShot()) return;
-		var cfg = pluginConfig;
-		var proof = cfg == null ? null : cfg.startProof;
-		if (!StartProofRules.autoReady(proof, sessionLoginAtMs, now(),
-				here.getX(), here.getY(), startProofStillTicks)) return;
-		autoStartProofTried = true;
-		sendChatMessage("Checks passed at " + (proof.location != null ? proof.location : "the start spot")
-				+ " — taking your starting shot.");
-		captureStartProofOnClientThread();
-	}
-
-	boolean autoStartShotEnabled() {
-		return config.autoStartShot();
-	}
-
-	/** Whether a starting shot is being taken and sent right now. */
-	boolean startProofSending() {
-		return startProofInFlight;
-	}
-
-	/** When this session's starting shot was filed (epoch ms), or 0. */
-	long startProofFiledAt() {
-		return startProofFiledAt;
-	}
 
 	/**
 	 * Whether a character is logged in. A pinned tile is a widget over the GAME, so there is nothing to
@@ -4155,17 +3888,6 @@ public class SoulrendPlugin extends Plugin {
 		submit(() -> safely("tileTracker", () -> tileTracker.refresh(pin)));
 	}
 
-	/** The starting-shot card's live requirements: session age, then position. Any thread. */
-	List<StartProofRules.Check> startProofChecks(StartProof proof) {
-		var checks = new ArrayList<StartProofRules.Check>(2);
-		var session = StartProofRules.sessionCheck(proof, sessionLoginAtMs, now());
-		if (session != null) checks.add(session);
-		var p = loggedIn() ? startProofPosition : null;
-		var where = StartProofRules.positionCheck(proof,
-				p == null ? null : p.getX(), p == null ? null : p.getY());
-		if (where != null) checks.add(where);
-		return checks;
-	}
 
 	/**
 	 * Take what's waiting in the KC / XP / activity pushes and the moments queue for this character,
@@ -4852,7 +4574,6 @@ public class SoulrendPlugin extends Plugin {
 			// tiles going live mid-session via the periodic refresh. No-ops once sent.
 			maybeNudgeCaRepeatSetting();
 			maybeNudgeLootNotifications();
-			maybeNudgeStartProof();
 			maybeReprobeAdmin();
 
 		} catch (IOException e) {
@@ -4868,46 +4589,6 @@ public class SoulrendPlugin extends Plugin {
 		}
 	}
 
-	/**
-	 * One chat nudge per login when this account still owes a STARTING SHOT — the event is live, the
-	 * location is drawn, and nothing has been filed. Says where to stand and that the panel button
-	 * does the rest; repeating it every 30s refresh would just be noise, so it latches.
-	 */
-	void maybeNudgeStartProof() {
-		if (startProofNudged || !needsStartProof()) return;
-		var sp = pluginConfig.startProof;
-		startProofNudged = true;
-		var left = StartProofRules.describeWindow(sp, now());
-		sendChatMessage(WARN, "Starting shot needed before you play"
-				+ (!empty(sp.location) ? " — go to " + sp.location : "")
-				+ (sp.spot != null && config.autoStartShot()
-						? ". Stand there and it's taken and sent for you (or press \"Take starting shot\" in the Soulrend side panel)."
-						: ". Open the Soulrend side panel and press \"Take starting shot\".")
-				+ (sp.maxSessionMinutes > 0
-						? " Take it within " + sp.maxSessionMinutes + " min of logging in — hiscores only save"
-						+ " on logout, so that's what sets your starting totals."
-						: "")
-				// The consequence, which the nudge never spelled out: a player told only that
-				// something is "needed" has no reason to do it before their next drop.
-				+ " Until it's filed your drops are held for review"
-				+ (left != null ? ", and it's only asked for another " + left : "")
-				+ ".");
-	}
-
-	/**
-	 * Say it once, at the moment it starts costing them something: a credit is going up while this
-	 * account still owes a STARTING SHOT, so the site will hold it for review.
-	 *
-	 * The login nudge fires before anyone has done anything, which is the easiest message in the
-	 * world to scroll past. This one lands on the drop itself. Once per login — the point is to be
-	 * noticed, and a line per kill is how a plugin gets turned off.
-	 */
-	void warnStartProofBeforeCredit() {
-		if (startProofCreditWarned || !needsStartProof()) return;
-		startProofCreditWarned = true;
-		sendChatMessage(WARN, "That's recorded, but your starting shot is still missing — it stays held for"
-				+ " review until you take it. Soulrend side panel → \"Take starting shot\".");
-	}
 
 	/**
 	 * Ask again whether this account is an admin, while the answer is still no.
@@ -6806,12 +6487,6 @@ public class SoulrendPlugin extends Plugin {
 		return copy;
 	}
 
-	/** Copy the shared frame — never mutate the draw manager's buffer — burn the proof banner on, encode. */
-	byte[] bakeCopy(BufferedImage src, String title, String detail, String rsn) throws IOException {
-		var copy = copyFrame(src);
-		annotateProofBanner(copy, title, detail, rsn);
-		return png(copy);
-	}
 
 	/** Post a 99 / total-level milestone with a screenshot, a beat after the moment. */
 	void postAchievement(NotifyFacts f) {

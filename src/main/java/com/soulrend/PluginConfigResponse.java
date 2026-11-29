@@ -158,43 +158,6 @@ public class PluginConfigResponse {
 		int tilesComplete, tilesTotal;
 	}
 
-	// STARTING SHOT — the anti-stack proof (site: lib/startProof). Non-null only on an event that
-	// requires one; null everywhere else, so the button simply never appears there.
-	StartProof startProof;
-
-	static class StartProof {
-		/** Does this event ask for a starting shot at all? */
-		boolean required;
-		/** Has the location been drawn (i.e. has the event gone live)? Nothing exists before this. */
-		boolean drawn;
-		/** Where the player must be standing. Null until the draw. */
-		String location;
-		/**
-		 * The same place as game coordinates, when the host pinned it on the site's map. Null when
-		 * they only named it (and on sites that predate the pin), in which case position isn't
-		 * checked at all — see {@link StartProofRules}.
-		 */
-		Spot spot;
-		/**
-		 * How long this game session may have been running when the shot is taken, in minutes.
-		 * 0 = the host isn't asking. The point is the LOGOUT before it: hiscores only flush then,
-		 * so a session older than the event start means a stale baseline for every stat tile.
-		 */
-		int maxSessionMinutes;
-		/** This player's own keyword, derived server-side from the draw stamp. Null until the draw. */
-		String keyword;
-		/** True while this player still owes a shot (never filed one, or theirs was rejected). */
-		boolean needsUpload;
-		/** ISO instant when the ask lapses. Null before the draw, and on sites too old to send it. */
-		String windowEndsAt;
-		/** "pending" | "accepted" | "rejected", or null when nothing is on file. */
-		String status;
-
-		/** The drawn spot on the world map: where, and how many squares from it still counts. */
-		static class Spot {
-			int x, y, radius;
-		}
-	}
 	// Set on a no-active-event response when the logged-in RSN IS a player in a live bingo but this
 	// account isn't linked to it — the plugin warns so tracking isn't silently off. Null otherwise.
 	String unlinkedActiveEvent;

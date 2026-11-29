@@ -6,7 +6,7 @@ import java.util.function.*;
 
 /**
  * What the side panel reads from the plugin itself: the polled config (the clan picker, capabilities),
- * the logged-in character, pins, the starting shot, syncs and banner sounds. What it shows of the
+ * the logged-in character, pins and banner sounds. What it shows of the
  * clan and its boards is the site's (UiView); this is only what the client alone can know or do.
  */
 @RequiredArgsConstructor
@@ -15,14 +15,7 @@ public class SoulrendSidebarDataSource {
 
 	final BingoApiClient apiClient;
 
-	/**
-	 * The starting-shot action, bound by the plugin after construction (Guice builds this source
-	 * before the plugin's own fields exist, so it can't be a constructor argument). Null in tests and
-	 * anywhere the panel is driven without a live plugin — the sidebar then simply shows no button.
-	 */
-	@Setter volatile Runnable startProofCapture;
-
-	/** The plugin behind the panel's buttons, bound after construction like the capture above. */
+	/** The plugin behind the panel's buttons, bound after construction. */
 	@Setter volatile SoulrendPlugin plugin;
 
 	/** Hand the keyboard back to the game canvas. */
@@ -64,31 +57,6 @@ public class SoulrendSidebarDataSource {
 		withPlugin(p -> p.bannerSound.previewBingoCue(cue));
 	}
 
-	/**
-	 * The STARTING SHOT this account still owes on the addressed clan's live event (site lib/startProof),
-	 * or {@code null} when nothing is owed — which is the case on every event that doesn't ask for
-	 * one, on sites that predate the feature, and the moment one is filed.
-	 */
-	PluginConfigResponse.StartProof startProof() {
-		var cfg = config.get();
-		var sp = cfg == null ? null : cfg.startProof;
-		// Only while the event is actually live — the same gate the in-game overlay uses, so the
-		// panel can't ask for a shot of an event that has ended.
-		return sp != null && sp.required && sp.drawn && sp.needsUpload && SoulrendOverlay.isEventActive(cfg.event) ? sp : null;
-	}
-
-	/**
-	 * The starting shot's live requirements (session age, position) for the card, in display order.
-	 * Empty where nothing is checked. Cheap and non-blocking: the panel polls it every second.
-	 */
-	List<StartProofRules.Check> startProofChecks(PluginConfigResponse.StartProof proof) {
-		return fromPlugin(p -> p.startProofChecks(proof), Collections.emptyList());
-	}
-
-	/** Will the plugin take the starting shot by itself once the checks pass? (config autoStartShot) */
-	boolean autoStartShot() {
-		return fromPlugin(SoulrendPlugin::autoStartShotEnabled, false);
-	}
 
 	/**
 	 * Whether this event's tiles can be pinned as in-game widgets: it is one of the live boards you're
@@ -137,11 +105,6 @@ public class SoulrendSidebarDataSource {
 		withPlugin(p -> p.setTrackedTile(eventId, tileId, on));
 	}
 
-	/** Take + file the starting shot. No-op where {@link #startProof()} is null. Never blocks the EDT. */
-	void captureStartProof() {
-		var capture = startProofCapture;
-		if (capture != null) capture.run();
-	}
 
 	/**
 	 * Whether the site's tabs ({@link UiView}) can be built: a config answered, or the person is in no
