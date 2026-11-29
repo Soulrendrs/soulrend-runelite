@@ -103,6 +103,7 @@ final class AutomaticEvidence {
     void clear() {
         synchronized (activityEpochs) {
             rules = null;
+            plugin.optimistic.clearQueue();
             activityEpochs.invalidate();
             queuedThisSync.set(0);
         }
@@ -202,6 +203,7 @@ final class AutomaticEvidence {
         int sent = 0;
         boolean progressUploaded = false;
         var completedEvents = new HashSet<Integer>();
+        var changedPins = new HashSet<Integer>();
         int held = (int) pending.stream().filter(proof -> proof.runeliteCaptureId != null
             && session.equals(proof.runeliteSession)).count();
         for (var proof : pending) {
@@ -213,6 +215,7 @@ final class AutomaticEvidence {
             if (!sameSession(session, character)) break;
             if (screenshot == null) {
                 plugin.pendingSubmissionStore.remove(proof);
+                plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
                 held--;
                 continue;
             }
@@ -247,6 +250,8 @@ final class AutomaticEvidence {
                 }
                 if ((status >= 200 && status < 300) || status == 400 || status == 404 || status == 413) {
                     plugin.pendingSubmissionStore.remove(proof);
+                    plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
+                    if (plugin.tileTracker != null && plugin.tileTracker.tracks(proof.tileId)) changedPins.add(proof.tileId);
                     held--;
                 }
                 if (status == 429 || status >= 500) break;
@@ -254,6 +259,7 @@ final class AutomaticEvidence {
                 break; // Leave stable capture IDs on disk for the next retry pass.
             }
         }
+        if (sameSession(session, character)) for (int tileId : changedPins) plugin.tileTracker.refresh(tileId);
         if (progressUploaded && plugin.bingoCompletions.enabled()) {
             plugin.bingoCompletions.poll(events, token, session, character);
         }
@@ -621,6 +627,8 @@ final class AutomaticEvidence {
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     if (plugin.pendingSubmissionStore.save(proof, screenshot) != null) {
                         saved = true;
+                        plugin.optimistic.queued(proof.runeliteCaptureId, snapshot.session, snapshot.character,
+                            proof.eventId, proof.tileId, System.currentTimeMillis());
                         plugin.clientThread.invokeLater(() -> {
                             if (sameSession(snapshot.session, snapshot.character) && plugin.config.evidenceCaptureBanner())
                                 plugin.clogBanner.bingoCards.offer(card);

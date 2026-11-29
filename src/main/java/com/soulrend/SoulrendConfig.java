@@ -179,7 +179,7 @@ public interface SoulrendConfig extends Config {
 	@ConfigItem(
 		keyName = "trackerOnePanel",
 		name = "Pinned tiles in one panel",
-		description = "Show every tile pinned with \"Track on screen\" in one compact movable panel: each tile's name and your team's progress. Off: a separate, detailed widget per tile (members and other teams).",
+		description = "Show every tile pinned with \"Track on screen\" in one compact movable panel: each tile's name and your team's progress. Off: a separate, detailed widget per tile (your own progress).",
 		position = 10,
 		section = "bingoSection"
 	)

@@ -651,6 +651,12 @@ public class SoulrendPlugin extends Plugin {
 	// Counts this client has seen move but the site hasn't confirmed yet, so the sidebar and pinned
 	// tiles move on the kill rather than on the poll after the push lands (see OptimisticProgress).
 	final OptimisticProgress optimistic = new OptimisticProgress();
+
+    long queuedEvidenceCount(int event, int tile) {
+        if (apiClient == null || !apiClient.isConfigured() || apiClient.isAccountPaused() || apiClient.playerToken == null) return 0;
+        return optimistic.queuedCount(DiskFiles.fingerprint(apiClient.playerToken), apiClient.getCurrentRsn(),
+            event, tile, System.currentTimeMillis());
+    }
 	// The last absolute KC seen this session per boss — what a KC line is a delta against.
 	final Map<String, Integer> lastSeenKc = new ConcurrentHashMap<>();
 	// Debounce buffer: in-game boss name (as seen in chat) → latest ABSOLUTE kill count. Absolute
@@ -987,6 +993,7 @@ public class SoulrendPlugin extends Plugin {
 		optimistic.onDrop(this::boardChanged);
 		tileTracker.setShownProgress(this::shownProgress);
 		tileTracker.setNotes(this::tileNotes);
+		tileTracker.setQueued(this::queuedEvidenceCount);
 		tileTracker.setBoards(() -> {
 			var c = pluginConfig;
 			var ids = new ArrayList<Integer>();
@@ -1378,6 +1385,8 @@ public class SoulrendPlugin extends Plugin {
 				int level = client.getRealSkillLevel(skill);
 				if (level <= 0) continue; // not populated yet — the next StatChanged baselines it the old way
 				lastSkillLevel.put(skill, level);
+                if (!statsUnsettled && !statsAreArtificial() && apiClient != null && !apiClient.isAccountPaused())
+                    sessionGains.skill(getLocalPlayerName(), apiClient.playerToken, skill.getName(), client.getSkillExperience(skill));
 				announcedLevel.put(skill.getName().toLowerCase(), level);
 			}
 		});
@@ -2778,7 +2787,13 @@ public class SoulrendPlugin extends Plugin {
 		if (msg == null || msg.isEmpty()) return;
 		var ct = event.getType();
 		var plain = stripChatTags(msg);
-		if (ct == GAMEMESSAGE) automaticEvidence.activityMessage(plain);
+		if (ct == GAMEMESSAGE) {
+            automaticEvidence.activityMessage(plain);
+            if (BingoApiClient.productionMode() && !statsUnsettled && loggedIn()
+                && !statsAreArtificial() && apiClient != null && !apiClient.isAccountPaused()) {
+                sessionGains.activity(getLocalPlayerName(), apiClient.playerToken, ActivityObjectiveSignals.parse(plain));
+            }
+        }
 		if (ct == GAMEMESSAGE || ct == FRIENDSCHATNOTIFICATION)
 			automaticEvidence.combatLine(plain, ct == FRIENDSCHATNOTIFICATION, client.getTickCount());
 
@@ -4501,7 +4516,7 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Whether there is a config to serve per-tile progress for the pinned in-game tracker. */
 	boolean supportsTileTracker() {
-		return pluginConfig != null;
+		return BingoApiClient.productionMode() ? apiClient.isConfigured() && !apiClient.isAccountPaused() && inGame() : pluginConfig != null;
 	}
 
 	TileTracker tileTracker() {
@@ -4512,8 +4527,14 @@ public class SoulrendPlugin extends Plugin {
 	void setTrackedTile(int eventId, int tileId, boolean on) {
 		if (!TileNotes.pinnable(tileId)) return; // a cap counter's virtual entry is never pinned
 		// A combo's part pins its combo, whose pin lists every part.
-		indexNotes(pluginConfig);
-		int pin = partCombo.getOrDefault(tileId, tileId);
+		int pin;
+		if (BingoApiClient.productionMode()) {
+			if (!supportsTileTracker()) return;
+			pin = tileId;
+		} else {
+			indexNotes(pluginConfig);
+			pin = partCombo.getOrDefault(tileId, tileId);
+		}
 		tileTracker.set(eventId, pin, on);
 		submit(() -> safely("tileTracker", () -> tileTracker.refresh(pin)));
 	}
@@ -5171,6 +5192,7 @@ public class SoulrendPlugin extends Plugin {
                             || !loggedIn() || apiClient.needsSignIn() || apiClient.isAccountPaused()
                             || statsAreArtificial()) return;
                         automaticEvidence.sync();
+                        if (tileTracker != null) tileTracker.poll();
                         var panel = sidebarPanel;
                         if (panel != null) invokeLater(panel::liveBingoRefresh);
                     });

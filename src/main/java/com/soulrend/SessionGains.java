@@ -30,6 +30,7 @@ final class SessionGains {
     );
     private final Map<String, Integer> baselines = new HashMap<>();
     private final Map<String, Long> gains = new HashMap<>();
+    private final ActivityObjectiveSignals.ConsecutiveCounter activities = new ActivityObjectiveSignals.ConsecutiveCounter();
     private String character;
     private String sessionToken;
 
@@ -45,13 +46,26 @@ final class SessionGains {
         if (!metric.isBlank()) observe(rsn, token, "boss_kc:" + BOSS_ALIASES.getOrDefault(metric, metric), kc);
     }
 
-    private void observe(String rsn, String token, String key, int total) {
-        if (rsn == null || rsn.isBlank() || token == null || token.isBlank() || total < 0) return;
+    /** Local observation only: no raw chat, evidence, scoring or network transport.
+     * First readings and discontinuous jumps never count as completed activities.
+     */
+    synchronized void activity(String rsn, String token, ActivityObjectiveSignals.Signal signal) {
+        if (signal == null || !identity(rsn, token)) return;
+        if (activities.observe(signal)) gains.merge("activity:" + signal.activity, 1L, Long::sum);
+    }
+
+    private boolean identity(String rsn, String token) {
+        if (rsn == null || rsn.isBlank() || token == null || token.isBlank()) return false;
         if (!Objects.equals(token, sessionToken) || character == null || !Rsn.same(character, rsn)) {
             reset();
             character = rsn;
             sessionToken = token;
         }
+        return true;
+    }
+
+    private void observe(String rsn, String token, String key, int total) {
+        if (total < 0 || !identity(rsn, token)) return;
         Integer previous = baselines.get(key);
         if (previous == null && baselines.size() >= MAX_METRICS) return;
         if (previous == null || total > previous) baselines.put(key, total);
@@ -63,9 +77,21 @@ final class SessionGains {
             ? Map.copyOf(gains) : Map.of();
     }
 
+    static String summary(Map<String, Long> gains) {
+        long xp = 0, kc = 0, activity = 0;
+        for (var entry : gains.entrySet()) {
+            if (entry.getKey().startsWith("skill_xp:")) xp += entry.getValue();
+            else if (entry.getKey().startsWith("boss_kc:")) kc += entry.getValue();
+            else if (entry.getKey().startsWith("activity:")) activity += entry.getValue();
+        }
+        return String.format(ROOT, "Session · %,d XP · %,d KC", xp, kc)
+            + (activity > 0 ? String.format(ROOT, " · %,d activities", activity) : "");
+    }
+
     synchronized void reset() {
         character = null;
         sessionToken = null;
+        activities.reset();
         baselines.clear();
         gains.clear();
     }

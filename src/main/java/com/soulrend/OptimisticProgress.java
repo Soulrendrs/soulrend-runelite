@@ -92,7 +92,51 @@ final class OptimisticProgress {
 		seenSite.remove(tileId);
 	}
 
+    // Native evidence uses stable capture IDs, not a guessed team-score floor.
+    // A queue may contain duplicates, capped quantities, or a non-additive set.
+    private static final class Queued {
+        final String session, character;
+        final int event, tile;
+        final long expires;
+
+        Queued(String session, String character, int event, int tile, long expires) {
+            this.session = session;
+            this.character = character;
+            this.event = event;
+            this.tile = tile;
+            this.expires = expires;
+        }
+    }
+    private final Map<String, Queued> queue = new ConcurrentHashMap<>();
+
+    // A single game occurrence intentionally shares its capture ID across
+    // matching tiles and events. Settlement must identify just one delivery.
+    private static String queueKey(String capture, String session, String character, int event, int tile) {
+        return capture + "|" + session + "|" + Rsn.normalize(character) + "|" + event + "|" + tile;
+    }
+
+    void queued(String capture, String session, String character, int event, int tile, long now) {
+        if (capture == null || session == null || Rsn.normalize(character).isEmpty() || event <= 0 || tile <= 0) return;
+        queue.entrySet().removeIf(e -> e.getValue().expires < now);
+        if (queue.size() < 128) queue.putIfAbsent(queueKey(capture, session, character, event, tile),
+            new Queued(session, character, event, tile, now + TTL_MS));
+    }
+
+    void settled(String capture, String session, String character, int event, int tile) {
+        if (capture != null && session != null && character != null)
+            queue.remove(queueKey(capture, session, character, event, tile));
+    }
+
+    long queuedCount(String session, String character, int event, int tile, long now) {
+        if (session == null || character == null) return 0;
+        return queue.values().stream().filter(q -> q.expires >= now && q.event == event && q.tile == tile
+            && session.equals(q.session) && Rsn.same(character, q.character)).count();
+    }
+
+    void clearQueue() { queue.clear(); }
+
 	void reset() {
+        clearQueue();
 		floors.clear();
 		seenSite.clear();
 	}

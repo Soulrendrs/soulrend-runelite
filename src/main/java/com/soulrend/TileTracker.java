@@ -13,8 +13,7 @@ import java.time.*;
 
 /**
  * Tiles pinned from the sidebar as in-game widgets ("Track on screen"): one movable, resizable
- * overlay per tile showing every team's progress and each team's top contributors, read from
- * {@code GET /api/plugin/event/<id>/tile/<tileId>/progress}.
+ * overlay per tile showing own-team progress and personal credit. Soulrend uses the authenticated board projection.
  *
  * <p>Fetched only while something is pinned: on the plugin's 30s config tick, and a few seconds after
  * this account progresses a pinned tile, so your own kill shows without waiting a full poll. Each pin
@@ -32,7 +31,6 @@ public class TileTracker {
 	static final int MAX_PINS = 3;
 	static final String CFG_PINS = "trackedTiles", G = "soulrendbingo";
 	static final Color GOLD = new Color(255, 215, 0);
-	static final int OTHER_TEAMS_SHOWN = 4;
 	/** The blank line between pins in the shared panel; one instance serves every gap. */
 	static final LineComponent GAP = LineComponent.builder().build();
 	/** How long a just-finished pin keeps showing "Done" before it unpins (hidden on the next fetch after). */
@@ -58,6 +56,7 @@ public class TileTracker {
 	 * the polled config each frame. None until the plugin sets it.
 	 */
 	@Setter volatile IntFunction<List<String>> notes = id -> List.of();
+	@Setter volatile ToLongBiFunction<Integer, Integer> queued = (event, tile) -> 0;
 	/** The live boards' ids, to find the board of a pin saved without one. */
 	volatile Supplier<List<Integer>> boards = Collections::emptyList;
 	/** Says why a pin came down (a chat line). */
@@ -227,6 +226,8 @@ public class TileTracker {
 		var w = pin(tileId);
 		if (w == null) return;
 		var p = fetch(w);
+		// On the canonical site a failed authorization/read must never leave stale private data visible.
+		if (BingoApiClient.productionMode() && p == null) w.progress = null;
 		if (letGo(w, p)) {
 			drop(w, p == Progress.LOCKED ? "not open for you" : p == Progress.GONE ? "tile removed" : "couldn't load");
 		} else if (p != null && p != Progress.GONE) {
@@ -371,6 +372,8 @@ public class TileTracker {
 		var w = new Widget(slot, tileId, (id, site) -> shownProgress.applyAsLong(id, site));
 		w.event = eventId;
 		w.notes = id -> notes.apply(id);
+		w.queued = () -> queued.applyAsLong(w.event, tileId);
+		w.authorized = p -> !p.canonical || apiClient.trackerIdentityMatches(p.token, p.character);
 		pins.put(tileId, w);
 		redraw();
 		if (onePanel) {
@@ -462,7 +465,15 @@ public class TileTracker {
 		int tileId;
 		String label;
 		int points;
-		int goal;
+		long goal;
+		boolean canonical;
+		String status, scope, unit;
+		Long projected, maximumEach;
+		boolean numeric;
+		String note;
+		List<BingoApiClient.ObjectiveStage> composition;
+		boolean compositionPersonal;
+		transient String token, character;
 		List<Team> teams;
 		/** Fetch result for "the site says this tile is not on your boards". */
 		static final Progress GONE = new Progress();
@@ -502,6 +513,9 @@ public class TileTracker {
 		volatile IntFunction<List<String>> notes = id -> List.of();
 		List<String> builtNotes = List.of();
 		volatile Progress progress;
+		Predicate<Progress> authorized = p -> true;
+		LineComponent pending;
+		LongSupplier queued = () -> 0;
 		/** The tile's name once seen; fetches failed with nothing shown. */
 		String label;
 		int fails;
@@ -553,7 +567,8 @@ public class TileTracker {
 		 */
 		void drawInto(PanelComponent panelComponent, boolean compact) {
 			var p = progress;
-			var n = notes.apply(tileId);
+			if (p != null && !authorized.test(p)) p = null;
+			var n = p == null || p.canonical ? List.<String>of() : notes.apply(tileId);
 			if (n == null) n = List.of();
 
 			if (p != builtFor || compact != builtCompact || lines.isEmpty() || !n.equals(builtNotes)) {
@@ -569,15 +584,19 @@ public class TileTracker {
 			}
 			if (bar != null && !mine.complete) {
 				// Your own kill counts here the moment it happens; the fetch after the push confirms it.
-				var current = shown.applyAsLong(tileId, mine.current);
-				bar.setValue(Math.min(current, p.goal));
+				var current = p.canonical ? mine.current : shown.applyAsLong(tileId, mine.current);
+				bar.setValue(Math.min(mine.current, p.goal));
 				var ahead = Math.max(0, current - mine.current);
-				if (you != null && ahead != shownAhead) {
+				if (pending != null && !p.canonical && ahead != shownAhead) {
 					shownAhead = ahead;
-					you.setRight(Ui.count(youBase + ahead));
+					pending.setRight(ahead > 0 ? Ui.count(current) + " (unconfirmed)" : "—");
 				}
 			}
 			panelComponent.getChildren().addAll(lines);
+			if (p != null && p.canonical && mine != null && !mine.complete) {
+				long count = queued.getAsLong();
+				if (count > 0) panelComponent.getChildren().add(LineComponent.builder().left("Local evidence queued").right(Ui.count(count)).rightColor(GOLD).build());
+			}
 		}
 
 		void build(Progress p, boolean compact) {
@@ -586,7 +605,7 @@ public class TileTracker {
 			lines.clear();
 			mine = null;
 			bar = null;
-			you = startsIn = null;
+			you = startsIn = pending = null;
 			shownAhead = shownSecs = -1;
 			if (p == null || (p.teams == null && p.label == null)) {
 				lines.add(TitleComponent.builder().text("Soulrend: loading tile…").color(GOLD).build());
@@ -607,29 +626,53 @@ public class TileTracker {
 				return;
 			}
 			if (p.teams == null) return; // named, nothing to rank yet
-			int others = 0;
 			for (var t : p.teams) {
-				if (t.mine) {
-					buildOwnTeam(p, t, compact);
-				} else if (!compact && others++ < OTHER_TEAMS_SHOWN) {
-					lines.add(LineComponent.builder()
-						.left(t.name)
-						.leftColor(Ui.teamColor(t.color, Color.WHITE))
-						.right(t.complete ? "Done" : Ui.count(t.current) + "/" + Ui.count(p.goal))
-						.rightColor(t.complete ? Color.GREEN : Color.WHITE)
-						.build());
-				}
+				if (t.mine) { buildOwnTeam(p, t, compact); break; }
 			}
 		}
 
 		void buildOwnTeam(Progress p, Team t, boolean compact) {
 			mine = t;
+			if (!p.canonical || p.numeric) {
 			bar = new ProgressBarComponent();
 			bar.setMaximum(Math.max(1, p.goal));
-			bar.setValue(p.goal);
+			bar.setValue(Math.min(t.current, p.goal));
 			bar.setForegroundColor(t.complete ? new Color(0, 160, 0) : Ui.teamColor(t.color, Color.WHITE).darker());
 			bar.setLabelDisplayMode(ProgressBarComponent.LabelDisplayMode.FULL);
 			lines.add(bar);
+			}
+			if (t.complete) lines.add(LineComponent.builder().left("Completed").leftColor(Color.GREEN).build());
+			else if (p.canonical) {
+				lines.add(LineComponent.builder().left("solo".equals(p.scope) ? "Solo best" : "Team")
+					.right(p.numeric ? Ui.count(t.current) + "/" + Ui.count(p.goal) + BingoApiClient.unitSuffix(p.unit) : "Available").build());
+				if (p.projected != null && p.projected > t.current)
+					lines.add(LineComponent.builder().left("Including pending").right(Ui.count(p.projected)).rightColor(GOLD).build());
+				else if ("pending".equals(p.status)) lines.add(LineComponent.builder().left("Pending approval").leftColor(GOLD).build());
+				if (p.maximumEach != null && p.maximumEach > 0)
+					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach)).build());
+				if (p.composition != null) {
+                    for (var stage : p.composition) {
+                        if (stage == null || stage.locked || stage.parts == null) continue;
+                        long done = stage.parts.stream().filter(part -> part != null && part.quantity > 0 && part.approved >= part.quantity).count();
+                        if (done >= stage.needed) continue;
+                        lines.add(LineComponent.builder().left((p.compositionPersonal ? "Your stage " : "Stage ") + stage.number).right(done + "/" + stage.needed).build());
+                        if (!compact) for (var part : stage.parts) {
+                            if (part == null || part.label == null || part.approved >= part.quantity) continue;
+                            String name = Ui.plainText(part.label);
+                            if (name.length() > 35) name = name.substring(0, 35) + "…";
+                            lines.add(LineComponent.builder().left(name).right(Ui.count(part.approved) + "/" + Ui.count(part.quantity)).build());
+                        }
+                        break;
+                    }
+                }
+				if (!compact && p.note != null && !p.note.isBlank()) {
+					String note = Ui.plainText(p.note).replaceAll("\\s+", " ").strip();
+					lines.add(LineComponent.builder().left(note.length() > 64 ? note.substring(0, 64) + "…" : note).leftColor(Color.LIGHT_GRAY).build());
+				}
+			} else {
+				pending = LineComponent.builder().left("Local estimate").right("—").rightColor(GOLD).build();
+				lines.add(pending);
+			}
 			if (compact || t.members == null) return;
 			for (var m : t.members) {
 				var line = LineComponent.builder()

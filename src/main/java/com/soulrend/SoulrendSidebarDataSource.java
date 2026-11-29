@@ -140,7 +140,13 @@ public class SoulrendSidebarDataSource {
 	 * Whether this event's tiles can be pinned as in-game widgets: it is one of the live boards you're
 	 * playing, or one still waiting to start (pinned early, it counts down and goes live at the whistle).
 	 */
+    long queuedEvidenceCount(int event, int tile) {
+        return fromPlugin(p -> p.queuedEvidenceCount(event, tile), 0L);
+    }
+
 	boolean canTrackTiles(int eventId, boolean preStart) {
+		if (BingoApiClient.productionMode()) return eventId > 0 && !preStart
+			&& fromPlugin(p -> p.supportsTileTracker() && p.inGame(), false);
 		var cfg = config.get();
 		return eventId > 0 && (preStart || cfg != null && cfg.live(eventId))
 			&& fromPlugin(p -> p.supportsTileTracker() && p.inGame(), false);
