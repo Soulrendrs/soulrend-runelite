@@ -410,6 +410,8 @@ public class BingoApiClient {
         String mode;
     }
     static final class BoardTile {
+        int id;
+        Long projected_amount;
         String name, status, value, target, scope, objective_type, metric, description, icon_path, unit;
         int item_id;
         boolean allow_repeat;
@@ -1452,6 +1454,7 @@ public class BingoApiClient {
 	 * tile. Null on any failure. Blocking.
 	 */
 	TileTracker.Progress fetchTileProgress(int eventId, int tileId) {
+		if (productionMode()) return fetchSoulrendTileProgress(eventId, tileId);
 		if (!isConfigured() || eventId <= 0 || tileId <= 0) return null;
 		try {
 			return etagGet(clanUrl("/api/plugin/event/" + eventId + "/tile/" + tileId + "/progress"),
@@ -1464,6 +1467,68 @@ public class BingoApiClient {
 			return null;
 		}
 	}
+
+    /** Use only the bearer-scoped board, never the inherited rival-team endpoint. */
+    private TileTracker.Progress fetchSoulrendTileProgress(int eventId, int tileId) {
+        String token = playerToken, character = getCurrentRsn();
+        if (!isConfigured() || character == null || character.isBlank() || eventId <= 0 || tileId <= 0)
+            return null;
+        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/board")).newBuilder()
+            .addQueryParameter("character", character).build().toString();
+        try {
+            return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token).get(), (response, body) -> {
+                if (!trackerIdentityMatches(token, character)) return null;
+                if (response.code() == 401 || response.code() == 403 || response.code() == 404)
+                    return TileTracker.Progress.GONE;
+                if (!response.isSuccessful()) return null;
+                var board = gson.fromJson(body, TeamBoard.class);
+                var progress = trackerProjection(board, tileId);
+                if (progress != null && progress != TileTracker.Progress.GONE) {
+                    progress.token = token;
+                    progress.character = character;
+                }
+                return progress;
+            });
+        } catch (IOException | JsonParseException e) {
+            return null;
+        }
+    }
+
+    boolean trackerIdentityMatches(String token, String character) {
+        return token != null && character != null && isConfigured()
+            && java.util.Objects.equals(token, playerToken) && Rsn.same(character, getCurrentRsn());
+    }
+
+    static TileTracker.Progress trackerProjection(TeamBoard board, int tileId) {
+        if (board == null || board.tiles == null) return null;
+        for (var tile : board.tiles) {
+            if (tile == null || tile.id != tileId || tile.name == null
+                || "hidden".equals(tile.status) || "locked".equals(tile.status)) continue;
+            var p = new TileTracker.Progress();
+            p.canonical = true;
+            p.phase = "active";
+            p.tileId = tileId;
+            p.label = Ui.plainText(tile.name);
+            p.goal = tile.target_amount == null ? 1 : Math.max(1, tile.target_amount);
+            p.status = tile.status;
+            p.scope = tile.scope;
+            p.unit = tile.unit;
+            p.projected = tile.projected_amount;
+            var own = new TileTracker.Team();
+            own.mine = true;
+            own.complete = tile.credited;
+            own.current = tile.value_amount == null ? (tile.credited ? 1 : 0) : Math.max(0, tile.value_amount);
+            if (tile.personal_amount != null && tile.personal_amount >= 0) {
+                var member = new TileTracker.Member();
+                member.mine = true;
+                member.amount = tile.personal_amount;
+                own.members = java.util.List.of(member);
+            }
+            p.teams = java.util.List.of(own);
+            return p;
+        }
+        return TileTracker.Progress.GONE;
+    }
 
 	/**
 	 * POST /api/upload — uploads a PNG screenshot, returns the image URL.

@@ -4491,7 +4491,7 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Whether there is a config to serve per-tile progress for the pinned in-game tracker. */
 	boolean supportsTileTracker() {
-		return pluginConfig != null;
+		return BingoApiClient.productionMode() ? apiClient.isConfigured() && inGame() : pluginConfig != null;
 	}
 
 	TileTracker tileTracker() {
@@ -4502,8 +4502,14 @@ public class SoulrendPlugin extends Plugin {
 	void setTrackedTile(int eventId, int tileId, boolean on) {
 		if (!TileNotes.pinnable(tileId)) return; // a cap counter's virtual entry is never pinned
 		// A combo's part pins its combo, whose pin lists every part.
-		indexNotes(pluginConfig);
-		int pin = partCombo.getOrDefault(tileId, tileId);
+		int pin;
+		if (BingoApiClient.productionMode()) {
+			if (!supportsTileTracker()) return;
+			pin = tileId;
+		} else {
+			indexNotes(pluginConfig);
+			pin = partCombo.getOrDefault(tileId, tileId);
+		}
 		tileTracker.set(eventId, pin, on);
 		submit(() -> safely("tileTracker", () -> tileTracker.refresh(pin)));
 	}

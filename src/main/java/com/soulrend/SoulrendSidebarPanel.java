@@ -1406,7 +1406,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 selectedEvent = resolvedEvent;
                 // Keep the existing Swing cards in place when polling returns unchanged data.
                 // The key includes the selected board and its authorized server projection.
-                String renderKey = api.gson.toJson(list) + "|" + selectedEvent + "|" + api.gson.toJson(board);
+                String renderKey = api.gson.toJson(list) + "|" + selectedEvent + "|" + api.gson.toJson(board)
+                    + "|" + data.pinnedTiles(selectedEvent);
                 if (!manual && Objects.equals(renderKey, lastBingoRenderKey)) return;
                 lastBingoRenderKey = renderKey;
                 observedRows.clear();
@@ -1489,6 +1490,18 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     addBingoProgress(card, tile, status, scope, accent);
                                     card.add(left(flatButton("Details", tile.name, BINGO_TEXT,
                                         () -> showObjectiveDetails(tile, status, scope))));
+                                    if (linked && tile.id > 0 && data.canTrackTiles(event.id, false)) {
+                                        boolean pinned = data.pinnedTiles(event.id).contains(tile.id);
+                                        if (pinned || !tile.credited) {
+                                            card.add(left(flatButton(pinned ? "Unpin" : "Track on screen",
+                                                "Show this objective in a movable in-game overlay", BINGO_GOLD, () -> {
+                                                    if (!Objects.equals(token, api.playerToken)
+                                                        || !Objects.equals(character, data.myRsn()) || api.isAccountPaused()) return;
+                                                    data.setTileTracked(event.id, tile.id, !pinned);
+                                                    readBingos(true);
+                                                })));
+                                        }
+                                    }
                                     rows.add(card);
                                     if (linked && tile.metric != null && ("skill_xp".equals(tile.objective_type)
                                         || "boss_kc".equals(tile.objective_type))) {
@@ -1593,6 +1606,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
     private void showObjectiveDetails(BingoApiClient.BoardTile tile, String status, String scope) {
         String text = status + " · " + scope;
         if (tile.target != null) text += "\n" + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit);
+        if (tile.projected_amount != null && tile.value_amount != null && tile.projected_amount > tile.value_amount) {
+            card.add(boardText("Including pending · " + String.format(Locale.ROOT, "%,d", tile.projected_amount)
+                + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_GOLD));
+        }
         String collaboration = collaborationProgressText(tile);
         if (collaboration != null) text += "\n" + collaboration;
         if (hasPersonalProgress(tile)) text += "\n" + personalProgressText(tile);

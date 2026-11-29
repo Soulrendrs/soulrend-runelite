@@ -141,6 +141,8 @@ public class SoulrendSidebarDataSource {
 	 * playing, or one still waiting to start (pinned early, it counts down and goes live at the whistle).
 	 */
 	boolean canTrackTiles(int eventId, boolean preStart) {
+		if (BingoApiClient.productionMode()) return eventId > 0 && !preStart
+			&& fromPlugin(p -> p.supportsTileTracker() && p.inGame(), false);
 		var cfg = config.get();
 		return eventId > 0 && (preStart || cfg != null && cfg.live(eventId))
 			&& fromPlugin(p -> p.supportsTileTracker() && p.inGame(), false);
