@@ -1384,6 +1384,8 @@ public class SoulrendPlugin extends Plugin {
 				int level = client.getRealSkillLevel(skill);
 				if (level <= 0) continue; // not populated yet — the next StatChanged baselines it the old way
 				lastSkillLevel.put(skill, level);
+                if (!statsUnsettled && !statsAreArtificial() && apiClient != null && !apiClient.isAccountPaused())
+                    sessionGains.skill(getLocalPlayerName(), apiClient.playerToken, skill.getName(), client.getSkillExperience(skill));
 				announcedLevel.put(skill.getName().toLowerCase(), level);
 			}
 		});
@@ -2776,7 +2778,13 @@ public class SoulrendPlugin extends Plugin {
 		if (msg == null || msg.isEmpty()) return;
 		var ct = event.getType();
 		var plain = stripChatTags(msg);
-		if (ct == GAMEMESSAGE) automaticEvidence.activityMessage(plain);
+		if (ct == GAMEMESSAGE) {
+            automaticEvidence.activityMessage(plain);
+            if (BingoApiClient.productionMode() && !statsUnsettled && loggedIn()
+                && !statsAreArtificial() && apiClient != null && !apiClient.isAccountPaused()) {
+                sessionGains.activity(getLocalPlayerName(), apiClient.playerToken, ActivityObjectiveSignals.parse(plain));
+            }
+        }
 		if (ct == GAMEMESSAGE || ct == FRIENDSCHATNOTIFICATION)
 			automaticEvidence.combatLine(plain, ct == FRIENDSCHATNOTIFICATION, client.getTickCount());
 

@@ -372,7 +372,7 @@ public class TileTracker {
 		var w = new Widget(slot, tileId, (id, site) -> shownProgress.applyAsLong(id, site));
 		w.event = eventId;
 		w.notes = id -> notes.apply(id);
-		w.queued = () -> queued.applyAsLong(eventId, tileId);
+		w.queued = () -> queued.applyAsLong(w.event, tileId);
 		w.authorized = p -> !p.canonical || apiClient.trackerIdentityMatches(p.token, p.character);
 		pins.put(tileId, w);
 		redraw();

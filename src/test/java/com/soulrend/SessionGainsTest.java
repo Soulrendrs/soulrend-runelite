@@ -38,6 +38,23 @@ public class SessionGainsTest {
     }
 
     @Test
+    public void activitiesOnlyCountConsecutiveOwnSessionObservations() {
+        SessionGains gains = new SessionGains();
+        for (int total : new int[] {100, 100, 101, 99, 103, 104}) {
+            gains.activity("Player", "account", new ActivityObjectiveSignals.Signal("hunter_rumour", total));
+        }
+        gains.activity("Player", "account", new ActivityObjectiveSignals.Signal("unsupported", 105));
+        assertEquals(Map.of("activity:hunter_rumour", 2L), gains.snapshot("Player", "account"));
+        assertTrue(SessionGains.summary(gains.snapshot("Player", "account")).contains("2 activities"));
+        gains.activity("Second", "account", new ActivityObjectiveSignals.Signal("hunter_rumour", 105));
+        assertTrue(gains.snapshot("Second", "account").isEmpty());
+        assertTrue(gains.snapshot("Player", "account").isEmpty());
+        gains.activity("Second", "account", new ActivityObjectiveSignals.Signal("hunter_rumour", 106));
+        gains.reset();
+        assertTrue(gains.snapshot("Second", "account").isEmpty());
+    }
+
+    @Test
     public void excludesOtherCharactersAndWebsiteSessions() {
         SessionGains gains = new SessionGains();
         gains.skill("First", "account", "Mining", 100);
