@@ -138,6 +138,26 @@ public class BingoCompletionMonitorTest {
         assertTrue(monitor.observe(5, feed(10, old, tile(3, "Rejoined"))).isEmpty());
     }
 
+    @Test
+    public void correctionsRetireCurrentNotificationWithoutReplayingHistoricalCompletion() {
+        var monitor = new BingoCompletionMonitor(null);
+        monitor.observe(5, feed(10));
+        var completed = tile(7, "Coins");
+        assertEquals(List.of(completed), monitor.observe(5, feed(10, completed)));
+        assertTrue(monitor.isConfirmed(5, 7));
+        monitor.observe(5, feed(10));
+        assertFalse(monitor.isConfirmed(5, 7));
+        assertTrue(monitor.observe(5, feed(10, completed)).isEmpty());
+        assertTrue(monitor.isConfirmed(5, 7));
+        var current = feed(10);
+        current.progress = List.of(progress(8, 100, 3));
+        monitor.observeProgress(5, current);
+        assertTrue(monitor.isCurrentProgress(5, 8));
+        monitor.observeProgress(5, feed(10));
+        assertFalse(monitor.isCurrentProgress(5, 8));
+        assertTrue(monitor.observeProgress(5, current).isEmpty());
+    }
+
     private static UnlockedTile unlocked(int id, String name) {
         var tile = new UnlockedTile();
         tile.id = id;

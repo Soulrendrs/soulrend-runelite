@@ -91,5 +91,17 @@ public class BingoBannerQueueTest {
         assertSame(completion, queue.current(3));
         assertSame(later, queue.current(5002));
     }
+    @Test
+    public void correctionRemovesOnlyTheAffectedConfirmedCard() {
+        var queue = new BingoBannerQueue();
+        var corrected = card("1:4", "Complete", true);
+        var other = card("2:4", "Complete", true);
+        queue.offer(corrected);
+        queue.offer(other);
+        queue.clearKey("1:4");
+        assertSame(other, queue.current(1));
+        queue.clearKey("2:4");
+        assertNull(queue.current(2));
+    }
 
 }

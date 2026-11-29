@@ -25,7 +25,6 @@ final class AutomaticEvidence {
     private static final long RULE_TTL_MS = 90_000;
     static final long EVIDENCE_FLUSH_DELAY_MS = 250;
     private static final long CA_CAPTURE_COOLDOWN_MS = 12_000;
-    private static final int MAX_ACTIVE_BOARDS = 5;
     private static final int MAX_PENDING_FOR_SESSION = 40;
 
     // Retain the existing Gson wire type and test entry point.
@@ -179,11 +178,14 @@ final class AutomaticEvidence {
                 clear();
                 return;
             }
-            var considered = 0;
+            // Every eligible event has its own authorized rule set. Rotating or
+            // truncating this list silently misses non-repeatable drops and clears.
+            var visited = new HashSet<Integer>();
             for (var event : events) {
+                if (!sameSession(session, character)) break;
+                if (event == null || event.id <= 0 || !visited.add(event.id)) continue;
                 if (!"active".equals(event.status) || event.characters == null
                     || event.characters.stream().noneMatch(name -> Rsn.same(character, name))) continue;
-                if (++considered > MAX_ACTIVE_BOARDS) break;
                 var rulesResponse = plugin.apiClient.evidenceRules(event.id, token, character);
                 if (rulesResponse == null || rulesResponse.rules == null) continue;
                 reachable.add(event.id);
