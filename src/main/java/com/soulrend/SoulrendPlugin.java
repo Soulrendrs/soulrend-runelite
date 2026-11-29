@@ -653,7 +653,7 @@ public class SoulrendPlugin extends Plugin {
 	final OptimisticProgress optimistic = new OptimisticProgress();
 
     long queuedEvidenceCount(int event, int tile) {
-        if (!apiClient.isConfigured() || apiClient.isAccountPaused() || apiClient.playerToken == null) return 0;
+        if (apiClient == null || !apiClient.isConfigured() || apiClient.isAccountPaused() || apiClient.playerToken == null) return 0;
         return optimistic.queuedCount(DiskFiles.fingerprint(apiClient.playerToken), apiClient.getCurrentRsn(),
             event, tile, System.currentTimeMillis());
     }
@@ -4498,7 +4498,7 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Whether there is a config to serve per-tile progress for the pinned in-game tracker. */
 	boolean supportsTileTracker() {
-		return BingoApiClient.productionMode() ? apiClient.isConfigured() && inGame() : pluginConfig != null;
+		return BingoApiClient.productionMode() ? apiClient.isConfigured() && !apiClient.isAccountPaused() && inGame() : pluginConfig != null;
 	}
 
 	TileTracker tileTracker() {

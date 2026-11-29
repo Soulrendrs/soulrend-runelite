@@ -1630,6 +1630,15 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (hasPersonalProgress(tile)) text += "\n" + personalProgressText(tile);
         if (tile.description != null && !tile.description.isBlank()) text += "\n\n" + tile.description;
         if (tile.notes != null && !tile.notes.isBlank()) text += "\n\nNotes: " + tile.notes;
+        if (tile.composition != null) for (var stage : tile.composition) {
+            if (stage == null || stage.parts == null) continue;
+            text += "\n\nStage " + stage.number + " · " + stage.needed + " of " + stage.parts.size() + (stage.locked ? " · Locked" : "");
+            for (var part : stage.parts) {
+                if (part == null || part.label == null) continue;
+                text += "\n" + part.label + " · " + part.approved + "/" + part.quantity
+                    + (part.projected > part.approved ? " (" + part.projected + " incl. pending)" : "");
+            }
+        }
         if (visibleCombatAchievement(tile)) {
             text += tile.allow_repeat ? "\n\nThis objective allows repeat completions."
                 : "\n\nThis objective requires a first-time completion.";

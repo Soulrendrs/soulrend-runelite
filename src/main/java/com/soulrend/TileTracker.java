@@ -471,6 +471,7 @@ public class TileTracker {
 		Long projected, maximumEach;
 		boolean numeric;
 		String note;
+		List<BingoApiClient.ObjectiveStage> composition;
 		transient String token, character;
 		List<Team> teams;
 		/** Fetch result for "the site says this tile is not on your boards". */
@@ -648,6 +649,21 @@ public class TileTracker {
 				else if ("pending".equals(p.status)) lines.add(LineComponent.builder().left("Pending approval").leftColor(GOLD).build());
 				if (p.maximumEach != null && p.maximumEach > 0)
 					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach)).build());
+				if (p.composition != null) {
+                    for (var stage : p.composition) {
+                        if (stage == null || stage.locked || stage.parts == null) continue;
+                        long done = stage.parts.stream().filter(part -> part != null && part.quantity > 0 && part.approved >= part.quantity).count();
+                        if (done >= stage.needed) continue;
+                        lines.add(LineComponent.builder().left("Stage " + stage.number).right(done + "/" + stage.needed).build());
+                        if (!compact) for (var part : stage.parts) {
+                            if (part == null || part.label == null || part.approved >= part.quantity) continue;
+                            String name = Ui.plainText(part.label);
+                            if (name.length() > 35) name = name.substring(0, 35) + "…";
+                            lines.add(LineComponent.builder().left(name).right(Ui.count(part.approved) + "/" + Ui.count(part.quantity)).build());
+                        }
+                        break;
+                    }
+                }
 				if (!compact && p.note != null && !p.note.isBlank()) {
 					String note = Ui.plainText(p.note).replaceAll("\\s+", " ").strip();
 					lines.add(LineComponent.builder().left(note.length() > 64 ? note.substring(0, 64) + "…" : note).leftColor(Color.LIGHT_GRAY).build());

@@ -409,7 +409,18 @@ public class BingoApiClient {
         Long minimum_each, maximum_each;
         String mode;
     }
+    static final class ObjectiveStage {
+        int number, needed;
+        boolean locked;
+        java.util.List<ObjectivePart> parts;
+    }
+    static final class ObjectivePart {
+        int id;
+        String label;
+        long quantity, approved, projected;
+    }
     static final class BoardTile {
+        java.util.List<ObjectiveStage> composition;
         int id;
         Long projected_amount;
         String name, status, value, target, scope, objective_type, metric, description, notes, icon_path, unit;
@@ -425,7 +436,7 @@ public class BingoApiClient {
         }
     }
     static String unitSuffix(String unit) {
-        return unit != null && java.util.Set.of("sets", "unique items", "items", "GP", "kills", "XP", "KC", "clears", "completions").contains(unit)
+        return unit != null && java.util.Set.of("sets", "unique items", "items", "GP", "kills", "XP", "KC", "clears", "completions", "requirements").contains(unit)
             ? " " + unit : "";
     }
     static boolean isBingoIconPath(String path) {
@@ -1495,7 +1506,7 @@ public class BingoApiClient {
     }
 
     boolean trackerIdentityMatches(String token, String character) {
-        return token != null && character != null && isConfigured()
+        return token != null && character != null && isConfigured() && !isAccountPaused()
             && java.util.Objects.equals(token, playerToken) && Rsn.same(character, getCurrentRsn());
     }
 
@@ -1517,6 +1528,7 @@ public class BingoApiClient {
             p.numeric = tile.target_amount != null && tile.value_amount != null;
             p.maximumEach = tile.collaboration == null ? null : tile.collaboration.maximum_each;
             p.note = tile.notes;
+            p.composition = tile.composition;
             var own = new TileTracker.Team();
             own.mine = true;
             own.complete = tile.credited;
