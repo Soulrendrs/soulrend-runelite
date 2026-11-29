@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired guest, admin and remote appearance": r"\b(?:sendHello|helloSent|HelloResponse|fetchIsAdmin|probeAdmin|reprobeAdminNow|maybeReprobeAdmin|forgetAdminAnswerOnClanChange|fetchBrief|sendBrief|refreshLook|adoptLook|postNotifyPrefs|moveNotifyPrefs|notifyPrefsMoved)\b",
     "retired server-driven panel": r"\b(?:UiView|GifIcon|ClientWindowActivity|LookupSuggestions|SearchAliases|ClanChoiceRenderer|fetchUi|postUi|uiRequest|uiHost|lookupNames|supportsPluginUi)\b",
     "retired chat feed": r"\b(?:FeedList|feedPush|feedLine|feedHeldFlush|flushFeedHeld|feedView|feedRead|renderFeed|feedArgs|chatFeed)\b",
     "retired supporter cosmetics": r"\b(?:ChatFlair|GradientLabel|tenureSprite|tenureArt|tenureInk|tenureStep|TENURE_\w+|flairOf|flairChanged|boostNameStops|boostNameDarkStops|boostLevel|CHAT_FLAIR)\b",

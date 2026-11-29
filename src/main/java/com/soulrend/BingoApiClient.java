@@ -723,29 +723,6 @@ public class BingoApiClient {
 		return probe == null ? null : probe.authorized;
 	}
 
-	/** GET /api/plugin/brief: the lines printed at login and the palette Soulrend chat lines use. */
-	static class Brief {
-		List<BriefLine> lines;
-		Look look;
-	}
-
-	static class BriefLine {
-		String tone, text;
-	}
-
-	/** {@code colors} is null for "plain": one plain colour for everything. */
-	static class Look {
-		String palette;
-		Map<String, String> colors;
-		/** The [Soulrend] tag's colour (hex, no '#'), or null for Soulrend gold. */
-		String tag;
-		/** Boards (event ids) whose chat stays out of the chatbox. */
-	}
-
-	/** Asked like the config (the brief is built from the same answer). Null on any failure. */
-	Brief fetchBrief() {
-		return isConfigured() ? getOrNull(authedRequest(configUrl("/api/plugin/brief")).get(), Brief.class) : null;
-	}
 
 	/**
 	 * Pings keep the push socket honest: without them a connection that died quietly (sleep, a Wi-Fi
@@ -1123,10 +1100,6 @@ public class BingoApiClient {
 		return RequestBody.create(isJpeg(b) ? JPEG : PNG, b);
 	}
 
-	/** POST /api/plugin/notify-prefs: the notify settings RuneLite used to hold, once. */
-	void postNotifyPrefs(JsonObject prefs) throws IOException {
-		postJson(configUrl("/api/plugin/notify-prefs"), obj("prefs", prefs), "Notify prefs", true);
-	}
 
 	/** A non-2xx answer, from any call: every refusal this client throws is one, so callers can go by {@link #code}. */
 	static class HttpStatusException extends IOException {
@@ -1179,7 +1152,6 @@ public class BingoApiClient {
 	// body and costs a few header bytes instead of the whole board. The roster gets its own cache so
 	// paging back and forth never evicts the polls.
 	final Map<String, Object[]> polls = etagCache(16);
-	final Map<String, Object[]> trackedTiles = etagCache(TileTracker.MAX_PINS);
 
 	/**
 	 * Where the last good config and board are saved between sessions (ResponseDiskCache). Null until
@@ -1398,23 +1370,9 @@ public class BingoApiClient {
 		return RequestBody.create(JSON, payload.toString());
 	}
 
-	/**
-	 * {@code GET /api/plugin/event/<id>/tile/<tileId>/progress} — every team's progress on one pinned
-	 * tile. Null on any failure. Blocking.
-	 */
+	/** Read pinned progress exclusively through the authenticated native board. */
 	TileTracker.Progress fetchTileProgress(int eventId, int tileId) {
-		if (productionMode()) return fetchSoulrendTileProgress(eventId, tileId);
-		if (!isConfigured() || eventId <= 0 || tileId <= 0) return null;
-		try {
-			return etagGet(clanUrl("/api/plugin/event/" + eventId + "/tile/" + tileId + "/progress"),
-				TileTracker.Progress.class, trackedTiles, "tile progress fetch", null);
-		} catch (HttpStatusException e) {
-			// The site answered "not on your boards" (or hidden): final, unlike a network blip.
-			return e.code == 410 && String.valueOf(e.getMessage()).contains("\"locked\"") ? TileTracker.Progress.LOCKED
-				: e.code == 404 || e.code == 403 || e.code == 410 ? TileTracker.Progress.GONE : null;
-		} catch (IOException | JsonParseException e) {
-			return null;
-		}
+		return fetchSoulrendTileProgress(eventId, tileId);
 	}
 
     /** Use only the bearer-scoped board, never the inherited rival-team endpoint. */
@@ -1495,58 +1453,6 @@ public class BingoApiClient {
 		});
 	}
 
-	/**
-	 * POST /api/plugin/hello — self-register as a guest clan member. Unauthenticated.
-	 * Returns {knownMember}. Never throws — failures become a null return + log.
-	 */
-	HelloResponse hello(String rsn) {
-		if (getApiUrl().isEmpty()) return null;
-		// The token rides along when we have one. This call has never REQUIRED it — anyone running the
-		// plugin may say hello — but on the canonical address, which names no clan, the token is the
-		// only thing left that can say which clan is being greeted. A site addressed by /c/<slug> or
-		// by an old per-clan hostname ignores it and answers exactly as before.
-		return getOrNull(publicRequest(clanUrl("/api/plugin/hello")).post(json(obj("rsn", rsn))), HelloResponse.class);
-	}
-
-	static class HelloResponse {
-		/** Null when the site does not say (it answers membership only to a signed-in caller). */
-		Boolean knownMember;
-		// WHICH CLAN ANSWERED, and about whom. "Tracked as a guest" is a claim about one person in one
-		// clan and the message named neither, so somebody in two clans could not tell a wrong answer
-		// from a surprising one.
-		String clanName;
-		/** 'member' | 'guest' on a seat that exists; null when the site made no seat. */
-		String seatKind;
-	}
-
-	/**
-	 * GET /api/plugin/me — "is my account token a site admin?" probe.
-	 *
-	 * Sends the per-user account token as a Bearer header. Returns true only on HTTP 200
-	 * (the site returns {isAdmin:true} for admins, 401 for non-admins / invalid tokens).
-	 * Tolerates network/parse failures by returning false — a hidden panel is the safe default.
-	 */
-	boolean fetchIsAdmin(String accountToken) {
-		if (getApiUrl().isEmpty() || accountToken == null || accountToken.isEmpty()) return false;
-		try {
-			return execute(readClient, tokenRequest("/api/plugin/me", accountToken).get(), (r, body) -> {
-				// 401 = this token's user isn't an admin (or the token is stale). Anything else is
-				// the site having a bad time. Logged either way: "the button vanished" is otherwise
-				// indistinguishable between the two, and one of them is worth retrying.
-				if (r.code() != 200) log.info("Admin probe: HTTP {}", r.code());
-				return r.code() == 200;
-			});
-		} catch (Exception e) {
-			log.info("Admin probe failed: {}", e.getMessage());
-			return false;
-		}
-	}
-
-
-	/** A clan-scoped request carrying an explicit account token (the admin probe). */
-	Request.Builder tokenRequest(String path, String accountToken) {
-		return plainRequest(clanUrl(path)).header("Authorization", "Bearer " + accountToken);
-	}
 
 
 	/**

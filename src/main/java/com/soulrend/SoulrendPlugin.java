@@ -189,8 +189,6 @@ public class SoulrendPlugin extends Plugin {
 	{
 		rules.floor = this::optimisticFloor; // event rules build on our own unconfirmed counts
 	}
-	/** moveNotifyPrefs ran (or is running) this session. */
-	volatile boolean notifyPrefsMoved;
 	/** Facts that need no screenshot, posted together a moment after the first. */
 	final JsonArray factQueue = new JsonArray();
 	/** Facts handed to a send that hasn't answered yet. Under the factQueue monitor. */
@@ -658,12 +656,6 @@ public class SoulrendPlugin extends Plugin {
 	static final int TICKS_PER_MINUTE = 100;
 	/** Play time pushes on a slow cadence — the number only ever climbs by one. */
 	static final int MINUTES_PER_PLAYTIME_PUSH = 10;
-	// Bumped whenever a shipped default changes in a way existing installs should adopt. RuneLite
-	// persists every setting the moment a plugin first runs, so a new default alone reaches nobody
-	// who has already used the plugin — the migration below is what actually moves them.
-	static final String CFG_DEFAULTS_VERSION = "configDefaultsVersion";
-	// 2: the notify settings moved to the site (moveNotifyPrefs).
-	static final int CURRENT_DEFAULTS_VERSION = 2;
 
 	/** The member's clan pick from the sidebar dropdown. "" (or absent) = Auto, let the site decide. */
 	static final String CFG_ACTIVE_CLAN = "activeClan";
@@ -847,30 +839,8 @@ public class SoulrendPlugin extends Plugin {
 	// (and by the site coming back). The 30s loop asks every tick; this decides whether to try.
 	final SyncBackoff proofBackoff = new SyncBackoff(30_000L, 300_000L);
 
-	// Hello/membership flow state
-	volatile Boolean knownMember; // null = unknown (signed out, or the site did not say), true = in clanMembers
-	volatile boolean helloSent;
-
-	// Admin-only clan-roster sync. Authenticated by the player's per-user account token
-	// (config.playerToken()) + their site admin role — verified once per login via GET /api/plugin/me
-	// (apiClient.fetchIsAdmin). There is no admin-link-code mechanism. When isAdmin is true the
-	// side panel renders a "Sync clan roster" button.
-	@Getter
-	volatile boolean isAdmin;
-	// One-shot guard so we only probe admin status once per login session.
-	volatile boolean adminProbeAttempted;
-	/**
-	 * The clan the {@link #isAdmin} answer belongs to.
-	 *
-	 * Authority is per clan on the site — being an admin of one confers nothing in another — so the
-	 * answer does not travel with the member when they switch. Without this, picking a clan you do
-	 * not administer keeps the Sync-roster button on screen, and clicking it collects a 403.
-	 */
-	volatile String adminAnswerFor = "";
-	/** When the last probe ran, so a failed one can be retried instead of costing the whole session. */
-	volatile long lastAdminProbeAt;
-	/** How often to re-ask while the answer is still "no". Cheap request, rare enough to be invisible. */
-	static final long ADMIN_REPROBE_MS = 5 * 60_000L;
+	/** Identity has been stamped for the current login; reset on logout or credential changes. */
+	volatile boolean identityStamped;
 	protected void startUp() {
 		// A capture cut short by the last shutdown must not keep every overlay hidden.
 		capturing = false;
@@ -992,7 +962,6 @@ public class SoulrendPlugin extends Plugin {
 			// rather than on the panel's next 15s poll.
 			executor.submit(() -> {
 				safely("refreshConfig", this::refreshConfig);
-				safely("probeAdmin", this::probeAdmin);
 				repaintSidebar();
 			});
 		}
@@ -1344,9 +1313,9 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 	static final Set<String> INTERNAL_STATE_KEYS = Set.of(
-			CFG_DEFAULTS_VERSION, CFG_FIRST_RUN_NUDGES, CFG_ANNOUNCED_ACCOUNTS,
+			CFG_FIRST_RUN_NUDGES, CFG_ANNOUNCED_ACCOUNTS,
 			CFG_COUNTER_EVENT, CFG_COUNTER_DEATHS, CFG_COUNTER_LOOTGP, "recapCounterPvpKills",
-			CFG_COUNTER_BIGHIT, CFG_COUNTER_MINUTES, CFG_COUNTER_CATASKS, "settingsMovedNoted");
+			CFG_COUNTER_BIGHIT, CFG_COUNTER_MINUTES, CFG_COUNTER_CATASKS);
 	// Per-RSN state keys are stored as "<prefix>:<rsn>".
 	static final List<String> INTERNAL_STATE_PREFIXES = List.of(
 			"vestigeRolls:", "pbSyncState:", "pbImportedFromRuneLite:");
@@ -1379,11 +1348,9 @@ public class SoulrendPlugin extends Plugin {
 
 		// Setup pasted mid-session (the typical first install: enable the plugin while
 		// logged in, then sign in or paste the Account Token): stamp the RSN/account hash and
-		// greet now, since no LOGGED_IN transition will fire to do it. Reset the admin
-		// probe so a new token gets re-checked. The single-threaded executor runs this
+		// refresh identity now, since no LOGGED_IN transition will fire to do it. The single-threaded executor runs this
 		// before the debounced refresh, so that refresh already carries the headers.
 		if ("playerToken".equals(key) && loggedIn() && execLive()) {
-			adminProbeAttempted = false;
 			setupWarned = false; // re-evaluate setup after a token edit
 			submit(this::stampIdentityAndGreet);
 		}
@@ -1658,7 +1625,7 @@ public class SoulrendPlugin extends Plugin {
 		// previous one's are worse than nothing (a 99 on the alt reads as a 99 already announced).
 		// A hop waits for maybeSettleStats: LOGGED_IN can still expose the old world's table.
 		if (on && !statsUnsettled) seedSkillLevels();
-		if (on && !helloSent) {
+		if (on && !identityStamped) {
 			// The name and account hash aren't populated at this transition. onGameTick stamps on the
 			// first tick that has both, usually the next one, instead of a blind three-second wait.
 			identityStampPending = true;
@@ -1689,19 +1656,13 @@ public class SoulrendPlugin extends Plugin {
 			// The next account's stats haven't been sent yet; what the client holds until then is
 			// either a placeholder or the previous account's.
 			unsettleStats();
-			helloSent = false;
+			identityStamped = false;
 			identityStampPending = false;
 			tileTracker.forAccount(-1);
 			repaintSidebar(); // drop "Track on screen" with the session
 			// Back at the login screen: the next LOGGED_IN really is a new session, and until it
 			// arrives we don't have one at all.
 			freshLoginPending = true;
-			// Membership is per-ACCOUNT: the next login may be an alt that's only a guest here, so drop
-			// the answer rather than let the sidebar rank clans on the previous account's standing.
-			knownMember = null;
-
-
-			adminProbeAttempted = false;
 			identityStampRetries = 0;
 			// Progress is per ACCOUNT: the next login may be an alt, whose quest points are not
 			// this one's — so the diff starts from nothing again.
@@ -1862,10 +1823,9 @@ public class SoulrendPlugin extends Plugin {
 		// they showed a bare title until the 30s poll. Re-read them now that the site knows who's asking.
 		safely("tileTracker", tileTracker::poll);
 		safely("restorePushes", () -> restorePushes(rsn, apiClient.getAccountHash()));
-		// The board and event are what the member is waiting for; show them before hello + admin.
+		// The board and event are what the member is waiting for; show them as soon as identity is resolved.
 		repaintSidebar();
-		sendHello();
-		safely("probeAdmin", this::probeAdmin);
+		identityStamped = true;
 		repaintSidebar();
 		checkSetup();
 		announceAccountOnce(rsn, accountHash);
@@ -2078,41 +2038,6 @@ public class SoulrendPlugin extends Plugin {
 		return " (" + BingoApiClient.CANONICAL_SITE.replaceFirst("^https?://", "") + ")";
 	}
 
-	void sendHello() {
-		if (helloSent) return;
-		var rsn = getLocalPlayerName();
-		// A placeholder name: not sent yet, the real name gets this session's hello. No URL: signed
-		// out, the plugin contacts nothing (BingoApiClient.configure).
-		if (placeholderName(rsn) || apiClient.getApiUrl().isEmpty()) return;
-		var resp = apiClient.hello(rsn);
-		helloSent = true;
-		if (resp == null) return;
-		// A clan learned after log in re-tickets the chat relay, or clan lines never reach its clan room.
-		// The site answers membership only to a signed-in caller; signed out mid-greeting, it is unknown.
-		var known = apiClient.needsSignIn() ? null : resp.knownMember;
-		if (!Objects.equals(known, knownMember)) pushSoon();
-		knownMember = known;
-		// The breadcrumb this decision never left. "Tracked as a guest" fired once against a clan the
-		// player holds a MEMBER seat in, and there was no way to tell which clan had answered or
-		// which character it had been asked about — so the message could not be checked, only
-		// believed. One line, at INFO, naming both.
-		log.info("Hello as '{}' -> clan '{}' seat={} knownMember={}",
-				rsn,
-				resp.clanName,
-				resp.seatKind != null ? resp.seatKind : "none",
-				known);
-		if (Boolean.FALSE.equals(known)) {
-			// NAME THE CLAN. Somebody who owns one clan and guests in another read "Tracked as a
-			// guest" as a claim about them, and it is a claim about them IN ONE CLAN — true there and
-			// irrelevant to the clan they run. Without the name it cannot be told apart from a wrong
-			// answer, which is exactly how it was read.
-			var where = empty(resp.clanName) ? "" : " in " + resp.clanName;
-			sendChatMessage("Tracked as a guest" + where
-					+ " — a clan admin can promote you to member on the site.");
-		}
-
-		sendBrief();
-	}
 
 	/**
 	 * Server-authoritative NPC loot (the in-game loot tracker's clientscript). The loot
@@ -3721,10 +3646,7 @@ public class SoulrendPlugin extends Plugin {
 				if (stash != null) stash.clearAll();
 			});
 
-			knownMember = null;
-			isAdmin = false;
-			// So a later sign-in greets again rather than assuming it already did.
-			helloSent = false;
+			identityStamped = false;
 			// Half-configured (URL but no token, or vice versa): nothing to fetch, but the panel
 			// still needs to re-evaluate its sign-in row against the new state.
 			repaintSidebar();
@@ -3913,26 +3835,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	// ─── Admin clan-roster sync (triggered from the in-game collection-log "Bingo" tab) ───
-	// Authenticated solely by the player's per-user account token (config.playerToken()) plus
-	// their site admin role. No admin-link-code mechanism exists anymore.
-	/**
-	 * Once per login, ask the site whether this account token belongs to an
-	 * admin (GET /api/plugin/me). On success, flip the isAdmin flag so the
-	 * in-game collection-log "Bingo" tab renders its admin-only "Sync clan
-	 * roster" button; otherwise it stays hidden. Guarded so it only probes when
-	 * both the player token and site URL are set, and only once per login
-	 * session.
-	 */
-	void probeAdmin() {
-		if (adminProbeAttempted) return;
-		var token = config.playerToken();
-		if (empty(token)) return;
-		adminProbeAttempted = true;
-		lastAdminProbeAt = now();
-		// Repaint the side panel so the admin button appears/disappears.
-		if (isAdmin != (isAdmin = apiClient.fetchIsAdmin(token))) repaintSidebar();
-	}
 
 	static boolean empty(String s) {
 		return s == null || s.isEmpty();
@@ -4191,25 +4093,8 @@ public class SoulrendPlugin extends Plugin {
 		var slug = fresh.activeClanSlug();
 		if (slug != null) apiClient.setResolvedClan(slug);
 		forgetAClanTheyAreNoLongerIn(fresh);
-		forgetAdminAnswerOnClanChange();
 	}
 
-	/**
-	 * Drop a cached "you are an admin" the moment we start addressing a different clan.
-	 *
-	 * The probe is answered once per session and a yes is never re-checked, which was right when a
-	 * deployment WAS a clan. It is not right now: the same token is an owner in one clan and a plain
-	 * member in the next, so an answer carried across a switch shows a button that cannot work.
-	 * Clearing it makes the ordinary re-probe ask again, against the clan we are actually addressing.
-	 */
-	void forgetAdminAnswerOnClanChange() {
-		var now = apiClient.getActiveClan();
-		if (now.equals(adminAnswerFor)) return;
-		adminAnswerFor = now;
-		isAdmin = false;
-		adminProbeAttempted = false;
-		lastAdminProbeAt = 0L; // ask immediately rather than waiting out the re-probe interval
-	}
 
 	/**
 	 * Drop a pick for a clan the member no longer has a seat in.
@@ -4248,7 +4133,6 @@ public class SoulrendPlugin extends Plugin {
 		// The sidebar renders from the config THIS class holds, so refreshing it before the new clan's
 		// config has landed re-renders the clan they just switched away from — a click that visibly
 		// does nothing, then quietly works fifteen seconds later. Fetch first, repaint second.
-		forgetAdminAnswerOnClanChange();
 		if (executor != null) executor.execute(() -> {
 			refreshConfig();
 			repaintSidebar();
@@ -4428,7 +4312,6 @@ public class SoulrendPlugin extends Plugin {
 			// keeps the last table (a blip must not stop tracking); the site rejects any tile it no longer has.
 			var table = fresh != null ? apiClient.fetchRules() : null;
 			if (table != null || fresh == null) rules.set(table);
-			moveNotifyPrefs(fresh);
 
 			// No board in the addressed clan (event: null). Boards elsewhere still ride the tracked lists
 			// and `boards`, and are tracked like any other; with none, tracking reflects that.
@@ -4475,7 +4358,6 @@ public class SoulrendPlugin extends Plugin {
 			// tiles going live mid-session via the periodic refresh. No-ops once sent.
 			maybeNudgeCaRepeatSetting();
 			maybeNudgeLootNotifications();
-			maybeReprobeAdmin();
 
 		} catch (IOException e) {
 			log.warn("Config refresh failed: {}", e.getMessage());
@@ -4491,39 +4373,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/**
-	 * Ask again whether this account is an admin, while the answer is still no.
-	 *
-	 * <p>The probe used to be strictly once per login, and it latched its "attempted" flag BEFORE the
-	 * request — so a site that was restarting at the three-second mark cost an admin their
-	 * "Sync clan roster" button for the entire session, with nothing in chat to say why. Re-asking
-	 * every few minutes costs one tiny request and heals that by itself. A yes is never re-checked;
-	 * losing admin mid-session is a logout-shaped problem, not a poll-shaped one.
-	 */
-	void maybeReprobeAdmin() {
-		if (isAdmin || !apiClient.isConfigured()) return;
-		var now = now();
-		if (now - lastAdminProbeAt < ADMIN_REPROBE_MS) return;
-		lastAdminProbeAt = now;
-		if (apiClient.fetchIsAdmin(config.playerToken())) {
-			isAdmin = true;
-			log.info("Admin confirmed on retry");
-		}
-	}
-
-	/**
-	 * Ask whether this account is an admin right now, skipping the re-probe interval — for the
-	 * sidebar's Refresh button. Off the EDT (the panel's worker calls it). Unlike the timed re-probe
-	 * it also takes a no: a member who clicks Refresh gets the site's current answer either way.
-	 */
-	void reprobeAdminNow() {
-		if (!apiClient.isConfigured()) return;
-		lastAdminProbeAt = now();
-		adminProbeAttempted = true;
-		var admin = apiClient.fetchIsAdmin(config.playerToken());
-		if (admin != isAdmin) log.info("Admin now {}", admin);
-		isAdmin = admin;
-	}
 
 	static boolean eventIsOver(EventInfo ev) {
 		if (ev == null) return false;
@@ -6220,33 +6069,6 @@ public class SoulrendPlugin extends Plugin {
 		return cfg == null || !config.shareActivity() ? null : cfg.me;
 	}
 
-	/**
-	 * Once per install: hand the notify settings RuneLite still holds to the site, which keeps them now
-	 * The site only fills a person who never saved any.
-	 */
-	void moveNotifyPrefs(PluginConfigResponse cfg) {
-		if (notifyPrefsMoved || cfg == null) return;
-		notifyPrefsMoved = true;
-		// Once per install: say where the settings went, or nobody finds them.
-		if (!"1".equals(cfgGet("settingsMovedNoted"))) {
-			cfgSet("settingsMovedNoted", "1");
-			whenLoggedIn(() -> sendChatMessage(Tone.INFO, "Your Discord post and screenshot privacy settings are on the Soulrend website now: Settings > Announcements. There's a link in the Soulrend panel's settings tab."));
-		}
-		if (String.valueOf(CURRENT_DEFAULTS_VERSION).equals(cfgGet(CFG_DEFAULTS_VERSION))) return;
-		var o = new JsonObject();
-		for (var k : new String[]{"notifyRareDrops", "rareDropMinValue", "rareDropMinRarity", "lootKeyMinValue", "notifyPets",
-			"notifyDeaths", "deathMessage", "notifyClogSlots", "notifyLevelUps", "notifyDiaries", "caMinTaskTier",
-			"questAnnounce", CFG_DEFAULTS_VERSION}) {
-			var val = cfgGet(k);
-			if (val != null) o.addProperty(k, val);
-		}
-		try {
-			apiClient.postNotifyPrefs(o);
-			configManager.setConfiguration("soulrendbingo", CFG_DEFAULTS_VERSION, CURRENT_DEFAULTS_VERSION);
-		} catch (IOException e) {
-			notifyPrefsMoved = false; // the next config refresh tries again
-		}
-	}
 
 	// A stalled capture must not stall the notification: frames normally arrive within ~50ms,
 	// so a few seconds of grace is already generous before posting without the screenshot.
@@ -6431,8 +6253,7 @@ public class SoulrendPlugin extends Plugin {
 		sendChatLine("Soulrend", message, tone, null);
 	}
 
-	/** How Soulrend lines are coloured; replaced by the site's look with each login brief. */
-	volatile ChatPalette chatPalette = ChatPalette.SOULREND;
+	final ChatPalette chatPalette = ChatPalette.SOULREND;
 
 	private static BufferedImage scaled(BufferedImage src, int w, int h, Object how, int type) {
 		var img = new BufferedImage(w, h, type);
@@ -6443,26 +6264,6 @@ public class SoulrendPlugin extends Plugin {
 		return img;
 	}
 
-	/** The site's chat look: line colours and the [Soulrend] tag's colour. */
-	void adoptLook(BingoApiClient.Look l) {
-		chatPalette = ChatPalette.from(l.palette, l.colors);
-		chatTag = l.tag != null && ChatPalette.HEX.matcher(l.tag).matches() ? l.tag : null;
-	}
-
-	volatile String chatTag;
-
-	void refreshLook() {
-		var b = apiClient.fetchBrief();
-		if (b != null && b.look != null) adoptLook(b.look);
-	}
-
-	/** The login brief (site lib/chatBrief): where this character stands, in a line or two. */
-	void sendBrief() {
-		var b = apiClient.fetchBrief();
-		if (b == null) return;
-		if (b.look != null) adoptLook(b.look);
-		if (b.lines != null) for (var l : b.lines) if (l != null && l.text != null) sendChatMessage(Tone.of(l.tone), l.text);
-	}
 
 
 	/** {@code lead}: markup already made safe (a coloured name, an icon) before the message's own colour. */
@@ -6484,7 +6285,7 @@ public class SoulrendPlugin extends Plugin {
 			var opaque = opaqueChatbox();
 			// The tag's colour is the site's (Settings > In-game chat), else Soulrend gold; plain text white.
 			var own = opaque ? "000000" : "ffffff";
-			var prefix = chatTag != null ? chatTag : opaque ? "7a5600" : "ffd700";
+			var prefix = opaque ? "7a5600" : "ffd700";
 			// Every colour in the line, whoever chose it, readable on this chatbox (ChatPalette.readable).
 			var line = ChatPalette.readable("<col=" + prefix + ">[" + clean(tag) + "]</col> "
 					+ (lead != null ? lead + " " : "") + "<col=" + chatPalette.text(tone, own, opaque) + ">" + safe + "</col>"

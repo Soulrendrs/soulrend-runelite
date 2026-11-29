@@ -117,15 +117,6 @@ public class SoulrendSidebarDataSource {
 	 * Re-read the config if it's stale (always, on a clicked Refresh — often someone was just made a
 	 * clan admin, so ask about that now too). Blocking; the panel calls it off the EDT.
 	 */
-	void refreshConfig(boolean force) {
-		withPlugin(p -> {
-			p.refreshConfigForSidebar(force);
-			if (force) {
-				p.reprobeAdminNow();
-				p.refreshLook();
-			}
-		});
-	}
 
 	/**
 	 * Is the place the site answered for a creator space (a streamer's events, no in-game clan)? The
