@@ -7,8 +7,7 @@ import net.runelite.client.ui.overlay.components.*;
 
 /**
  * The starting shot, on screen from the whistle until it's filed: where to stand and the same live
- * checks the sidebar card shows, then a short "you're tracked" before it gets out of the way. Shares
- * its toggle with the arrow to the spot (config startSpotGuide).
+ * checks the sidebar card shows, then a short "you're tracked" before it gets out of the way.
  */
 class StartProofOverlay extends OverlayPanel {
 	/** How long "you're tracked" stays up once the shot is filed. */

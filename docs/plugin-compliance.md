@@ -139,3 +139,11 @@ delta, and a redacted screenshot if appropriate.
 - Record failures by detector; keep unverified detectors unavailable.
   Only the owner can authorize rollout after these checks, and only
   RuneLite reviewers can approve a Hub submission.
+
+## Wave 5 — initial physical cleanup (2026-11-29)
+
+Wave 4A and 4B were merged in website PRs #430/#429/#431 and plugin PRs #83/#82. The native authenticated WebSocket invalidation path is distinct from retired Anvil transport. Starting-location map markers, hint arrows and Shortest Path messaging have been removed; the existing baseline/session logic is retained pending the full dependency review. Legacy supporter synchronization and its specific tests are removed. Remaining inherited formatter helpers still need dependency cleanup. Remaining legacy frame callers use copied-frame masking rather than live chat-widget writes. This is not a guarantee of complete masking: fixed, resizable, stretched, private messages, prompt changes and frame/layout races require live acceptance.
+
+Current references: https://secure.runescape.com/m=news/third-party-client-guidelines?oldschool=1 ; https://legal.jagex.com/docs/rules/macro-and-client-features-not-permitted ; https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features ; https://github.com/runelite/runelite/wiki/Plugin-Hub-Review ; https://github.com/runelite/plugin-hub/blob/master/README.md . Passive completed-event observations must not predict attacks, automate input, collect other-player data or modify core game UI. Network access, configurable objective selectors and evidence handling require reviewer assessment. The owner confirms redistribution rights for all four existing WAV files; preserve them unchanged. Retain authorization records for any reviewer request. This supersedes the earlier unresolved owner-confirmation status, not official reviewer approval.
+
+Outstanding: physical cleanup of remaining dormant endpoints, settings, fixtures and assets; account/queue revocation and retention review; live WebSocket and detector acceptance; official Hub packager/verifier. No submission without owner authorization.

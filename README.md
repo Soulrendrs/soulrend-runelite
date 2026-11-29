@@ -4,7 +4,7 @@
 
 Official RuneLite companion for the [Soulrend Bingo Portal](https://soulrend.events).
 
-> **Status: development foundation.** The plugin has not been released, tested against production, or submitted to the RuneLite Plugin Hub. Do not install a development build expecting working Soulrend authentication or proof submission.
+> **Status: pre-release.** Account linking and objective tracking are implemented; detector rollout depends on server capabilities. Manual gameplay/privacy validation and official Plugin Hub review are outstanding.
 
 ## Soulrend account and RuneScape character
 
@@ -12,13 +12,13 @@ Device approval connects RuneLite to your Soulrend website account. The sidebar 
 
 ## Automatic bingo evidence
 
-Connecting to soulrend.events sends your IP address, installation metadata and linked character/bingo data. In the connection dialog, **Enable** connects with automatic bingo evidence, **Disable screenshots** connects without automatic bingo evidence, and **Cancel** leaves the connection unchanged. Other separately configured screenshot features retain their own settings. Evidence is disabled by default and requires explicit consent for the connected session; existing installations must review screenshot privacy once. Enabled evidence sends screenshots of matching objective activity to soulrend.events for event review. Visible chat may appear in screenshots. You can disable the feature in RuneLite settings; previously queued evidence may retry when re-enabled. Soulrend is an external service not controlled or verified by RuneLite developers.
+Connecting to soulrend.events sends your IP address, installation metadata and linked character/bingo data. In the connection dialog, **Enable** connects with automatic bingo evidence, **Disable screenshots** connects without automatic bingo evidence, and **Cancel** leaves the connection unchanged. Other separately configured screenshot features retain their own settings. Evidence is disabled by default and requires explicit consent for the connected session; existing installations must review screenshot privacy once. Enabled evidence sends screenshots of matching objective activity to soulrend.events for event review. Automatic evidence attempts to redact chat, private messages, typed input and prompts in a copy of the game frame. Redaction across client layouts and scaling modes still requires live verification; other visible player information may remain. You can disable the feature in RuneLite settings; previously queued evidence may retry when re-enabled. Soulrend is an external service not controlled or verified by RuneLite developers.
 
 ## Bingo completion popups
 
 The separate **Evidence capture popup** setting is off by default and only changes the live notification, not the upload preference. Confirmed objective and team-completion notifications remain independent.
 
-RuneLite shows confirmed completions for your active team boards in the in-game banner. Use **My tile popups** and **Team completion popups** in Soulrend's Bingo settings to control them. The first board read after sign-in establishes a silent baseline. Approval and official stat credit are picked up on the next background poll.
+RuneLite shows confirmed completions for your active team boards in the in-game banner. Use **My tile popups** and **Team completion popups** in Soulrend's Bingo settings to control them. The first board read after sign-in establishes a silent baseline. The first-party live connection invalidates the board and triggers an authenticated refresh; polling remains the fallback. Official scoring and moderation remain on the website.
 
 ## Architecture
 
@@ -30,15 +30,11 @@ This project is being adapted from [AhmedFathy2001/anvil-plugin](https://github.
 
 The Soulrend plugin uses its own plugin identity, configuration namespace (`soulrendbingo`), credential storage and proof queue. Anvil settings must not be imported or modified.
 
-## Development roadmap
+## Supported event experience
 
-1. Import and isolate the Java plugin source with the original BSD license.
-2. Establish CI and a no-Anvil-network regression gate.
-3. Implement Soulrend device authentication and event discovery with the Django backend.
-4. Add safe live board display, screenshot proofs, retries, and XP/KC telemetry without bypassing official WOM scoring.
-5. Verify with actual RuneLite and apply to the Plugin Hub.
+The sidebar shows your eligible boards and team progress, including advanced objective requirements. Pin objectives in movable overlays; local session counts and pending proof are not official scores. Item, NPC, combat achievement, supported combat and activity observations are capability-gated, and manual proof remains available on the website. Four bundled notification sounds work without downloads. Event highlights and recaps are scoped by the server. See [compliance preparation](docs/plugin-compliance.md) for limitations and release checks.
 
-Backend integration design: [soulrend-bingos/docs/runelite-plugin-integration.md](https://github.com/Soulrendrs/soulrend-bingos/blob/main/docs/runelite-plugin-integration.md) (pending review/merge).
+Backend integration design: [soulrend-bingos/docs/runelite-plugin-integration.md](https://github.com/Soulrendrs/soulrend-bingos/blob/main/docs/runelite-plugin-integration.md).
 
 The bingo start reminder is a local **Soulrend Events** banner. The plugin does not relay player chat or sync collection logs. Use RuneProfile for collection-log data.
 

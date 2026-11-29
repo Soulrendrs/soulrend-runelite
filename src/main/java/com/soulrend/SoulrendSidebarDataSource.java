@@ -131,11 +131,6 @@ public class SoulrendSidebarDataSource {
 		return fromPlugin(SoulrendPlugin::autoStartShotEnabled, false);
 	}
 
-	/** Ask Shortest Path for a route to the starting shot's spot. */
-	void routeToStartSpot() {
-		withPlugin(SoulrendPlugin::routeToStartSpot);
-	}
-
 	/**
 	 * Whether this event's tiles can be pinned as in-game widgets: it is one of the live boards you're
 	 * playing, or one still waiting to start (pinned early, it counts down and goes live at the whistle).

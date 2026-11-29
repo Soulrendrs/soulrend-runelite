@@ -108,8 +108,6 @@ public class SoulrendPlugin extends Plugin {
 	// change, and a (re)connect sends the team's view at once — so this is only a long safety net.
 	static final long PUSH_FALLBACK_MS = 600_000L;
 	@Inject
-	StartSpotMarker startSpotMarker;
-	@Inject
 	StartProofOverlay startProofOverlay;
 
 	@Inject
@@ -1308,7 +1306,6 @@ public class SoulrendPlugin extends Plugin {
 		overlayManager.remove(clogBanner);
 		tileTracker.shutDown();
 		overlayManager.remove(startProofOverlay);
-		clientThread.invokeLater(startSpotMarker::clear);
 		if (sidebarNavButton != null) {
 			clientToolbar.removeNavigation(sidebarNavButton);
 			sidebarNavButton = null;
@@ -1725,9 +1722,6 @@ public class SoulrendPlugin extends Plugin {
 		startProofStillTicks = here != null && here.equals(startProofPosition) ? startProofStillTicks + 1 : 0;
 		startProofPosition = here;
 		maybeAutoStartProof(here);
-		var cfgNow = pluginConfig;
-		var sp = cfgNow == null ? null : cfgNow.startProof;
-		startSpotMarker.update(here != null && config.startSpotGuide() && cfgNow != null ? StartSpotMarker.target(sp) : null, sp != null ? sp.location : null);
 		resolveDuplicateScroll();
 		flushModeLines();
 		// Play time for the recap. Counted from ticks rather than wall-clock so it measures time
@@ -3350,10 +3344,11 @@ public class SoulrendPlugin extends Plugin {
 					// The at-moment frame; the flush shot lands once floor loot has settled.
 					burst = new PendingSubmission();
 					factBurstFrame = null;
-					var show = hideChatForShot();
+					var masks = evidenceMasks();
+					int width = client.getCanvasWidth(), height = client.getCanvasHeight();
 					drawManager.requestNextFrameListener(img -> {
-						factBurstFrame = (BufferedImage) img;
-						if (show != null) clientThread.invokeLater(show);
+						if (img instanceof BufferedImage)
+							factBurstFrame = EvidenceFramePrivacy.redact((BufferedImage) img, masks, width, height);
 					});
 				}
 				factBurst.add(fact);
@@ -4497,14 +4492,6 @@ public class SoulrendPlugin extends Plugin {
 		return startProofFiledAt;
 	}
 
-	/** The sidebar's "Route me there": hand the start spot to Shortest Path, if it's installed. */
-	void routeToStartSpot() {
-		if (BingoApiClient.productionMode()) return; // inherited functionality is not part of Soulrend bingo
-		var cfg = pluginConfig;
-		var target = cfg == null ? null : StartSpotMarker.target(cfg.startProof);
-		clientThread.invokeLater(() -> startSpotMarker.route(target));
-	}
-
 	/**
 	 * Whether a character is logged in. A pinned tile is a widget over the GAME, so there is nothing to
 	 * pin it to at the login screen — and pinning there would file it under whatever board the last
@@ -5076,12 +5063,6 @@ public class SoulrendPlugin extends Plugin {
 
 	boolean opaqueChatbox() {
 		return !client.isResized() || client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) == 0;
-	}
-
-	@Subscribe
-	void onBeforeRender(BeforeRender event) {
-		// Preserve the legacy screenshot privacy path, not game-name painting.
-		if (shotsPending > 0) hideShotRows();
 	}
 
 	/** Config-poll thread only — never the client thread: it may hit disk and the network. */
@@ -7441,93 +7422,26 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 	/**
-	 * Client thread: the chat this person's screenshot privacy leaves out (site, me.hide; PMs alone
-	 * until it answers) hidden for the next frame: the split-PM box, and each chatbox row whose sender
-	 * column is of a hidden kind. Game messages and broadcasts have no sender column, so they stay.
-	 * Returns how to show them again, or null.
-	 */
-	Runnable hideChatForShot() {
-		if (BingoApiClient.productionMode()) return null;
-		var cfg = pluginConfig;
-		int mask = ChatFlair.hideMask(cfg == null || cfg.me == null ? null : cfg.me.hide);
-		if (mask == 0 || !client.isClientThread()) return null;
-		shotMask = mask;
-		hideShotRows();
-		// Shared across overlapping shots: rows come back only when the last pending shot has its frame, so
-		// one shot's restore can't un-hide a row another shot still needs hidden.
-		shotsPending++;
-		return () -> {
-			if (--shotsPending > 0) return;
-			shotsPending = 0;
-			// Only a widget still on its line: one the game re-laid out since would show a stale rank icon on another row.
-			shotHidden.forEach((w, t) -> w.setHidden(w.getText() != t && w.isHidden()));
-			shotHidden.clear();
-		};
-	}
-
-	/** Client thread: hide the rows (and split-PM box) the current shot mask covers; remembered for the restore. */
-	void hideShotRows() {
-		int mask = shotMask;
-		List<Widget> hid = new ArrayList<>();
-		var pm = (mask & ChatFlair.PM) != 0;
-		var split = pm ? client.getWidget(InterfaceID.PmChat.CONTAINER) : null;
-		if (split != null && !split.isHidden()) hid.add(split);
-		// A PM being typed: "Enter message to send to Name" and the text so far.
-		var ask = pm ? client.getWidget(InterfaceID.Chatbox.MES_TEXT) : null;
-		if (ask != null && !ask.isHidden() && ask.getText() != null && ask.getText().startsWith("Enter message to send to")) {
-			// The whole prompt layer: the typed text isn't one fixed child.
-			var layer = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
-			hid.add(layer != null && !layer.isHidden() ? layer : ask);
-		}
-		var area = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);
-		var lines = area == null || area.isHidden() ? null : area.getDynamicChildren();
-		if (lines != null) {
-			ClanChannel c = client.getClanChannel(), g = client.getClanChannel(ClanID.GROUP_IRONMAN);
-			var fc = client.getFriendsChatManager();
-			String clan = c == null ? null : c.getName(), group = g == null ? null : g.getName();
-			String channel = fc == null ? null : fc.getName(), me = getLocalPlayerName();
-			IntUnaryOperator x = j -> lines[j].getOriginalX(), y = j -> lines[j].getOriginalY();
-			IntFunction<String> shown = j -> lines[j] == null || lines[j].isHidden() ? null : lines[j].getText();
-			Set<Integer> rows = new HashSet<>();
-			for (int i = 0; i < lines.length; i++) {
-				var t = shown.apply(i);
-				if (t != null && t.indexOf(':') >= 0 && (ChatFlair.chatKind(t, clan, group, channel, me) & mask) != 0
-						&& ChatFlair.senderColumn(i, lines.length, x, y, shown)) rows.add(lines[i].getOriginalY());
-			}
-			if (!rows.isEmpty()) for (var w : lines) if (w != null && !w.isHidden() && rows.contains(w.getOriginalY())) hid.add(w);
-		}
-		for (var w : hid) {
-			w.setHidden(true);
-			shotHidden.put(w, w.getText());
-		}
-	}
-
-	int shotMask;
-
-	/** Client thread: the chat rows hidden for screenshots still waiting for their frame, and how many wait. */
-	final Map<Widget, String> shotHidden = new HashMap<>();
-	int shotsPending;
-
-	/**
-	 * The next frame, with this person's hidden chat left out (hideChatForShot), handed to {@code work}
-	 * on the executor. Asked for on the client thread, so the hide and the request land between frames.
-	 */
-	/**
 	 * Capture automatic evidence without altering live game widgets. Redact chat surfaces in a
 	 * copy, including the full scroll area, rather than attempting to classify each changing line.
 	 */
+	private List<Rectangle> evidenceMasks() {
+		var masks = new ArrayList<Rectangle>();
+		var split = client.getWidget(InterfaceID.PmChat.CONTAINER);
+		if (split != null && !split.isHidden()) masks.add(split.getBounds());
+		var area = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);
+		if (area != null && !area.isHidden()) masks.add(area.getBounds());
+		var input = client.getWidget(InterfaceID.Chatbox.INPUT);
+		if (input != null && !input.isHidden()) masks.add(input.getBounds());
+		var prompt = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
+		if (prompt != null && !prompt.isHidden()) masks.add(prompt.getBounds());
+		return masks;
+	}
+
 	void onEvidenceFrame(Consumer<BufferedImage> work) {
 		clientThread.invoke(() -> {
 			if (!execLive() || drawManager == null) return;
-			var masks = new ArrayList<Rectangle>();
-			var split = client.getWidget(InterfaceID.PmChat.CONTAINER);
-			if (split != null && !split.isHidden()) masks.add(split.getBounds());
-			var area = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);
-			if (area != null && !area.isHidden()) masks.add(area.getBounds());
-			var input = client.getWidget(InterfaceID.Chatbox.INPUT);
-			if (input != null && !input.isHidden()) masks.add(input.getBounds());
-			var prompt = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
-			if (prompt != null && !prompt.isHidden()) masks.add(prompt.getBounds());
+			var masks = evidenceMasks();
 			int width = client.getCanvasWidth(), height = client.getCanvasHeight();
 			drawManager.requestNextFrameListener(image -> {
 				if (!execLive() || !(image instanceof BufferedImage)) return;
@@ -7542,16 +7456,18 @@ public class SoulrendPlugin extends Plugin {
 
 	void onNextFrame(Consumer<BufferedImage> work, Runnable dead) {
 		clientThread.invoke(() -> {
-			var show = hideChatForShot();
+			var masks = evidenceMasks();
+			int width = client.getCanvasWidth(), height = client.getCanvasHeight();
 			drawManager.requestNextFrameListener(image -> {
 				capturing = false;
-				if (show != null) clientThread.invokeLater(show);
-				if (!execLive()) {
+				var redacted = image instanceof BufferedImage
+					? EvidenceFramePrivacy.redact((BufferedImage) image, masks, width, height) : null;
+				if (redacted == null || !execLive()) {
 					if (dead != null) dead.run();
 					return;
 				}
 				try {
-					executor.submit(() -> work.accept((BufferedImage) image));
+					executor.submit(() -> work.accept(redacted));
 				} catch (RejectedExecutionException e) {
 				}
 			});

@@ -8,8 +8,7 @@ import java.util.function.*;
 /**
  * Soulrend Supporters' colours on their names in normal game chat. The
  * site hands the whole list over and names are matched here, locally: the plugin never tells the site
- * whose messages it saw. The list is versioned: socket deltas (ChatFlairSync) move it one version at a
- * time, and a whole download is only for a version it can't reach that way.
+ * whose messages it saw. Retained legacy formatting helpers have no supporter synchronization.
  *
  * <p>Held compact for a list of hundreds of thousands: sorted names, each with a char index into a
  * small palette of looks, looked up by binary search. Replaced whole on every change (copy-on-write),

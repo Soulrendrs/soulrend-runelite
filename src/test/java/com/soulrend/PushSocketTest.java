@@ -117,7 +117,7 @@ public class PushSocketTest
 
 		push.onMessage(api.opened.get(0), "{\"t\":\"hello\"}");
 		assertTrue(push.live());
-		// Passed on too: on (re)connecting the plugin checks its Supporter list version (ChatFlairSync).
+		// The hello message is also delivered to the listener.
 		assertEquals(1, heard.size());
 		assertEquals("hello", heard.get(0).get("t").getAsString());
 		push.onMessage(api.opened.get(0), "{\"t\":\"tile\",\"eventId\":5,\"tileId\":9}");

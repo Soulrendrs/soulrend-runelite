@@ -119,7 +119,7 @@ public interface SoulrendConfig extends Config {
 		// No longer names a folder to drop files into. The clips live in the plugin's own directory
 		// now, which is not somewhere to send people rummaging — "Add sounds" copies them in, and
 		// "Copy folder path" in the same panel hands over the location for anyone who wants it.
-		description = "Play your banner and mission clips (added from the Soulrend side panel); off silences both.",
+		description = "Enable Soulrend notification sounds.",
 		position = 5,
 		section = "bingoSection"
 	)
@@ -168,7 +168,7 @@ public interface SoulrendConfig extends Config {
 	@ConfigItem(
 		keyName = "startSpotGuide",
 		name = "Starting shot guide",
-		description = "While a starting shot is owed: an on-screen card with its checks, a hint arrow and a world map pin to the spot. Gone once it's filed.",
+		description = "Show the legacy starting-shot checklist if available. No navigation or hint arrows.",
 		position = 9,
 		section = "bingoSection"
 	)

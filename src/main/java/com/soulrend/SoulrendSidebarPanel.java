@@ -2358,11 +2358,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		});
 		addAll(card, gap(6), take);
 
-		if (proof.spot != null) {
-			card.add(gap(4));
-			card.add(fullWidthButton("Route me there", "Draws the way there with the Shortest Path plugin, if you have it",
-				data::routeToStartSpot));
-		}
 
 		return card;
 	}
