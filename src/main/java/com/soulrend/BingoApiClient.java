@@ -358,7 +358,13 @@ public class BingoApiClient {
     static final class TeamNote {
         String author, body;
     }
+    static final class TrackingExplanation {
+        String method, summary, source, activity, difficulty;
+        Integer quantity, item_id, max_duration_cs, min_raid_level;
+        Boolean own_deathless;
+    }
     static final class BoardTile {
+        TrackingExplanation tracking;
         List<TeamAssignment> assignments;
         List<TeamNote> team_notes;
         java.util.List<ObjectiveStage> composition;

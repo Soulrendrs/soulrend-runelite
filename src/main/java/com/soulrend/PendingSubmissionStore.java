@@ -42,6 +42,7 @@ public class PendingSubmissionStore {
         String activityEpoch;
         String combatFact;
         String evidenceName;
+        transient String verificationCodeword; // Already baked into the image; no need to retain separately.
         String objectiveName;
         String evidenceIconPath;
         int evidenceId;

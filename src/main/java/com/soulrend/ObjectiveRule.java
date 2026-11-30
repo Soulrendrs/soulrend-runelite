@@ -16,7 +16,7 @@ class ObjectiveRule {
     String kind;
     Integer item_id, quantity, task_id, npc_id;
     int[] npc_ids;
-    String source, task_name, npc_name, objective_name, icon_path;
+    String source, task_name, npc_name, objective_name, icon_path, verification_codeword;
     boolean allow_repeat;
     JsonElement strategy, scope, target, items, item_ids;
     boolean note_aliases; // server-owned capability, absent on older deployments

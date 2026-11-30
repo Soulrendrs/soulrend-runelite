@@ -1291,6 +1291,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
         String collaboration = collaborationProgressText(tile);
         if (collaboration != null) text += "\n" + collaboration;
         if (hasPersonalProgress(tile)) text += "\n" + personalProgressText(tile);
+        if (tile.tracking != null && tile.tracking.summary != null) {
+            var tracking = tile.tracking;
+            text += "\n\nHow it counts:\n" + tracking.summary;
+            if (tracking.quantity != null) text += "\nRequired: " + tracking.quantity;
+            if (tracking.source != null) text += "\nSource: " + tracking.source;
+            if (tracking.activity != null) text += "\nActivity: " + tracking.activity;
+            if (tracking.difficulty != null) text += "\nDifficulty: " + tracking.difficulty;
+            if (tracking.max_duration_cs != null) text += "\nMaximum time: " + tracking.max_duration_cs / 100.0 + " seconds";
+            if (tracking.min_raid_level != null) text += "\nMinimum raid level: " + tracking.min_raid_level;
+            if (Boolean.TRUE.equals(tracking.own_deathless)) text += "\nDeathless required";
+        }
         if (tile.description != null && !tile.description.isBlank()) text += "\n\n" + tile.description;
         if (tile.notes != null && !tile.notes.isBlank()) text += "\n\nNotes: " + tile.notes;
         if (tile.assignments != null && !tile.assignments.isEmpty()) {

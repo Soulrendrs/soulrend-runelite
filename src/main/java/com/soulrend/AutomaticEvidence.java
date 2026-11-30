@@ -78,6 +78,10 @@ final class AutomaticEvidence {
     private final AtomicBoolean flushAgain = new AtomicBoolean();
     private volatile BoardRules rules;
     private volatile long uploadRetryAfter;
+    private final DuplicateHints duplicateHints = new DuplicateHints();
+    private String previousHealth, healthScope; // client thread only
+    private boolean wasTracking;
+    private long nextHealthCheck;
     // Sync runs on the worker. Bound retries for missing portraits; capture never waits for a fetch.
     private final Map<String, Long> portraitAttempts = new LinkedHashMap<String, Long>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Long> entry) {
@@ -349,6 +353,7 @@ final class AutomaticEvidence {
     private final ActivityRuleEpochs activityEpochs = new ActivityRuleEpochs();
 
     void clearActivityObservations() {
+        duplicateHints.clear();
         activityEpochs.invalidate();
     }
 
@@ -631,15 +636,76 @@ final class AutomaticEvidence {
         capture(snapshot, captures);
     }
 
+    void observeDuplicateSource(String npc) {
+        if (ready() != null && plugin.config.saveUncertainEvidence())
+            duplicateHints.npc(plugin.getLocalPlayerName(), plugin.apiClient.playerToken, plugin.client.getTickCount(), npc);
+    }
+
+    void observeDuplicateSkill(String skill) {
+        if (ready() != null && plugin.config.saveUncertainEvidence())
+            duplicateHints.skill(plugin.getLocalPlayerName(), plugin.apiClient.playerToken, plugin.client.getTickCount(), skill);
+    }
+
+    void saveDuplicateSignal(boolean pet) {
+        var snapshot = ready();
+        if (snapshot == null || !plugin.config.saveUncertainEvidence()) return;
+        String candidate = duplicateHints.infer(snapshot.character, plugin.apiClient.playerToken,
+            plugin.client.getTickCount(), pet);
+        String kind = pet ? "Duplicate pet" : "Duplicate Champion's scroll";
+        saveUncertainSignal(kind + (candidate == null ? " — identify manually" :
+            " — possible " + candidate + " (manual verification required)"));
+    }
+
+    void checkTrackingHealth() {
+        long now = System.currentTimeMillis();
+        if (now < nextHealthCheck) return;
+        nextHealthCheck = now + 3000;
+        if (!plugin.loggedIn() || plugin.apiClient == null) {
+            wasTracking = false;
+            previousHealth = healthScope = null;
+            return;
+        }
+        String scope = DiskFiles.fingerprint(plugin.apiClient.playerToken) + ":" + plugin.getLocalPlayerName();
+        if (!java.util.Objects.equals(scope, healthScope)) {
+            healthScope = scope;
+            previousHealth = null;
+            wasTracking = false;
+        }
+        var snapshot = rules;
+        String reason;
+        if (plugin.apiClient.needsSignIn()) reason = "Sign in again";
+        else if (plugin.apiClient.isAccountPaused()) reason = "Tracking paused for this character";
+        else if (!enabled()) reason = "Automatic evidence disabled or consent required";
+        else if (plugin.statsAreArtificial()) reason = "This world is not eligible";
+        else if (snapshot == null || now >= snapshot.expires) reason = "No fresh authorized objective rules — check connection";
+        else if (snapshot.pending + queuedThisSync.get() >= MAX_PENDING_FOR_SESSION) reason = "Evidence queue full — waiting for upload";
+        else if (snapshot.events.stream().anyMatch(event -> event != null && "active".equals(event.status)
+                 && !snapshot.reachable.contains(event.id))) reason = "Some active bingo rules unavailable — check eligibility or server";
+        else if (snapshot.matches.isEmpty()) reason = null; // No objectives is normal.
+        else reason = null;
+        if (reason == null && snapshot != null && !snapshot.matches.isEmpty()) {
+            if (previousHealth != null && wasTracking) trackingBanner("Tracking restored");
+            wasTracking = true;
+        } else if (wasTracking && reason != null && !reason.equals(previousHealth)) {
+            trackingBanner(reason);
+        }
+        previousHealth = reason;
+    }
+
+    private void trackingBanner(String reason) {
+        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card("tracking-health", "Tracking status",
+            "Soulrend Events", reason, false, () -> {}, 0, null, null));
+    }
+
     void saveUncertainSignal(String reason) {
         var snapshot = ready();
         if (snapshot == null || !plugin.config.saveUncertainEvidence()) return;
         // Only active authorized events with a drop/acquisition rule. Never
         // guess an item, target tile, quantity credit or team from an ambiguous signal.
-        var events = new java.util.LinkedHashSet<Integer>();
+        var events = new java.util.LinkedHashMap<Integer, String>();
         for (var match : snapshot.matches) {
             if ("drop".equals(match.rule.kind) || "gain".equals(match.rule.kind) || match.rule.isItemBatch())
-                events.add(match.event);
+                events.put(match.event, match.rule.verification_codeword);
         }
         if (events.isEmpty()) return;
         long at = System.currentTimeMillis();
@@ -647,8 +713,7 @@ final class AutomaticEvidence {
             if (!plugin.config.saveUncertainEvidence() || !sameConsent(snapshot.session, snapshot.character,
                     snapshot.consent, snapshot.evidenceGeneration)) return;
             try {
-                byte[] screenshot = SoulrendPlugin.jpeg(image);
-                for (int event : events) {
+                for (var event : events.entrySet()) {
                     if (!plugin.config.saveUncertainEvidence() || !sameConsent(snapshot.session, snapshot.character,
                             snapshot.consent, snapshot.evidenceGeneration)) break;
                     var proof = new PendingSubmission();
@@ -656,13 +721,15 @@ final class AutomaticEvidence {
                     proof.runeliteSession = snapshot.session;
                     proof.consentMarker = snapshot.consent;
                     proof.capturedRsn = snapshot.character;
-                    proof.eventId = event;
+                    proof.eventId = event.getKey();
+                    proof.verificationCodeword = event.getValue();
                     proof.tileId = 0;
                     proof.amount = 1;
                     proof.timestamp = at;
                     proof.evidenceKind = "uncertain";
                     proof.manualOnly = true;
                     proof.manualReason = reason;
+                    byte[] screenshot = SoulrendPlugin.jpeg(EvidenceCaptureCard.stamp(image, at, event.getValue(), event.getKey()));
                     if (plugin.pendingSubmissionStore.save(proof, screenshot) != null
                             && !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration))
                         plugin.pendingSubmissionStore.remove(proof);
@@ -702,6 +769,7 @@ final class AutomaticEvidence {
         pending.evidenceRepeat = repeat;
         pending.label = "Bingo evidence";
         pending.objectiveName = match.rule.objective_name;
+        pending.verificationCodeword = match.rule.verification_codeword;
         pending.evidenceIconPath = match.rule.icon_path;
         if ("npc_kill".equals(pending.evidenceKind)) {
             pending.evidenceName = match.rule.npc_name;
@@ -743,7 +811,7 @@ final class AutomaticEvidence {
                     var card = EvidenceCaptureCard.forProof(proof);
                     card.icon = card.itemId > 0 ? itemIcons.get(card.itemId) : null;
                     if (card.icon == null) card.icon = plugin.apiClient.cachedObjectiveIcon(card.iconPath);
-                    byte[] screenshot = SoulrendPlugin.jpeg(EvidenceCaptureCard.annotate(image, card));
+                    byte[] screenshot = SoulrendPlugin.jpeg(EvidenceCaptureCard.annotate(image, card, proof));
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;
                     if (plugin.pendingSubmissionStore.save(proof, screenshot) != null) {
