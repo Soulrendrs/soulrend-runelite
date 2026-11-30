@@ -26,6 +26,22 @@ final class EvidenceCaptureCard {
                 ? proof.evidenceId : 0, proof.evidenceIconPath, null, true);
     }
 
+    /** Snapshot a loaded local item sprite before handing it to the evidence worker.
+     * RuneLite may return a transparent placeholder while the sprite is loading. */
+    static javax.swing.Icon snapshotItemIcon(BufferedImage sprite) {
+        if (sprite == null) return null;
+        int w = sprite.getWidth(), h = sprite.getHeight();
+        int[] pixels = sprite.getRGB(0, 0, w, h, null, 0, w);
+        boolean visible = false;
+        for (int pixel : pixels) {
+            if ((pixel >>> 24) != 0) { visible = true; break; }
+        }
+        if (!visible) return null;
+        var copy = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        copy.setRGB(0, 0, w, h, pixels, 0, w);
+        return new javax.swing.ImageIcon(copy);
+    }
+
     static BufferedImage annotate(BufferedImage frame, BingoBannerQueue.Card card) {
         var copy = new BufferedImage(frame.getWidth(), frame.getHeight(), BufferedImage.TYPE_INT_RGB);
         var g = copy.createGraphics();
