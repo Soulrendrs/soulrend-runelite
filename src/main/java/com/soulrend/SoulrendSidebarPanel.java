@@ -1284,6 +1284,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
     private void showObjectiveDetails(BingoApiClient.BoardTile tile, String status, String scope) {
         String text = status + " · " + scope;
         if (tile.target != null) text += "\n" + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit);
+        if (tile.live_estimate != null) text += "\nRuneLite estimate: " + String.format(Locale.ROOT, "%,d", tile.live_estimate)
+            + BingoApiClient.unitSuffix(tile.unit) + " (awaiting WOM verification)";
         if (tile.projected_amount != null && tile.value_amount != null && tile.projected_amount > tile.value_amount)
             text += "\nIncluding pending · " + String.format(Locale.ROOT, "%,d", tile.projected_amount) + BingoApiClient.unitSuffix(tile.unit);
         if (tile.timing != null) {
@@ -1381,6 +1383,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (tile.timing != null) card.add(boardText((tile.timing.mission ? "Mission · " : "") + tile.timing.points + " pts" + (tile.timing.first_bonus > 0 ? " · +" + tile.timing.first_bonus + " first" : ""), SMALL, BINGO_GOLD));
         card.add(boardText(tile.target == null ? scope
             : ("solo".equals(tile.scope) ? "Solo best" : scope) + " · " + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_TEXT));
+        if (tile.live_estimate != null) card.add(boardText("Est. " + String.format(Locale.ROOT, "%,d", tile.live_estimate) + " · WOM pending", SMALL, BINGO_GOLD));
         if (tile.target != null && tile.value_amount != null && tile.target_amount != null) {
             card.add(bingoMeter(tile.value_amount, tile.target_amount, accent));
         }

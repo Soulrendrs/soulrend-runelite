@@ -120,7 +120,7 @@ public class BingoApiClient {
 		if (path.equals("/api/runelite/v1/me") || path.equals("/api/runelite/v1/events")) return get;
 		if (path.equals("/api/runelite/v1/notifications")) return get || post;
 		if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/board")) return get;
-        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|registration)")) return post
+        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|registration|live-stats)")) return post
             && url.queryParameterNames().equals(Set.of("character"))
             && url.queryParameterValues("character").size() == 1
             && url.queryParameter("character") != null && !url.queryParameter("character").isBlank()
@@ -377,7 +377,7 @@ public class BingoApiClient {
         java.util.List<ObjectiveStage> composition;
         boolean composition_personal;
         int id;
-        Long projected_amount;
+        Long projected_amount, live_estimate;
         String name, status, value, target, scope, objective_type, metric, description, notes, icon_path, unit;
         int item_id;
         boolean allow_repeat;
@@ -503,11 +503,29 @@ public class BingoApiClient {
 
     static final class EvidenceRules {
         List<AutomaticEvidence.Rule> rules;
+        List<String> live_metrics;
     }
 
     EvidenceRules evidenceRules(int eventId, String token, String character) {
+        return evidenceRules(eventId, token, character, false);
+    }
+
+    EvidenceRules evidenceRules(int eventId, String token, String character, boolean liveStats) {
         var url = evidenceUrl(eventId, character, true, ActivityEvidenceContract.UPLOAD_READY, true);
+        if (liveStats) url = HttpUrl.parse(url).newBuilder().addQueryParameter("live_stats", "1").build().toString();
         return getOrNull(plainRequest(url).header("Authorization", "Bearer " + token).get(), EvidenceRules.class);
+    }
+
+    int liveStatPreview(int eventId, String token, String character, Map<String, Map<String, Long>> samples) {
+        if (!trackerIdentityMatches(token, character)) return 0;
+        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/live-stats")).newBuilder()
+            .addQueryParameter("character", character).build().toString();
+        try {
+            return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token)
+                .post(RequestBody.create(JSON, gson.toJson(Map.of("samples", samples)))), (response, body) -> response.code());
+        } catch (IOException e) {
+            return 0;
+        }
     }
 
     private String evidenceUrl(int eventId, String character, boolean batchCapable) {

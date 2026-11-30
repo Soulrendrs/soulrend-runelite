@@ -78,6 +78,9 @@ final class AutomaticEvidence {
     private final AtomicBoolean flushAgain = new AtomicBoolean();
     private volatile BoardRules rules;
     private volatile long uploadRetryAfter;
+    private final Map<Integer, Long> previewSent = new HashMap<>(); // sync worker only
+    private String previewIdentity;
+    private final Set<Integer> previewEvents = new HashSet<>();
     private final DuplicateHints duplicateHints = new DuplicateHints();
     private String previousHealth, healthScope; // client thread only
     private boolean wasTracking;
@@ -196,14 +199,36 @@ final class AutomaticEvidence {
             // Every eligible event has its own authorized rule set. Rotating or
             // truncating this list silently misses non-repeatable drops and clears.
             var visited = new HashSet<Integer>();
+            String identity = session + ":" + character;
+            if (!identity.equals(previewIdentity)) { previewIdentity = identity; previewSent.clear(); previewEvents.clear(); }
             for (var event : events) {
                 if (!sameConsent(session, character, consent, generation)) break;
                 if (event == null || event.id <= 0 || !visited.add(event.id)) continue;
                 if (!"active".equals(event.status) || event.characters == null
                     || event.characters.stream().noneMatch(name -> Rsn.same(character, name))) continue;
-                var rulesResponse = plugin.apiClient.evidenceRules(event.id, token, character);
+                boolean liveStats = plugin.config.liveStatPreview();
+                var rulesResponse = plugin.apiClient.evidenceRules(event.id, token, character, liveStats);
                 if (rulesResponse == null || rulesResponse.rules == null) continue;
                 reachable.add(event.id);
+                if (sameConsent(session, character, consent, generation)) {
+                    long now = System.currentTimeMillis();
+                    if (liveStats && plugin.config.liveStatPreview() && rulesResponse.live_metrics != null
+                            && now - previewSent.getOrDefault(event.id, 0L) >= 15_000) {
+                        var samples = plugin.sessionGains.liveSamples(character, token, rulesResponse.live_metrics, now);
+                        if (!samples.isEmpty() || previewEvents.contains(event.id)) {
+                            previewSent.put(event.id, now);
+                            if (sameConsent(session, character, consent, generation) && plugin.config.liveStatPreview()) {
+                                int status = plugin.apiClient.liveStatPreview(event.id, token, character, samples);
+                                if (status == 200) {
+                                    if (samples.isEmpty()) previewEvents.remove(event.id);
+                                    else previewEvents.add(event.id);
+                                }
+                            }
+                        }
+                    } else if (!plugin.config.liveStatPreview() && previewEvents.contains(event.id)) {
+                        if (plugin.apiClient.liveStatPreview(event.id, token, character, Map.of()) == 200) previewEvents.remove(event.id);
+                    }
+                }
                 for (var rule : rulesResponse.rules) {
                     if (rule != null && rule.tile > 0) matches.add(new Match(event.id, rule));
                 }

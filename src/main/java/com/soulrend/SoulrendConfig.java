@@ -66,6 +66,12 @@ public interface SoulrendConfig extends Config {
         position = 21, section = "bingoSection")
     default boolean saveUncertainEvidence() { return false; }
 
+    @ConfigItem(keyName = "liveStatPreview", name = "Live XP/KC preview",
+        description = "Show temporary estimated XP and boss KC objective progress to your team before Wise Old Man confirms it. Requires automatic evidence consent.",
+        warning = "Sends relevant character XP and boss KC totals and your IP address to soulrend.events. Estimates expire after five minutes and do not award points.",
+        position = 22, section = "bingoSection")
+    default boolean liveStatPreview() { return false; }
+
 	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide public and clan chat in proofs",
 		description = "Also redact public, friends and clan chat messages in automatic screenshots. Game messages stay visible.",
 		position = 19, section = "bingoSection")
