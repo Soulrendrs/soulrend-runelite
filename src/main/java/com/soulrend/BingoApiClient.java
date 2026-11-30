@@ -120,7 +120,7 @@ public class BingoApiClient {
 		if (path.equals("/api/runelite/v1/me") || path.equals("/api/runelite/v1/events")) return get;
 		if (path.equals("/api/runelite/v1/notifications")) return get || post;
 		if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/board")) return get;
-        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/plan")) return post
+        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|registration)")) return post
             && url.queryParameterNames().equals(Set.of("character"))
             && url.queryParameterValues("character").size() == 1
             && url.queryParameter("character") != null && !url.queryParameter("character").isBlank()
@@ -273,13 +273,15 @@ public class BingoApiClient {
 	static final class EventList {
         String username;
         List<EventSummary> events;
+        List<EventSummary> registration_events;
         boolean rename_check_available;
     }
     static final class EventSummary {
         int id;
         long start_at_epoch;
         Long prize_pool_gp;
-        String name, status, team;
+        String name, status, team, buy_in_amount;
+        boolean allow_outside_clan;
         List<String> characters;
     }
     static final class CompletionFeed {
@@ -307,7 +309,13 @@ public class BingoApiClient {
         Long value, target;
         boolean self;
     }
+    static final class PrestartTile {
+        int id, number;
+        public String toString() { return "Board position #" + number; }
+    }
     static final class TeamBoard {
+        long start_at_epoch;
+        List<PrestartTile> prestart_tiles;
         Long plan_revision;
         boolean plan_editable;
         String captain;
@@ -393,6 +401,18 @@ public class BingoApiClient {
         }
     }
 
+    int registrationRequest(int eventId, String token, String character) {
+        if (!trackerIdentityMatches(token, character)) return 0;
+        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/registration")).newBuilder()
+            .addQueryParameter("character", character).build().toString();
+        try {
+            return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token)
+                .post(RequestBody.create(JSON, "{}")), (response, body) -> response.code());
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
     int planningAction(int eventId, String token, String character, Map<String, Object> action) {
         if (token == null || !token.equals(playerToken) || isAccountPaused() || character == null
                 || !Rsn.same(character, getCurrentRsn())) return 0;
@@ -420,7 +440,11 @@ public class BingoApiClient {
     }
 
     EventList bingoEvents(String token, String character) {
-        EventList list = bingoRead("", token, character, EventList.class);
+        return bingoEvents(token, character, false);
+    }
+
+    EventList bingoEvents(String token, String character, boolean sidebar) {
+        EventList list = bingoRead(sidebar ? "?view=sidebar" : "", token, character, EventList.class);
         if (list == null || list.events == null || !list.events.isEmpty()
             || !list.rename_check_available || !reserveRenameCheck(token, character)) return list;
         // Only the actual observed RSN is submitted. The server independently
@@ -1042,7 +1066,7 @@ public class BingoApiClient {
         if (!isConfigured() || character == null || character.isBlank() || eventId <= 0 || ids.isEmpty())
             return java.util.Collections.emptyMap();
         var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/board")).newBuilder()
-            .addQueryParameter("character", character).build().toString();
+            .addQueryParameter("character", character).addQueryParameter("view", "tracker").build().toString();
         try {
             return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token).get(), (response, body) -> {
                 var result = new java.util.HashMap<Integer, TileTracker.Progress>();
@@ -1075,6 +1099,18 @@ public class BingoApiClient {
 
     static TileTracker.Progress trackerProjection(TeamBoard board, int tileId) {
         if (board == null || board.tiles == null) return null;
+        if (board.prestart_tiles != null && board.start_at_epoch > 0) {
+            for (var tile : board.prestart_tiles) {
+                if (tile == null || tile.id != tileId || tile.number <= 0) continue;
+                var p = new TileTracker.Progress();
+                p.canonical = true;
+                p.phase = "upcoming";
+                p.tileId = tile.id;
+                p.label = "Board position #" + tile.number;
+                p.startsAt = java.time.Instant.ofEpochSecond(board.start_at_epoch).toString();
+                return p;
+            }
+        }
         for (var tile : board.tiles) {
             if (tile == null || tile.id != tileId || tile.name == null
                 || "hidden".equals(tile.status) || "locked".equals(tile.status)) continue;

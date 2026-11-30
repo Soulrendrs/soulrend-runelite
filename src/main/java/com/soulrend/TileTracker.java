@@ -646,7 +646,9 @@ public class TileTracker {
 			for (var note : builtNotes) lines.add(LineComponent.builder().left(note).leftColor(Color.LIGHT_GRAY).build());
 			if ("upcoming".equals(p.phase)) {
 				// Nothing counts before the start, so there is no progress to draw yet — only when.
-				lines.add(LineComponent.builder().left("Goal").right(Ui.count(p.goal)).build());
+				if (p.canonical && p.goal <= 0)
+                    lines.add(LineComponent.builder().left("Objective hidden until start").build());
+                else lines.add(LineComponent.builder().left("Goal").right(Ui.count(p.goal)).build());
 				startsIn = LineComponent.builder().left("Starts in").right("soon").rightColor(Color.YELLOW).build();
 				lines.add(startsIn);
 				try {

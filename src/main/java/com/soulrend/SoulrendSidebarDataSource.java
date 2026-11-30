@@ -54,7 +54,7 @@ public class SoulrendSidebarDataSource {
     }
 
 	boolean canTrackTiles(int eventId, boolean preStart) {
-		return eventId > 0 && !preStart && fromPlugin(SoulrendPlugin::supportsTileTracker, false);
+		return eventId > 0 && fromPlugin(SoulrendPlugin::supportsTileTracker, false);
 	}
 
 	/** The tiles pinned over the game on {@code eventId}. */
