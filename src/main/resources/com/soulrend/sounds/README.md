@@ -29,11 +29,11 @@ network downloads, and preserves existing per-category switches and the adjustab
 25% default volume. Custom banner/mission sound importing has been removed; only these bundled cues are played.
 
 Source: recordings supplied by project owner and derived from Mixkit sound effects
-601, 212, and 2020. The owner states they have distribution permission. **A changed
+601, 212, and 2020. The owner confirmed redistribution rights for all four existing notification sounds on 2026-11-30. **A changed
 filename does not change licensing terms.** Permission must cover distribution of
 the sound files in a publicly available plugin source repository / RuneLite Plugin Hub;
 keep the relevant license or authorization evidence with the project.
 
 Mixkit sound effects license: https://mixkit.co/license/modal/sfxFree/
 
-The team victory recording was separately supplied by the project owner. Its original source and redistribution authorization must be documented before public Plugin Hub distribution; it is not covered by the Mixkit attribution above.
+The team victory recording was separately supplied by the project owner. It is not covered by the Mixkit attribution above. Preserve the original source and authorization records for reviewer inspection; the owner's confirmation is not independent legal verification.
