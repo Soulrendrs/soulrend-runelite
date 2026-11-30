@@ -723,6 +723,38 @@ public class SoulrendSidebarPanel extends PluginPanel {
     long generation;
     boolean reading;
     private boolean caReminderDismissed;
+    private String objectiveSearch = "", objectiveStatus = "All", objectiveType = "All";
+    private JLabel eventCountdown;
+    private long eventStartEpoch;
+
+    static boolean matchesObjective(BingoApiClient.BoardTile tile, String search, String status, String type) {
+        if (!visibleBingoTile(tile)) return false;
+        String kind = tile.objective_type == null ? "manual" : tile.objective_type;
+        String state = tile.credited ? "Completed" : "pending".equals(tile.status) ? "Pending" : "rejected".equals(tile.status) ? "Rejected" : "Open";
+        return tile.name.toLowerCase(Locale.ROOT).contains(search.strip().toLowerCase(Locale.ROOT))
+            && ("All".equals(status) || state.equals(status))
+            && ("All".equals(type) || kind.equals(type));
+    }
+
+    static double completionRatio(BingoApiClient.BoardTile tile) {
+        if (!visibleBingoTile(tile) || tile.credited || "pending".equals(tile.status)
+            || tile.target_amount == null || tile.target_amount <= 0) return -1;
+        Long value = "solo".equals(tile.scope) ? tile.personal_amount : tile.value_amount;
+        return value == null ? -1 : Math.max(0, Math.min(1, (double) value / tile.target_amount));
+    }
+
+    static String countdownText(long start, long now) {
+        long seconds = Math.max(0, start - now);
+        if (seconds == 0) return "Scheduled start reached";
+        return String.format(Locale.ROOT, "Starts in %dd %02dh %02dm %02ds",
+            seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
+    }
+
+    private void updateEventCountdown() {
+        if (eventCountdown != null && eventStartEpoch > 0) {
+            eventCountdown.setText(countdownText(eventStartEpoch, System.currentTimeMillis() / 1000));
+        }
+    }
     private final Map<Integer, Icon> objectiveItems = BingoApiClient.capped(64, true);
     String lastBingoRenderKey;
     private final Map<JLabel, BingoApiClient.BoardTile> observedRows = new LinkedHashMap<>();
@@ -748,6 +780,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
             liveReadPending = false;
             selectedEvent = 0;
             caReminderDismissed = false;
+            objectiveSearch = "";
+            objectiveStatus = objectiveType = "All";
+            eventCountdown = null;
             nextRead = 0;
             panelToken = token;
             panelCharacter = character;
@@ -825,6 +860,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 observedRows.clear();
                 queuedRows.clear();
                 sessionStatsLabel = null;
+                eventCountdown = null;
                 if (list == null || list.events == null) {
                     rows.add(boardText(api.lastBingoHttpStatus == 401
                         ? "Soulrend session expired or revoked. Sign out and connect again."
@@ -847,6 +883,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
                             hero.add(boardText("active".equals(e.status) ? "LIVE BINGO" : "UPCOMING BINGO", SMALL, BINGO_GOLD));
                             hero.add(boardText(e.name, BOLD, WHITE));
                             if (e.team != null) hero.add(boardText(e.team, SMALL, BINGO_TEXT));
+                            if ("upcoming".equals(e.status) && e.start_at_epoch > 0) {
+                                eventStartEpoch = e.start_at_epoch;
+                                eventCountdown = left(small("", BINGO_GOLD));
+                                updateEventCountdown();
+                                hero.add(eventCountdown);
+                            }
+                            if (e.prize_pool_gp != null) hero.add(boardText("Prize pool: "
+                                + java.text.NumberFormat.getIntegerInstance().format(e.prize_pool_gp) + " GP", SMALL, BINGO_GOLD));
                             rows.add(hero);
                         } else {
                             rows.add(fullWidthButton(Ui.plainText(e.name),
@@ -908,8 +952,38 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                 }
                                 boolean linked = "active".equals(event.status) && character != null
                                     && event.characters != null && event.characters.stream().anyMatch(rsn -> Rsn.same(rsn, character));
+                                var nearest = available.stream().filter(t -> completionRatio(t) > 0)
+                                    .sorted(Comparator.comparingDouble(SoulrendSidebarPanel::completionRatio).reversed()
+                                        .thenComparingInt(t -> t.id)).limit(3).collect(java.util.stream.Collectors.toList());
+                                if (!nearest.isEmpty()) {
+                                    var next = bingoCard(BINGO_GOLD);
+                                    next.add(boardText("Up next", BOLD, WHITE));
+                                    for (var tile : nearest) {
+                                        next.add(boardText(tile.name + " · " + Math.round(completionRatio(tile) * 100) + "%", SMALL, BINGO_TEXT));
+                                    }
+                                    rows.add(next);
+                                }
+                                var search = new JTextField(objectiveSearch);
+                                search.getAccessibleContext().setAccessibleName("Search objectives by name");
+                                rows.add(boardText("Search objectives", SMALL, BINGO_TEXT));
+                                rows.add(left(capH(search)));
+                                var statuses = new JComboBox<>(new String[]{"All", "Open", "Pending", "Rejected", "Completed"});
+                                statuses.getAccessibleContext().setAccessibleName("Objective status");
+                                statuses.setSelectedItem(objectiveStatus);
+                                var kinds = new TreeSet<String>();
+                                for (var tile : available) kinds.add(tile.objective_type == null ? "manual" : tile.objective_type);
+                                var types = new JComboBox<String>();
+                                types.addItem("All");
+                                kinds.forEach(types::addItem);
+                                if (!kinds.contains(objectiveType)) objectiveType = "All";
+                                types.setSelectedItem(objectiveType);
+                                types.getAccessibleContext().setAccessibleName("Objective type");
+                                rows.add(boardText("Status", SMALL, BINGO_TEXT));
+                                rows.add(left(capH(statuses)));
+                                rows.add(boardText("Type", SMALL, BINGO_TEXT));
+                                rows.add(left(capH(types)));
+                                var objectiveCards = new LinkedHashMap<BingoApiClient.BoardTile, JPanel>();
                                 for (var tile : available) {
-                                    rows.add(Box.createVerticalStrut(4));
                                     var accent = "pending".equals(tile.status) ? BINGO_GOLD : tile.credited ? BINGO_GREEN
                                         : "rejected".equals(tile.status) ? BINGO_RED : BINGO_PURPLE;
                                     var card = bingoCard(accent);
@@ -937,6 +1011,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                         queuedRows.put(queued, tile.id);
                                         card.add(queued);
                                     }
+                                    objectiveCards.put(tile, card);
                                     rows.add(card);
                                     if (linked && tile.metric != null && ("skill_xp".equals(tile.objective_type)
                                         || "boss_kc".equals(tile.objective_type))) {
@@ -948,6 +1023,29 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                         card.add(observed);
                                     }
                                 }
+                                var empty = boardText("No matching objectives", SMALL, MUTED);
+                                rows.add(empty);
+                                Runnable applyFilters = () -> {
+                                    objectiveSearch = search.getText();
+                                    objectiveStatus = (String) statuses.getSelectedItem();
+                                    objectiveType = (String) types.getSelectedItem();
+                                    boolean any = false;
+                                    for (var entry : objectiveCards.entrySet()) {
+                                        boolean match = matchesObjective(entry.getKey(), objectiveSearch, objectiveStatus, objectiveType);
+                                        entry.getValue().setVisible(match);
+                                        any |= match;
+                                    }
+                                    empty.setVisible(!any);
+                                    redraw(rows);
+                                };
+                                search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                                    public void insertUpdate(javax.swing.event.DocumentEvent e) { applyFilters.run(); }
+                                    public void removeUpdate(javax.swing.event.DocumentEvent e) { applyFilters.run(); }
+                                    public void changedUpdate(javax.swing.event.DocumentEvent e) { applyFilters.run(); }
+                                });
+                                statuses.addActionListener(e -> applyFilters.run());
+                                types.addActionListener(e -> applyFilters.run());
+                                applyFilters.run();
                             }
                         }
                         rows.add(gap(10));
@@ -1184,6 +1282,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
     private void refreshObservedGains() {
         if (tab != CLAN) return;
+        updateEventCountdown();
         String token = api.playerToken;
         String character = data.myRsn();
         var gains = Objects.equals(token, panelToken) && Objects.equals(character, panelCharacter) && !api.isAccountPaused()

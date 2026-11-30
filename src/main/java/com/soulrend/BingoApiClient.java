@@ -273,6 +273,7 @@ public class BingoApiClient {
     static final class EventSummary {
         int id;
         long start_at_epoch;
+        Long prize_pool_gp;
         String name, status, team;
         List<String> characters;
     }
