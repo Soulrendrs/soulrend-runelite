@@ -74,6 +74,7 @@ final class AutomaticEvidence {
     private final java.util.concurrent.atomic.AtomicLong evidenceGeneration = new java.util.concurrent.atomic.AtomicLong();
     private final AtomicInteger queuedThisSync = new AtomicInteger();
     private final AtomicBoolean flushScheduled = new AtomicBoolean();
+    private final AtomicInteger extraFrames = new AtomicInteger();
     private final AtomicBoolean flushAgain = new AtomicBoolean();
     private volatile BoardRules rules;
     private volatile long uploadRetryAfter;
@@ -687,7 +688,7 @@ final class AutomaticEvidence {
                 itemIcons.put(proof.evidenceId, icon);
             }
         }
-        plugin.onEvidenceFrame(image -> {
+        java.util.function.Consumer<java.awt.image.BufferedImage> store = image -> {
             if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
             try {
                 boolean saved = false;
@@ -717,6 +718,51 @@ final class AutomaticEvidence {
                 if (saved) flushSoon();
             } catch (IOException ignored) {
                 // No evidence file was committed. Never send a capture without an image.
+            }
+        };
+        boolean doubleFrame = plugin.config.twoFrameEvidence() && captures.stream().anyMatch(proof ->
+            "drop".equals(proof.evidenceKind) || "item_pool".equals(proof.evidenceKind) || "loot_value".equals(proof.evidenceKind));
+        plugin.onEvidenceFrame(first -> {
+            if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
+            if (!doubleFrame || !plugin.config.twoFrameEvidence()) {
+                store.accept(first);
+                return;
+            }
+            if (extraFrames.incrementAndGet() > 2) {
+                extraFrames.decrementAndGet();
+                store.accept(first);
+                return;
+            }
+            // Independently redact the later render. It is never required for credit.
+            // A bounded timeout releases the first frame if drawing stops or the second
+            // frame is not safe to capture. No second upload/capture ID is created.
+            var completed = new AtomicBoolean();
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500);
+            java.util.function.Consumer<java.awt.image.BufferedImage> finish = second -> {
+                if (!completed.compareAndSet(false, true)) return;
+                extraFrames.decrementAndGet();
+                if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
+                boolean useSecond = second != null && plugin.config.twoFrameEvidence() && System.nanoTime() <= deadline;
+                store.accept(useSecond ? DropEvidenceFrames.combine(first, second) : first);
+            };
+            var executor = plugin.executor;
+            try {
+                if (executor == null || executor.isShutdown()) {
+                    finish.accept(null);
+                    return;
+                }
+                executor.schedule(() -> finish.accept(null), 1500, TimeUnit.MILLISECONDS);
+                executor.schedule(() -> {
+                    if (completed.get()) return;
+                    if (System.nanoTime() > deadline || !plugin.config.twoFrameEvidence()
+                            || !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) {
+                        finish.accept(null);
+                        return;
+                    }
+                    plugin.onEvidenceFrame(finish);
+                }, 400, TimeUnit.MILLISECONDS);
+            } catch (RejectedExecutionException ignored) {
+                finish.accept(null);
             }
         });
     }

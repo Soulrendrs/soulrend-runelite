@@ -55,6 +55,12 @@ public interface SoulrendConfig extends Config {
 		position = 18, section = "bingoSection")
 	default boolean evidenceCaptureBanner() { return false; }
 
+	@ConfigItem(keyName = "twoFrameEvidence", name = "Two-frame drop evidence",
+        description = "Capture the initial drop and a second settled-loot frame in one proof when available.",
+        warning = "Sends an additional redacted game frame to soulrend.events for matching drops.",
+        position = 20, section = "bingoSection")
+    default boolean twoFrameEvidence() { return false; }
+
 	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide public and clan chat in proofs",
 		description = "Also redact public, friends and clan chat messages in automatic screenshots. Game messages stay visible.",
 		position = 19, section = "bingoSection")
