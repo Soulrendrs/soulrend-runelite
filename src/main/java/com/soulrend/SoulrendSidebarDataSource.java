@@ -75,6 +75,16 @@ public class SoulrendSidebarDataSource {
 
 
 
+    List<String> savedProofPaths(int event, String token, String character) {
+        return fromPlugin(p -> {
+            String consent = p.cfgGet(EvidenceConsent.KEY);
+            if (!Objects.equals(token, apiClient.playerToken) || !Rsn.same(character, apiClient.getCurrentRsn())
+                    || apiClient.isAccountPaused() || !p.config.automaticEvidence()
+                    || !EvidenceConsent.reviewed(token, consent)) return List.of();
+            return p.pendingSubmissionStore.savedProofPaths(DiskFiles.fingerprint(token), character, consent, event);
+        }, List.of());
+    }
+
     /** Keep healthy live polling conservative; use the normal panel cadence
      * when the authenticated socket is unavailable. */
     boolean liveBingoUpdates() {

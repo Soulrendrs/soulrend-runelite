@@ -214,9 +214,9 @@ final class AutomaticEvidence {
         boolean progressUploaded = false;
         var completedEvents = new HashSet<Integer>();
         var changedPins = new HashSet<Integer>();
-        int held = (int) pending.stream().filter(proof -> proof.belongsTo(session, character)).count();
+        int held = (int) pending.stream().filter(proof -> !proof.manualOnly && proof.belongsTo(session, character)).count();
         for (var proof : pending) {
-            if (!proof.belongsTo(session, character) || !EvidenceConsent.permitsPending(session, consent, proof.consentMarker)) continue;
+            if (proof.manualOnly || !proof.belongsTo(session, character) || !EvidenceConsent.permitsPending(session, consent, proof.consentMarker)) continue;
             if (System.currentTimeMillis() < uploadRetryAfter) break;
             if (sent >= 32 || !Rsn.same(character, proof.capturedRsn) || !sameConsent(session, character, consent, generation)
                 || !reachable.contains(proof.eventId)) continue;
@@ -262,7 +262,12 @@ final class AutomaticEvidence {
                     plugin.requestSidebarProgressRefresh(token, character);
                 }
                 if ((status >= 200 && status < 300) || status == 400 || status == 404 || status == 413) {
-                    plugin.pendingSubmissionStore.remove(proof);
+                    // Only definitive bad-input/size responses are held for manual review.
+                    // A lost event/character authorization still deletes the queued capture.
+                    boolean retained = (status == 400 || status == 413) && plugin.config.saveUncertainEvidence()
+                        && sameConsent(session, character, consent, generation)
+                        && plugin.pendingSubmissionStore.retainForManualReview(proof, "Automatic evidence could not be accepted");
+                    if (!retained) plugin.pendingSubmissionStore.remove(proof);
                     plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
                     if (plugin.tileTracker != null && plugin.tileTracker.tracks(proof.tileId)) changedPins.add(proof.tileId);
                     held--;
@@ -624,6 +629,46 @@ final class AutomaticEvidence {
             }
         }
         capture(snapshot, captures);
+    }
+
+    void saveUncertainSignal(String reason) {
+        var snapshot = ready();
+        if (snapshot == null || !plugin.config.saveUncertainEvidence()) return;
+        // Only active authorized events with a drop/acquisition rule. Never
+        // guess an item, target tile, quantity credit or team from an ambiguous signal.
+        var events = new java.util.LinkedHashSet<Integer>();
+        for (var match : snapshot.matches) {
+            if ("drop".equals(match.rule.kind) || "gain".equals(match.rule.kind) || match.rule.isItemBatch())
+                events.add(match.event);
+        }
+        if (events.isEmpty()) return;
+        long at = System.currentTimeMillis();
+        plugin.onEvidenceFrame(image -> {
+            if (!plugin.config.saveUncertainEvidence() || !sameConsent(snapshot.session, snapshot.character,
+                    snapshot.consent, snapshot.evidenceGeneration)) return;
+            try {
+                byte[] screenshot = SoulrendPlugin.jpeg(image);
+                for (int event : events) {
+                    if (!plugin.config.saveUncertainEvidence() || !sameConsent(snapshot.session, snapshot.character,
+                            snapshot.consent, snapshot.evidenceGeneration)) break;
+                    var proof = new PendingSubmission();
+                    proof.runeliteCaptureId = UUID.randomUUID().toString();
+                    proof.runeliteSession = snapshot.session;
+                    proof.consentMarker = snapshot.consent;
+                    proof.capturedRsn = snapshot.character;
+                    proof.eventId = event;
+                    proof.tileId = 0;
+                    proof.amount = 1;
+                    proof.timestamp = at;
+                    proof.evidenceKind = "uncertain";
+                    proof.manualOnly = true;
+                    proof.manualReason = reason;
+                    if (plugin.pendingSubmissionStore.save(proof, screenshot) != null
+                            && !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration))
+                        plugin.pendingSubmissionStore.remove(proof);
+                }
+            } catch (IOException ignored) { }
+        });
     }
 
     private PendingSubmission prepare(BoardRules snapshot, Match match, String captureId,

@@ -13,13 +13,13 @@ import java.util.regex.Pattern;
 @Singleton
 public class PendingSubmissionStore {
     static final long MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000;
-    private static final Pattern NATIVE_JSON = Pattern.compile("runelite-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json");
+    private static final Pattern NATIVE_JSON = Pattern.compile("runelite-(?:0|[1-9][0-9]*)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json");
     static final int MAX_METADATA_BYTES = 256 * 1024;
     static final int MAX_SCREENSHOT_BYTES = 16 * 1024 * 1024;
     static final int MAX_NATIVE_FILES = 200;
     static final long MAX_QUEUE_BYTES = 256L * 1024 * 1024;
     private static final Pattern NATIVE_FILE = Pattern.compile(
-        "runelite-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(json|jpg|png)(\\.tmp)?");
+        "runelite-(?:0|[1-9][0-9]*)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(json|jpg|png)(\\.tmp)?");
     private static final Pattern LEGACY_JSON = Pattern.compile("[0-9]+-[0-9]+\\.json");
 
     @Setter volatile Filepath root;
@@ -35,6 +35,8 @@ public class PendingSubmissionStore {
         String runeliteSession;
         String consentMarker;
         String evidenceKind;
+        boolean manualOnly;
+        String manualReason;
         JsonObject itemBatch;
         JsonObject activityEvidence;
         String activityEpoch;
@@ -60,7 +62,8 @@ public class PendingSubmissionStore {
 
     /** Bind metadata to its own capture; never follow filenames supplied by old or corrupt JSON. */
     static String captureBase(PendingSubmission sub) {
-        if (sub == null || sub.tileId <= 0 || sub.eventId <= 0 || sub.timestamp <= 0
+        if (sub == null || sub.tileId < 0 || (sub.tileId == 0 && (!sub.manualOnly || !"uncertain".equals(sub.evidenceKind)))
+            || sub.eventId <= 0 || sub.timestamp <= 0
             || sub.amount <= 0 || sub.evidenceKind == null || sub.evidenceKind.isBlank()
             || sub.capturedRsn == null || sub.capturedRsn.isBlank()
             || sub.runeliteSession == null || !sub.runeliteSession.matches("[0-9a-f]{16}")
@@ -224,6 +227,37 @@ public class PendingSubmissionStore {
         for (var proof : loadAll()) {
             if (proof.belongsTo(session, character)) remove(proof);
         }
+    }
+
+    synchronized boolean retainForManualReview(PendingSubmission sub, String reason) {
+        var base = screenshotBase(sub);
+        var dir = dir();
+        if (dir == null || base == null) return false;
+        sub.manualOnly = true;
+        sub.manualReason = reason;
+        try {
+            byte[] metadata = gson.toJson(sub).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (metadata.length > MAX_METADATA_BYTES) return false;
+            DiskFiles.writeAtomic(dir.joinSegment(base + ".json"), metadata);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    synchronized List<String> savedProofPaths(String session, String character, String consent, int event) {
+        var dir = dir();
+        if (dir == null) return List.of();
+        var result = new ArrayList<String>();
+        for (var proof : loadAndDiscardUnauthorized(session, consent)) {
+            if (!proof.manualOnly || proof.eventId != event || !proof.belongsTo(session, character)
+                    || !EvidenceConsent.permitsPending(session, consent, proof.consentMarker)) continue;
+            var file = dir.joinSegment(proof.screenshotFile);
+            if (!file.isFile()) continue;
+            result.add((proof.manualReason == null ? "Manual review" : proof.manualReason)
+                + "\n" + java.time.Instant.ofEpochMilli(proof.timestamp) + "\n" + file.toString());
+        }
+        return result;
     }
 
     synchronized byte[] readScreenshot(PendingSubmission sub) {

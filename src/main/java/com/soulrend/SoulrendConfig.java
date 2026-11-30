@@ -61,6 +61,11 @@ public interface SoulrendConfig extends Config {
         position = 20, section = "bingoSection")
     default boolean twoFrameEvidence() { return false; }
 
+	@ConfigItem(keyName = "saveUncertainEvidence", name = "Save uncertain evidence locally",
+        description = "Keep ambiguous own pet and Champion's scroll messages as manual-only screenshots during matching bingo events. Never upload them automatically.",
+        position = 21, section = "bingoSection")
+    default boolean saveUncertainEvidence() { return false; }
+
 	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide public and clan chat in proofs",
 		description = "Also redact public, friends and clan chat messages in automatic screenshots. Game messages stay visible.",
 		position = 19, section = "bingoSection")

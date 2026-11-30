@@ -545,6 +545,7 @@ public class BingoApiClient {
     }
 
     EvidenceUpload uploadEvidence(PendingSubmissionStore.PendingSubmission proof, String token, byte[] image) throws IOException {
+        if (proof.manualOnly || proof.tileId <= 0) return new EvidenceUpload(400, null, null, null, null, null, 0);
         boolean batch = "item_pool".equals(proof.evidenceKind) || "loot_value".equals(proof.evidenceKind);
         boolean activity = "activity".equals(proof.evidenceKind);
         boolean combat = "combat_clear".equals(proof.evidenceKind);

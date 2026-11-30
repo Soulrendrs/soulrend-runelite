@@ -1604,6 +1604,11 @@ public class SoulrendPlugin extends Plugin {
 		// Passive local pet acquisition observation. No source guessing, upload, or automatic credit.
 		var duplicatePet = find("pet.duplicate", msg) != null;
 		if (duplicatePet || find("pet.drop", msg) != null) handlePetDrop(duplicatePet);
+        if (ct == GAMEMESSAGE) {
+            if (duplicatePet) automaticEvidence.saveUncertainSignal("Duplicate pet — identify manually");
+            else if ("You have a funny feeling that you would have received a Champion's scroll.".equals(plain))
+                automaticEvidence.saveUncertainSignal("Duplicate Champion's scroll — identify manually");
+        }
 	}
 
 

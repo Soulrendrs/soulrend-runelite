@@ -1066,6 +1066,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
                             }
                         }
                         rows.add(gap(10));
+                        rows.add(fullWidthButton("Saved proofs", "Show local manual-only evidence files",
+                            () -> showSavedProofs(event.id, token, character)));
                         rows.add(fullWidthButton("Open event on website", "Open the full event, standings and administration on Soulrend",
                             () -> LinkBrowser.browse(BingoApiClient.CANONICAL_SITE + "/events/" + event.id + "/")));
                     }
@@ -1154,6 +1156,20 @@ public class SoulrendSidebarPanel extends PluginPanel {
         title.setToolTipText(wrapHtml(esc(tile.name), STATUS_WRAP_PX));
         header.add(title, CENTER);
         return left(capH(header));
+    }
+
+    private void showSavedProofs(int event, String token, String character) {
+        interactive().execute(() -> {
+            var proofs = data.savedProofPaths(event, token, character);
+            invokeLater(() -> {
+                if (!Objects.equals(token, api.playerToken) || !Objects.equals(character, data.myRsn())
+                        || selectedEvent != event || api.isAccountPaused() || !onScreen) return;
+                showBingoDetails("Saved proofs", proofs.isEmpty()
+                    ? "No local manual-only evidence. Enable Save uncertain evidence locally to keep ambiguous drop screenshots."
+                    : "These files are never automatically uploaded. Copy the file path into the website's manual proof upload. Files expire after seven days.\n\n"
+                        + String.join("\n\n", proofs));
+            });
+        });
     }
 
     private void addPlanningNote(int event, String token, String character, long revision, int tile) {
