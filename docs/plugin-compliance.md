@@ -227,3 +227,38 @@ All four bundled WAVs remain in scope; the owner confirms redistribution rights.
 Removed the dormant player-spawn/scene roster and inferred party-death bookkeeping. Aggregate raid party-size reads remain local; automatic deathless completion is not authorized by the native contract. The native supported completion parser remains unchanged.
 
 Native NPC item observations now pair server and client signals one-for-one by NPC ID within two ticks instead of using the session-wide flag. Server observations win; independent same-tick server kills remain independent. Delayed client-only observations retain the original timestamp and rule snapshot and are dropped if the authorization snapshot changes. Queue resets cover character/logout/hop, token and evidence consent changes, and pause. Pairing by NPC ID is conservative: ambiguous same-NPC events can be suppressed, and delayed proof framing requires live acceptance. No new loot-source classification is introduced. Unsupported pet, guaranteed award and chat-only acquisitions still require a separately reviewed native contract or manual proof. No release approval implied.
+
+
+## Wave 5C — native evidence privacy (2026-11-30)
+
+Wave 5A #84 merged at 3d2168d; website Wave 5B #432/#435 merged at fa0db21.
+The [website handoff](https://github.com/Soulrendrs/soulrend-bingos/blob/main/docs/wave5b-security-privacy.md)
+remains the authority for backend and proxy verification. The official rejected-feature list
+was updated 2026-11-29; refer to its current revision and Plugin Hub review guidance.
+
+- Native automatic queue metadata and image reads/writes are individually bounded
+  (256 KiB and 16 MiB). Exact native capture filenames, including incomplete
+  temporary writes, expire after seven days by modification time, even when
+  automatic evidence is disabled. Recent partial writes are not deleted on
+  sight; recognizable expired historical pairs are still pruned. Unknown
+  historical/manual files are not deleted.
+- Consent now includes a random generation scoped to a device token fingerprint.
+  Explicit privacy choices and disabling evidence rotate this generation.
+  Old queue records cannot be retried after rotation, including after restart;
+  matching stale queue records are removed on the worker. Token changes schedule
+  scoped removal of the old session. An already-transmitted HTTP request may
+  complete; local deletion is best effort, not secure erasure, and server proofs
+  remain governed by the website.
+- Capture and retry check the current generation and character. A capture
+  finishing storage after consent changes is discarded. Upload responses
+  401/403/429 and server failures stop the batch and impose a one-minute upload
+  cooldown; I/O failures impose thirty seconds. Permanent 400/404/413 responses
+  retain the existing removal semantics.
+- All four owner-authorized WAV resources remain unchanged. No production
+  deployment or Hub submission is authorized by this work.
+
+Remaining before submission: actual Hub packager/checker output; live redaction,
+consent and device-switch tests; OS protection and aggregate disk quota; pending
+network cancellation/authorization race tests; remaining legacy rule/config
+projection and pet/guaranteed-award/chat-only acquisition coverage; proxy/cache
+verification and owner retention decisions. Unverified detectors remain manual.
