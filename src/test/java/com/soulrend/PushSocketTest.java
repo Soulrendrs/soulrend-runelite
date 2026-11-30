@@ -24,62 +24,19 @@ public class PushSocketTest
 		@Override public void cancel() { closed = true; }
 	}
 
-	/** Hands out a ticket (or none) and records every socket it opened. */
-	private static final class FakeApi extends BingoApiClient
-	{
+	private static final class FakeApi extends BingoApiClient {
 		final List<FakeSocket> opened = new CopyOnWriteArrayList<>();
-		volatile boolean ticketsAvailable = true;
-		volatile int ticketsAsked;
-		volatile boolean lastFeed;
+		volatile boolean available = true;
+		volatile int attempts;
 
-		FakeApi()
-		{
-			super(new Gson(), new OkHttpClient());
-		}
+		FakeApi() { super(new Gson(), new OkHttpClient()); }
 
-		@Override
-		PushTicket fetchPushTicket(boolean feed)
-		{
-			ticketsAsked++;
-			lastFeed = feed;
-			if (!ticketsAvailable)
-			{
-				return null;
-			}
-			PushTicket t = new PushTicket();
-			t.url = "wss://soulrend.events/api/plugin/push/ws";
-			t.ticket = "t" + ticketsAsked;
-			return t;
-		}
-
-		/** The ticket fetch runs inline, so a test sees its socket as soon as the executor settles. */
-		@Override
-		public ExecutorService interactiveExecutor()
-		{
-			return new AbstractExecutorService()
-			{
-				@Override public void execute(Runnable r) { r.run(); }
-				@Override public void shutdown() { }
-				@Override public List<Runnable> shutdownNow() { return Collections.emptyList(); }
-				@Override public boolean isShutdown() { return false; }
-				@Override public boolean isTerminated() { return false; }
-				@Override public boolean awaitTermination(long t, TimeUnit u) { return true; }
-			};
-		}
-
-        @Override
-        WebSocket openSoulrendPush(String scope, WebSocketListener listener) {
-            FakeSocket socket = new FakeSocket();
-            opened.add(socket);
-            return socket;
-        }
-
-		@Override
-		WebSocket openPush(PushTicket ticket, WebSocketListener listener)
-		{
-			FakeSocket s = new FakeSocket();
-			opened.add(s);
-			return s;
+		@Override WebSocket openSoulrendPush(String scope, WebSocketListener listener) {
+			attempts++;
+			if (!available) return null;
+			FakeSocket socket = new FakeSocket();
+			opened.add(socket);
+			return socket;
 		}
 	}
 
@@ -107,31 +64,12 @@ public class PushSocketTest
 		executor.submit(() -> { }).get(2, TimeUnit.SECONDS);
 	}
 
-	@Test
-	public void connectsForAScopeAndGoesLiveOnHello() throws Exception
-	{
-		push.scope("5:2");
-		settle();
-		assertEquals(1, api.opened.size());
-		assertFalse(push.live());
-
-		push.onMessage(api.opened.get(0), "{\"t\":\"hello\"}");
-		assertTrue(push.live());
-		// Passed on too: on (re)connecting the plugin checks its Supporter list version (ChatFlairSync).
-		assertEquals(1, heard.size());
-		assertEquals("hello", heard.get(0).get("t").getAsString());
-		push.onMessage(api.opened.get(0), "{\"t\":\"tile\",\"eventId\":5,\"tileId\":9}");
-		push.onMessage(api.opened.get(0), "not json");
-		assertEquals(2, heard.size());
-		assertEquals(9, heard.get(1).get("tileId").getAsInt());
-	}
 
     @Test
-    public void nativeSocketAcceptsOnlyInvalidationsAndNeverRequestsLegacyTickets() throws Exception {
+    public void nativeSocketAcceptsOnlyInvalidations() throws Exception {
         push.scope("sr:session:character");
         settle();
         assertEquals(1, api.opened.size());
-        assertEquals(0, api.ticketsAsked);
         FakeSocket first = api.opened.get(0);
         push.onMessage(first, "{\"t\":\"invalidate\"}");
         assertTrue(heard.isEmpty());
@@ -147,67 +85,42 @@ public class PushSocketTest
         assertEquals(2, heard.size());
     }
 
-	@Test
-	public void aTicketForAnOldScopeIsDropped() throws Exception
-	{
-		api.ticketsAvailable = false;
+	@Test(expected = IllegalArgumentException.class)
+	public void legacyScopeIsRejected() {
 		push.scope("5:2:f");
-		settle();
-		assertEquals(0, api.opened.size());
-		BingoApiClient.PushTicket t = new BingoApiClient.PushTicket();
-		t.url = "wss://soulrend.events/api/plugin/push/ws";
-		t.ticket = "old";
-		// The scope moved to another board, so the old ticket opens nothing.
-		push.withTicket("6:2:f", t);
-		assertEquals(0, api.opened.size());
-		push.withTicket("5:2:f", t);
-		assertEquals(1, api.opened.size());
 	}
 
 	@Test
-	public void scopeFlagsAskForFeed() throws Exception
+	public void sameScopeIsANoOpAndANewOneReconnects() throws Exception
 	{
-		push.scope("0:0:f");
-		settle();
-		assertTrue(api.lastFeed);
-		push.scope("5:2");
-		settle();
-		assertFalse(api.lastFeed);
-	}
-
-	@Test
-	public void sameScopeIsANoOpAndANewOneReTickets() throws Exception
-	{
-		push.scope("5:2");
-		push.scope("5:2");
+		push.scope("sr:session:character");
+		push.scope("sr:session:character");
 		settle();
 		assertEquals(1, api.opened.size());
 
-		push.scope("6:3");
+		push.scope("sr:other:character");
 		settle();
 		assertTrue("the old board's socket is closed", api.opened.get(0).closed);
 		assertEquals(2, api.opened.size());
 	}
 
 	@Test
-	public void anExpiredTicketReconnectsAtOnce() throws Exception
-	{
-		push.scope("5:2");
+	public void closedSocketBacksOff() throws Exception {
+		push.scope("sr:session:character");
 		settle();
 		FakeSocket first = api.opened.get(0);
 		push.onMessage(first, "{\"t\":\"hello\"}");
-
-		push.onClosing(first, 4001, "ticket expired");
+		push.onClosing(first, 4001, "closed");
 		assertFalse(push.live());
 		settle();
-		assertEquals(2, api.opened.size());
-		assertEquals(2, api.ticketsAsked);
+		assertEquals(1, api.attempts);
+		assertNotNull(push.pending);
 	}
 
 	@Test
 	public void stoppingClosesAndNeverReconnects() throws Exception
 	{
-		push.scope("5:2");
+		push.scope("sr:session:character");
 		settle();
 		push.onMessage(api.opened.get(0), "{\"t\":\"hello\"}");
 
@@ -220,23 +133,23 @@ public class PushSocketTest
 	}
 
 	@Test
-	public void noTicketBacksOffInsteadOfSpinning() throws Exception
+	public void unavailableSocketBacksOffInsteadOfSpinning() throws Exception
 	{
-		api.ticketsAvailable = false;
-		push.scope("5:2");
+		api.available = false;
+		push.scope("sr:session:character");
 		settle();
 		settle();
-		assertEquals("one ask, then a wait of seconds", 1, api.ticketsAsked);
+		assertEquals("one ask, then a wait of seconds", 1, api.attempts);
 		assertTrue(api.opened.isEmpty());
 	}
 
 	@Test
 	public void aReplacedSocketIsIgnored() throws Exception
 	{
-		push.scope("5:2");
+		push.scope("sr:session:character");
 		settle();
 		FakeSocket old = api.opened.get(0);
-		push.scope("6:3");
+		push.scope("sr:other:character");
 		settle();
 
 		push.onMessage(old, "{\"t\":\"hello\"}");

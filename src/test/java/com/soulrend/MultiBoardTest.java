@@ -1,6 +1,5 @@
 package com.soulrend;
 
-import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.Arrays;
 import java.util.Collections;
@@ -105,13 +104,4 @@ public class MultiBoardTest
 		assertEquals(old, TileTracker.parse("5:3,4"));
 	}
 
-	@Test
-	public void aPushKeepsAnotherBoardsRows()
-	{
-		JsonObject held = new JsonParser().parse("{\"completedTiles\":[{\"tileId\":1},{\"tileId\":9,\"board\":{\"eventId\":2}}]}").getAsJsonObject();
-		JsonObject team = new JsonParser().parse("{\"completedTiles\":[{\"tileId\":1},{\"tileId\":3}]}").getAsJsonObject();
-		JsonObject out = PushMerge.merge(held, team, null);
-		assertEquals(3, out.getAsJsonArray("completedTiles").size());
-		assertEquals(9, out.getAsJsonArray("completedTiles").get(2).getAsJsonObject().get("tileId").getAsInt());
-	}
 }

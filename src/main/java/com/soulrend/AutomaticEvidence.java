@@ -88,7 +88,7 @@ final class AutomaticEvidence {
             Long previous = portraitAttempts.get(path);
             if (previous != null && now - previous < 60_000) continue;
             portraitAttempts.put(path, now);
-            plugin.apiClient.thumb(path, 32, 32, false, icon -> {});
+            plugin.apiClient.objectiveIcon(path, icon -> {});
             if (++requested >= 8) break;
         }
     }
@@ -204,10 +204,9 @@ final class AutomaticEvidence {
         boolean progressUploaded = false;
         var completedEvents = new HashSet<Integer>();
         var changedPins = new HashSet<Integer>();
-        int held = (int) pending.stream().filter(proof -> proof.runeliteCaptureId != null
-            && session.equals(proof.runeliteSession)).count();
+        int held = (int) pending.stream().filter(proof -> proof.belongsTo(session, character)).count();
         for (var proof : pending) {
-            if (proof.runeliteCaptureId == null || !session.equals(proof.runeliteSession)) continue;
+            if (!proof.belongsTo(session, character)) continue;
             if (sent >= 32 || !Rsn.same(character, proof.capturedRsn) || !sameSession(session, character)
                 || !reachable.contains(proof.eventId)) continue;
             ++sent;
@@ -365,7 +364,25 @@ final class AutomaticEvidence {
     }
 
     void drop(Collection<ItemStack> items, String source) {
+        drop(ready(), items, source, System.currentTimeMillis());
+    }
+
+    /** Bind a delayed client-only NPC observation to its original authorized rule snapshot. */
+    Runnable deferredNpcDrop(Collection<ItemStack> items) {
         var snapshot = ready();
+        if (snapshot == null || items == null || items.isEmpty()) return null;
+        var observed = new ArrayList<ItemStack>();
+        for (var item : items) if (item != null && item.getId() > 0 && item.getQuantity() > 0)
+            observed.add(new ItemStack(item.getId(), item.getQuantity()));
+        if (observed.isEmpty()) return null;
+        long observedAt = System.currentTimeMillis();
+        return () -> {
+            // Never match delayed loot to newly authorized rules or another session.
+            if (ready() == snapshot) drop(snapshot, observed, "npc", observedAt);
+        };
+    }
+
+    private void drop(BoardRules snapshot, Collection<ItemStack> items, String source, long observedAt) {
         if (snapshot == null || items == null || items.isEmpty()) return;
         var quantities = lootQuantities(items, id -> {
             var definition = plugin.itemManager.getItemComposition(id);
@@ -408,6 +425,7 @@ final class AutomaticEvidence {
                 if (proof != null) captures.add(proof);
             }
         }
+        for (var proof : captures) proof.timestamp = observedAt;
         capture(snapshot, captures);
     }
 

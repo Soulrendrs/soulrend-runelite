@@ -360,42 +360,6 @@
       ]
     },
     {
-      "key": "diary.complete",
-      "description": "Achievement diary tier completed. Credits diary tiles and posts to achievements.",
-      "types": [
-        "GAMEMESSAGE",
-        "SPAM",
-        "MESBOX",
-        "FRIENDSCHATNOTIFICATION"
-      ],
-      "input": "plain",
-      "match": "find",
-      "regex": "You have completed all of the (?<tier>easy|medium|hard|elite) tasks in (?:the )?(?<area>.+?) area",
-      "groups": [
-        "tier",
-        "area"
-      ],
-      "flags": [
-        "CASE_INSENSITIVE"
-      ],
-      "samples": [
-        {
-          "line": "Congratulations! You have completed all of the easy tasks in the Ardougne area.",
-          "expect": {
-            "tier": "easy",
-            "area": "Ardougne"
-          }
-        },
-        {
-          "line": "Well done! You have completed all of the elite tasks in the Kourend & Kebos area.",
-          "expect": {
-            "tier": "elite",
-            "area": "Kourend & Kebos"
-          }
-        }
-      ]
-    },
-    {
       "key": "pet.drop",
       "description": "New pet. Posts the pet and captures a proof for manual submission.",
       "types": [
@@ -816,23 +780,6 @@
           "expect": {
             "item": "Dagon'hai hat"
           }
-        }
-      ]
-    },
-    {
-      "key": "lms.victory",
-      "description": "Last Man Standing win. Records 1st place when it arrives as an LMS game ends. Matched against the trimmed line.",
-      "types": [
-        "ANY_SERVER"
-      ],
-      "input": "tags-stripped",
-      "match": "full",
-      "regex": "You are victorious!",
-      "groups": [],
-      "samples": [
-        {
-          "line": "You are victorious!",
-          "expect": {}
         }
       ]
     }

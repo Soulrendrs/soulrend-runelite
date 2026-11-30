@@ -3,7 +3,6 @@ package com.soulrend;
 import com.google.gson.Gson;
 import okhttp3.OkHttpClient;
 import org.junit.Test;
-import static org.junit.Assert.assertFalse;
 
 public class SidebarActionsTest
 {
@@ -17,9 +16,6 @@ public class SidebarActionsTest
 	public void bannerSoundCallsAreSafeWithoutAPlugin()
 	{
 		SoulrendSidebarDataSource ds = source();
-		ds.toggleBannerSound("nope.wav");
-		ds.copyBannerSoundsPath();
-		ds.importSounds(BannerSoundService.Kind.BANNER);
-		assertFalse(ds.bannerSoundOn("nope.wav"));
+		for (var cue : BannerSoundService.BingoCue.values()) ds.previewBingoCue(cue);
 	}
 }

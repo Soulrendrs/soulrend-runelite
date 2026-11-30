@@ -45,7 +45,8 @@ public class ActivityStatsTest
 		Map<String, Integer> out = ActivityStats.read(
 			Arrays.asList("collectionsLogged", "colosseumGlory"), ZERO, reader(varps));
 
-		assertEquals(Integer.valueOf(548), out.get("collectionsLogged"));
+		assertFalse(out.containsKey("collectionsLogged"));
+		assertFalse(ActivityStats.isReadable("collectionsLogged"));
 		assertEquals(Integer.valueOf(12_400), out.get("colosseumGlory"));
 	}
 
@@ -104,7 +105,8 @@ public class ActivityStatsTest
 	public void triggersOnlyOnIdsItReads()
 	{
 		assertTrue(ActivityStats.isTrigger(VarbitID.COLLECTION_CLUES_MASTER_COMPLETED, -1));
-		assertTrue(ActivityStats.isTrigger(-1, VarPlayerID.COLLECTION_COUNT));
+		assertFalse(ActivityStats.isTrigger(-1, VarPlayerID.COLLECTION_COUNT));
+		assertTrue(ActivityStats.isTrigger(-1, VarPlayerID.COLOSSEUM_GLORY));
 		assertFalse(ActivityStats.isTrigger(VarbitID.INSIDE_WILDERNESS, -1));
 		// RuneLite's "this wasn't a varbit" / "this wasn't a varp" sentinel must never match.
 		assertFalse(ActivityStats.isTrigger(-1, -1));

@@ -10,8 +10,6 @@ public interface SoulrendConfig extends Config {
 	default boolean automaticEvidence() { return false; }
 
 	// ---- Sections (collapsible groups, top to bottom) ----
-	// Split by purpose: Setup + Bingo are event-participation; the "Notifications:" sections are
-	// clan-wide Discord posts that fire with or without an active bingo.
 
 	@ConfigSection(
 		name = "Bingo",
@@ -19,40 +17,6 @@ public interface SoulrendConfig extends Config {
 		position = 2
 	)
 	String bingoSection = "bingoSection";
-
-	@ConfigSection(
-		name = "Notifications",
-		description = "What you post to your clan's Discord (drops, pets, deaths, levels, achievements) and which chat is hidden in your screenshots are set on the Soulrend website: Settings > Announcements (a link is in the Soulrend panel's settings tab).",
-		position = 3
-	)
-	String deathsSection = "deathsSection";
-
-	@ConfigSection(
-		name = "Profile sync",
-		description = "Optional sharing of your own event highlights.",
-		position = 9,
-		closedByDefault = true
-	)
-	String profileSection = "profileSection";
-
-	@ConfigSection(
-		name = "General",
-		description = "Soulrend's own notification messages.",
-		position = 6,
-		closedByDefault = true
-	)
-	String chatSection = "chatSection";
-
-	@ConfigItem(
-		keyName = "chatFeed",
-		name = "Soulrend messages in chat",
-		description = "Print the feed in your game chatbox as it happens: big drops, pets and achievements from boards whose host turned it on and clans you guest in, your teammates' tile progress, and other teams' finished tiles. The side panel's Feed tab works either way. Pick what shows on your Soulrend profile.",
-		position = 1,
-		section = "chatSection"
-	)
-	default boolean chatFeed() {
-		return true;
-	}
 
 	// ---- Setup ----
 
@@ -119,7 +83,7 @@ public interface SoulrendConfig extends Config {
 		// No longer names a folder to drop files into. The clips live in the plugin's own directory
 		// now, which is not somewhere to send people rummaging — "Add sounds" copies them in, and
 		// "Copy folder path" in the same panel hands over the location for anyone who wants it.
-		description = "Play your banner and mission clips (added from the Soulrend side panel); off silences both.",
+		description = "Enable Soulrend notification sounds.",
 		position = 5,
 		section = "bingoSection"
 	)
@@ -139,42 +103,6 @@ public interface SoulrendConfig extends Config {
 		return 25;
 	}
 
-	@ConfigItem(
-		keyName = "bannerSoundClip",
-		name = "Banner sound clip",
-		// Hidden from the settings panel: the play-cycle allowlist is managed via the Soulrend side panel's
-		// sound toggles, which read/write this key. Kept as a config key so the selection persists/syncs.
-		description = "Banner clips to cycle (blank = all), managed in the side panel.",
-		position = 7,
-		section = "bingoSection",
-		hidden = true
-	)
-	default String bannerSoundClip() {
-		return "";
-	}
-
-	@ConfigItem(
-		keyName = "autoStartShot",
-		name = "Auto starting shot",
-		description = "Take an event's starting shot automatically once you stand on its pinned spot.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		position = 8,
-		section = "bingoSection"
-	)
-	default boolean autoStartShot() {
-		return false;
-	}
-
-	@ConfigItem(
-		keyName = "startSpotGuide",
-		name = "Starting shot guide",
-		description = "While a starting shot is owed: an on-screen card with its checks, a hint arrow and a world map pin to the spot. Gone once it's filed.",
-		position = 9,
-		section = "bingoSection"
-	)
-	default boolean startSpotGuide() {
-		return true;
-	}
 
 	@ConfigItem(
 		keyName = "trackerOnePanel",
@@ -232,41 +160,4 @@ public interface SoulrendConfig extends Config {
 		description = "Show newly available objectives from the confirmed team board.", position = 17, section = "bingoSection")
 	default boolean bingoUnlockPopups() { return true; }
 
-	@ConfigItem(
-		keyName = "shareActivity",
-		name = "Share clan posts",
-		description = "Post your drops, pets, deaths, levels and achievements to your clan's Discord. Which ones post, and from when, is set on the Soulrend website: Settings > Announcements.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		position = 0,
-		section = "deathsSection"
-	)
-	default boolean shareActivity() {
-		return false;
-	}
-
-	@ConfigItem(
-		keyName = "shareSeasonal",
-		name = "Share seasonal activity",
-		description = "On Leagues, Deadman and other seasonal worlds, share your progress (relics, areas, tasks, with a screenshot) to your clan. What gets posted is set by your clan on the Soulrend website.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		position = 1,
-		section = "deathsSection"
-	)
-	default boolean shareSeasonal() {
-		return false;
-	}
-
-	// ---- Profile sync ----
-
-	@ConfigItem(
-		keyName = "shareMoments",
-		name = "Share highlights with the clan",
-		description = "Show your pets, uniques, big drops and deaths on the clan site's feed during events, and in the Soulrend chat feed of players who can see them.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		position = 6,
-		section = "profileSection"
-	)
-	default boolean shareMoments() {
-		return false;
-	}
 }

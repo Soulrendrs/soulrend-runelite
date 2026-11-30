@@ -167,7 +167,7 @@ public class BingoClogBannerOverlay extends Overlay {
 							// Unrecognized metrics use the default card icon.
 						}
 					} else if (bingo.icon == null && BingoApiClient.isBingoIconPath(bingo.iconPath)) {
-						api.thumb(bingo.iconPath, 32, 32, false, icon -> bingo.icon = icon);
+						api.objectiveIcon(bingo.iconPath, icon -> bingo.icon = icon);
 					}
 				}
 				double scale = config == null ? 1.0 : Math.max(75, Math.min(150, config.bingoPopupScale())) / 100.0;

@@ -53,35 +53,6 @@ public class RuneLiteAuthRouteGateTest
     }
 
     @Test
-    public void productionRejectsLegacyWebSocketsBeforeAnyNetworkCall()
-    {
-        String previous = BingoApiClient.site();
-        try {
-            BingoApiClient.useDevSite(BingoApiClient.CANONICAL_SITE);
-            var api = new BingoApiClient(new com.google.gson.Gson(), new okhttp3.OkHttpClient());
-            api.configure("test-only-token");
-            org.junit.Assert.assertNull(api.fetchPushTicket(true));
-            var ticket = new BingoApiClient.PushTicket();
-            ticket.ticket = "test-only-ticket";
-            for (String url : new String[] {
-                "wss://soulrend.events/api/plugin/push/ws",
-                "wss://soulrend.events/api/runelite/v1/me",
-                "wss://other.example/api/plugin/push/ws"
-            }) {
-                ticket.url = url;
-                try {
-                    api.openPush(ticket, new okhttp3.WebSocketListener() {});
-                    org.junit.Assert.fail("Unexpected WebSocket: " + url);
-                } catch (IllegalStateException expected) {
-                    org.junit.Assert.assertEquals("Legacy push is disabled on Soulrend", expected.getMessage());
-                }
-            }
-        } finally {
-            BingoApiClient.useDevSite(previous);
-        }
-    }
-
-    @Test
     public void nativeSocketUsesOnlyFixedOriginAndExistingBearer() {
         String token = "srp_" + "a".repeat(43);
         var request = BingoApiClient.soulrendLiveRequest(token, "Bingo reader");

@@ -7,7 +7,7 @@ import net.runelite.api.gameval.*;
 
 /**
  * The hiscores counters that are neither a boss nor a skill — clue completions per tier, Colosseum
- * glory, collection-log slots — read from the client instead of waited for.
+ * glory — read from the client instead of waited for.
  *
  * <p>The site can score a tile on any of these, but its only source was the 15-minute hiscores
  * sweep, so "20 elite clues" sat still while every other tile on the board moved within seconds of
@@ -21,7 +21,7 @@ import net.runelite.api.gameval.*;
  * keep their sweep-only behaviour, which is what they had before this existed.
  *
  * <p>Values are absolute and the server keeps {@code max(hiscores, pushed)}, so a counter the
- * client hasn't populated yet (an unsynced collection log reads 0) can never walk a tile backwards.
+ * client hasn't populated yet (a loading client reads 0) can never walk a tile backwards.
  * Zero and negative reads are dropped here anyway rather than sent as a no-op request.
  *
  * <p>RuneLite-free apart from the id constants, so the mapping is unit-testable without a client.
@@ -55,7 +55,6 @@ final class ActivityStats {
 		m.put("cluesElite", bit(VarbitID.COLLECTION_CLUES_ELITE_COMPLETED));
 		m.put("cluesMaster", bit(VarbitID.COLLECTION_CLUES_MASTER_COMPLETED));
 		m.put("colosseumGlory", new Source(Kind.VARP, VarPlayerID.COLOSSEUM_GLORY));
-		m.put("collectionsLogged", new Source(Kind.VARP, VarPlayerID.COLLECTION_COUNT));
 		SOURCES = Collections.unmodifiableMap(m);
 	}
 
@@ -92,7 +91,7 @@ final class ActivityStats {
 	/**
 	 * Read every wanted key the client can answer for. Unknown or unreadable keys are skipped, as
 	 * are non-positive values — a counter reading 0 is almost always one the client hasn't synced
-	 * (an unopened collection log), and pushing it would be a request that changes nothing.
+	 * (a loading client), and pushing it would be a request that changes nothing.
 	 *
 	 * @param wanted the site's tracked activity keys; null/empty reads nothing
 	 * @param varbit reads a varbit by id (normally {@code client::getVarbitValue})
@@ -121,25 +120,6 @@ final class ActivityStats {
 			if (value > 0) out.put(k, value);
 		}
 		return out;
-	}
-
-	/**
-	 * Unique collection-log slots obtained, or 0 when the client can't answer (the log hasn't synced
-	 * this session, or the count exceeds its own maximum and is therefore not what we think it is).
-	 * 0 when the log is unread or the count exceeds its own maximum.
-	 */
-	static int clogSlots(IntUnaryOperator varp) {
-		int obtained = varp.applyAsInt(VarPlayerID.COLLECTION_COUNT);
-		int total = varp.applyAsInt(VarPlayerID.COLLECTION_COUNT_MAX);
-		return obtained > 0 && total > 0 && obtained <= total ? obtained : 0;
-	}
-
-	/**
-	 * Total collection-log slots in the game, or 0 when unreadable. Needed to place the Gilded rank,
-	 * which is a proportion of the total rather than a fixed number (see {@link ClogRank}).
-	 */
-	static int clogSlotsMax(IntUnaryOperator varp) {
-		return Math.max(0, varp.applyAsInt(VarPlayerID.COLLECTION_COUNT_MAX));
 	}
 
 }

@@ -78,7 +78,6 @@ Unknown step keys, two keys in one step, or a bad name are all rejected when the
   - Player location (`getWorldLocation`): the starting-shot spot, and the GotR region gate on the 'You found some loot' search line (Wintertodt and Tempoross print the same line).
   - World type (`getWorldType`): seasonal, PvP worlds and artificial-stats gates, so game-mode (Leagues / DMM) announcement lines aren't replayable off a normal world.
   - Inventory and worn items (`getItemContainer`): 'gain' tiles diff these on the tick after an `ItemContainerChanged`. The containers are read-only to plugins, so no step can add an item. Test a gain tile for real with something cheap: buy one from a shop, or fill a vial at a fountain (bank, GE, trade, ground "Take" and storage moves are deliberately not gains).
-  - Widgets: the quest-complete scroll (quest posts read its title, there's no chat line), clog pages (page proofs), the LMS survivor counter (placing Nth by dying; a win is covered by its chat line, see `lms-win`), the clan coffer.
   - Real skill levels (`getRealSkillLevel`) and total level (`getTotalLevel`): the baseline a `stat` level is compared against, so it only "levels up" a skill that is really below that level, and total-level milestones can't be faked.
   - Hiscores.
 - **Varbits are covered.** A `varbit` step writes the client-side value, so gates that read `getVarbitValue` see it: CoX party (`RAIDS_CLIENT_INDUNGEON`/`RAIDS_CLIENT_PARTYSIZE`), ToA level and slots, ToB party, `INSIDE_WILDERNESS`, `CA_POINTS`, LMS `BR_INGAME`, and the game-counter vars (slayer streaks, Wintertodt pool, Tithe points, Doom delves). The value lasts until the server next sends that varp, so end the scenario with a `restore` step (or reset it, as `cox-raid` does). Restoring a counter lowers it, which an increase counter ignores; it also leaves the plugin's own baselines (CA points, last XP) one step off until the next real change.
@@ -140,10 +139,8 @@ Every handled game event that can be replayed has one. Run `::soulrend list` for
 | `xp-drop` | skill XP gain on top of your real XP | `::soulrend run xp-drop skill=Fishing xp=5000` |
 | `ca-task` | combat task line | `::soulrend run ca-task tier=Elite task=Whack-a-Mole` |
 | `ca-tier-clear` | combat task that clears a tier | `::soulrend run ca-tier-clear tier=Master` |
-| `diary-tier` | diary tier completion | `::soulrend run diary-tier tier=hard area=Ardougne` |
 | `pvp-kill` | PK by damage→death | `::soulrend run pvp-kill victim=Some Pker` |
 | `pvp-loot` | PK + its loot pile (min-loot tiles) | `::soulrend run pvp-loot victim=Some Pker item=13652` |
-| `lms-win` | LMS win line | `::soulrend run lms-win kills=4` |
 | `self-death` | your death | `::soulrend run self-death` |
 | `death-to-boss` | death attributed to a boss | `::soulrend run death-to-boss boss=Vorkath` |
 | `gang-death` | death to several players (pile size) | `::soulrend run gang-death p1=A p2=B p3=C` |

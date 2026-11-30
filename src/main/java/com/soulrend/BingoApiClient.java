@@ -1,7 +1,6 @@
 package com.soulrend;
 
 import static java.util.Collections.*;
-import static com.soulrend.NotifyOutbox.Result.*;
 import lombok.*;
 import com.google.gson.*;
 import javax.inject.*;
@@ -13,7 +12,6 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.regex.Pattern;
 import java.util.function.*;
 import javax.swing.*;
 
@@ -55,22 +53,20 @@ public class BingoApiClient {
 	// notification so one resent later still says where it really happened. Null off a world.
 	volatile String worldTypes;
 	volatile String worldActivity;
-	// The logged-in character was marked "Not my account" on this install (AccountOptOut). While set,
-	// NOTHING carrying the Account Token leaves the client — isConfigured() says no, so every gated
-	// path stays quiet, and an interceptor refuses anything that slips past a gate. The one exception
-	// is the account action itself (tagged ACCOUNT_ACTION), which is how the choice reaches the site.
+	// A local character opt-out blocks authenticated tracking, except explicit device revocation.
 	@Setter @Getter volatile boolean accountPaused;
-
-	/** Request tag that lets an account action through while {@link #accountPaused} is set. */
-	static final class AccountAction {
-	}
 
 	okhttp3.Interceptor pauseGate() {
 		return chain -> {
 			var r = chain.request();
-			if (accountPaused && r.header("Authorization") != null && r.tag(AccountAction.class) == null) throw new IOException("Soulrend is off for this account on this computer (Not my account).");
+			if (accountPaused && r.header("Authorization") != null && !isDeviceRevocation(r)) throw new IOException("Soulrend is off for this account on this computer (Not my account).");
 			return chain.proceed(r);
 		};
+	}
+
+	static boolean isDeviceRevocation(Request r) {
+		return "POST".equals(r.method()) && allowedOrigin(r.url(), HttpUrl.parse(CANONICAL_SITE))
+			&& "/api/runelite/v1/session/revoke".equals(r.url().encodedPath()) && r.url().query() == null;
 	}
 
 	final OkHttpClient readClient;
@@ -153,92 +149,6 @@ public class BingoApiClient {
 		return apiUrl == null ? "" : apiUrl;
 	}
 
-	// ── WHICH CLAN THIS CLIENT IS TALKING TO ────────────────────────────────────────────────
-	//
-	// The site is one Soulrend, and one Soulrend serves every clan. On the canonical
-	// address it therefore names no clan at all, and the server picks one from the token — live event
-	// first, then latest start, then newest seat.
-	//
-	// Good defaults, but a guess re-made on every request. Once we have been TOLD which clan we are
-	// dealing with — either because the member chose one in the sidebar, or because /config answered
-	// and said which one it answered for — we say so outright, by addressing `/c/<slug>` instead of
-	// the bare root. Same canonical path a browser uses, and the site has resolved it since the day
-	// clans stopped being subdomains.
-	//
-	// Two things fall out of it that are worth having on purpose. A member in two live boards stops
-	// being at the mercy of "latest start wins". And the handful of routes outside /api/plugin that
-	// still resolve a clan from the ADDRESS rather than the token — filing a submission, filing the
-	// starting shot, uploading its image — resolve correctly on the bare apex, which they do not when
-	// nothing names a clan.
-
-	/** A clan slug as the site accepts one; anything else is treated as naming no clan. */
-	static final Pattern CLAN_SLUG = Pattern.compile("[a-z0-9-]{2,32}");
-
-	// TWO SLUGS, and the difference between them is the whole design.
-	//
-	// `chosen` is the member's pick in the sidebar. Empty means "Auto" — they have not chosen, and
-	// the server should keep deciding.
-	//
-	// `resolved` is what the server last told us it answered for. In Auto we adopt it for every call
-	// EXCEPT the config poll itself, which stays unaddressed so the server keeps re-deciding: a member
-	// whose live board moves to their other clan should follow it without touching a dropdown. Adopting
-	// it everywhere else is what makes a submission, a starting shot and its upload land in the right
-	// clan on the canonical address, where nothing in the URL says which clan is meant.
-
-	/** The member's explicit pick, or "" for Auto. Survives restarts (SoulrendPlugin persists it). */
-	@Getter volatile String chosenClan = "";
-
-	/** The clan the site last said it answered for. In-memory: it is the server's judgement, not a setting. */
-	volatile String resolvedClan = "";
-
-	/** The member picked a clan in the sidebar, or picked Auto (null/blank). */
-	void setChosenClan(String slug) {
-		chosenClan = cleanSlug(slug);
-	}
-
-	/** The site answered, and named the clan it answered for. */
-	void setResolvedClan(String slug) {
-		resolvedClan = cleanSlug(slug);
-	}
-
-	/** The clan this client is actually addressing right now — a pick beats the server's guess. */
-	String getActiveClan() {
-		return !chosenClan.isEmpty() ? chosenClan : resolvedClan;
-	}
-
-	/**
-	 * Validated rather than trusted: a slug arrives over the wire and is about to be pasted into every
-	 * URL this client builds. Anything that is not a slug names no clan — which is the behaviour we
-	 * already had, and so cannot break anything.
-	 */
-	static String cleanSlug(String slug) {
-		var clean = slug == null ? "" : slug.trim().toLowerCase();
-		return !clean.isEmpty() && CLAN_SLUG.matcher(clean).matches() ? clean : "";
-	}
-
-	/**
-	 * A clan-scoped URL: the base, the clan we are addressing, then the path.
-	 *
-	 * Everything the plugin calls is clan-scoped except signing in, which is about a person and happens
-	 * before any clan is known ({@link #rootUrl}), and the config poll in Auto ({@link #configUrl}).
-	 */
-	String clanUrl(String path) {
-		var slug = getActiveClan();
-		return apiUrl + (slug.isEmpty() ? "" : "/c/" + slug) + path;
-	}
-
-	/**
-	 * Where to ask for the config.
-	 *
-	 * An explicit pick is addressed like everything else. On Auto this stays deliberately unaddressed,
-	 * so every poll is a fresh question — the answer names the clan, and the answer is allowed to
-	 * change when the member's live board does.
-	 */
-	String configUrl(String path) {
-		var slug = chosenClan;
-		return apiUrl + (slug.isEmpty() ? "" : "/c/" + slug) + path;
-	}
-
 	/** A URL that must NOT carry a clan. */
 	String rootUrl(String path) {
 		return apiUrl + path;
@@ -319,7 +229,7 @@ public class BingoApiClient {
 		return playerToken == null || playerToken.isEmpty();
 	}
 
-	// ---- Device-code sign-in (home-native RFC 8628; see the site's /api/plugin/auth/*) ----------
+	// ---- Device-code sign-in (home-native RFC 8628; native v1) ----------
 
 	/** POST /api/runelite/v1/device/start response. */
 	public static class DeviceAuthStart {
@@ -726,49 +636,6 @@ public class BingoApiClient {
 		return probe == null ? null : probe.authorized;
 	}
 
-	/** GET /api/plugin/brief: the lines printed at login and the palette Soulrend chat lines use. */
-	static class Brief {
-		List<BriefLine> lines;
-		Look look;
-	}
-
-	static class BriefLine {
-		String tone, text;
-	}
-
-	/** {@code colors} is null for "plain": one plain colour for everything. */
-	static class Look {
-		String palette;
-		Map<String, String> colors;
-		/** The [Soulrend] tag's colour (hex, no '#'), or null for Soulrend gold. */
-		String tag;
-		/** Boards (event ids) whose chat stays out of the chatbox. */
-	}
-
-	/** Asked like the config (the brief is built from the same answer). Null on any failure. */
-	Brief fetchBrief() {
-		return isConfigured() ? getOrNull(authedRequest(configUrl("/api/plugin/brief")).get(), Brief.class) : null;
-	}
-
-	/** GET /api/plugin/push/ticket: a pass onto the live push socket ({@link PushSocket}). */
-	static class PushTicket {
-		String url, ticket;
-	}
-
-	/**
-	 * {@code feed}: also hear chat-feed lines, so there is something to listen to even with no board.
-	 * Null when signed out, refused, or there's no board to listen to (204) — and when the socket it
-	 * names isn't on the site this plugin already talks to, which it never dials anywhere else.
-	 */
-	PushTicket fetchPushTicket(boolean feed) {
-		if (productionMode()) return null; // No reviewed production WebSocket protocol.
-		// Site board updates, feed rows and flair deltas use the same socket.
-		var path = "/api/plugin/push/ticket?flair=1&rows=1" + (feed ? "&feed=1" : "");
-		var t = isConfigured() ? getOrNull(authedRequest(clanUrl(path)).get(), PushTicket.class) : null;
-		var socket = t == null || t.url == null ? null : HttpUrl.parse(t.url.replaceFirst("^ws", "http"));
-		var site = HttpUrl.parse(getApiUrl());
-		return allowedOrigin(socket, site) ? t : null;
-	}
 
 	/**
 	 * Pings keep the push socket honest: without them a connection that died quietly (sleep, a Wi-Fi
@@ -794,14 +661,6 @@ public class BingoApiClient {
         var request = soulrendLiveRequest(token, character);
         return request == null ? null : pushClient.newWebSocket(request, listener);
     }
-
-	WebSocket openPush(PushTicket ticket, WebSocketListener listener) {
-		// OkHttp WebSocket handshakes can bypass ordinary HTTP route interceptors.
-		if (productionMode()) throw new IllegalStateException("Legacy push is disabled on Soulrend");
-		var url = ticket == null || ticket.url == null ? null : HttpUrl.parse(ticket.url.replaceFirst("^ws", "http"));
-		if (!allowedOrigin(url, HttpUrl.parse(site()))) throw new IllegalArgumentException("Unexpected push origin");
-		return pushClient.newWebSocket(plainRequest(ticket.url).header("Authorization", "Bearer " + ticket.ticket).build(), listener);
-	}
 
 	/** Poll the device sign-in. Null on transport failure (caller treats as a pending tick). */
 	public DeviceAuthPoll authPoll(String deviceCode) {
@@ -921,252 +780,14 @@ public class BingoApiClient {
 		return !getApiUrl().isEmpty() && !needsSignIn();
 	}
 
-	/** Result of POST /api/plugin/account. */
-	static class AccountActionResult {
-		boolean ok;
-		String error, reason;
-		/** What to tell the player (e.g. the XP check that starts an ownership claim). */
-		String message;
-	}
 
-	/**
-	 * The side panel's account row: {@code release} ("Not my account"), {@code resume} (undo) or
-	 * {@code dispute} ("It's mine" on a character linked to somebody else). Runs on the caller's
-	 * thread — call it off the EDT. Allowed through while paused: it is how the choice gets there.
-	 * Never throws; a network failure comes back as {@code ok=false} with the reason.
-	 */
-	AccountActionResult postAccountAction(String action) {
-		var out = new AccountActionResult();
-		if (!isSignedIn() || currentRsn == null) {
-			out.error = "Sign in and log in to the account first.";
-			return out;
-		}
-		try {
-			return execute(httpClient, authedRequest(clanUrl("/api/plugin/account"))
-				.tag(AccountAction.class, new AccountAction()).post(json(obj("action", action))), (r, text) -> {
-				var parsed = text.isEmpty() ? null : gson.fromJson(text, AccountActionResult.class);
-				var res = parsed != null ? parsed : out;
-				res.ok = r.isSuccessful();
-				if (!res.ok && res.error == null) res.error = "The site said " + r.code() + ".";
-				return res;
-			});
-		} catch (IOException | JsonParseException e) {
-			out.error = "Couldn't reach Soulrend: " + e.getMessage();
-			return out;
-		}
-	}
 
-	/**
-	 * Fire-and-forget: POST a clan notification to our own site, which builds the Discord post (from
-	 * {@code facts}, see {@link NotifyFacts}) and forwards it to the channel configured server-side.
-	 * {@code content} (deaths, PvP kills) or {@code facts} may be null; so may {@code png}. The plugin
-	 * never holds a webhook URL (plugin-hub rule). Never blocks: OkHttp's async dispatcher.
-	 */
-	/** Kinds (or channels) the player posts without a screenshot (Me.noShot). Proofs never come through here. */
-	volatile Predicate<String> noShot = k -> false;
-
-	void postNotification(String channel, String content, NotifyFacts facts, byte[] image, String filename) {
-		if (!isConfigured() || channel == null || channel.isEmpty()) return;
-		var png = noShot.test(facts != null ? facts.kind : channel) ? null : image;
-		var payload = obj("channel", channel);
-		// Where it happened, frozen into the post itself: the site routes Deadman, Leagues, hardcore
-		// and any mode it learns later off this — the plugin reports only the world, the server decides.
-		addWorld(payload);
-		addText(payload, "content", content);
-		if (facts != null) {
-			payload.addProperty("kind", facts.kind);
-			payload.add("facts", facts.facts);
-		}
-
-		var url = clanUrl("/api/plugin/notify");
-		var payloadJson = payload.toString();
-		// Read once: a retry, should this attempt fail, says the same thing as the same character.
-		var rsn = currentRsn;
-		var hash = accountHash;
-		httpClient.newCall(authedRequest(url, rsn, rsnHint, hash).post(notifyBody(payloadJson, png, filename)).build()).enqueue(new Callback() {
-			// WARN, not debug. RuneLite logs at INFO, so both of these were invisible: a notification
-			// that the server rejected looked exactly like one that was never sent, and the only
-			// honest answer to "why didn't my 99 post" was that nobody could tell.
-			public void onFailure(Call call, IOException e) {
-				log.warn("{} notification failed: {}", channel, e.getMessage());
-				keepForRetry(url, channel, payloadJson, png, filename, rsn, hash);
-			}
-
-			public void onResponse(Call call, Response response) throws IOException {
-				try (var r = response) {
-					if (!r.isSuccessful()) {
-						log.warn("{} notification refused: HTTP {}", channel, r.code());
-						if (!RetryPolicy.isPermanent(r.code())) keepForRetry(url, channel, payloadJson, png, filename, rsn, hash);
-						return;
-					}
-					// A destination disappearing between config refresh and send used to answer 204,
-					// while a failed Discord fan-out answered {ok:false} with HTTP 200. Both looked
-					// exactly like a successful post in the only log a player can share with us.
-					if (r.code() == 204) {
-						log.warn("{} notification: no destination", channel);
-						return;
-					}
-					// A successful older site may return no JSON contract. Success is still success.
-					var ok = r.body() == null ? null : jsonString(jsonObject(r.body().string()), "ok");
-					if (ok != null && !Boolean.parseBoolean(ok)) log.warn("{} notification: Discord refused all", channel);
-				}
-			}
-		});
-	}
-
-	/** Notifications that failed for a reason that may clear wait here (NotifyOutbox); null = dropped as before. */
-	@Setter volatile NotifyOutbox notifyOutbox;
-
-	static RequestBody notifyBody(String payloadJson, byte[] png, String filename) {
-		return png != null && png.length > 0 ? new MultipartBody.Builder()
-			.setType(MultipartBody.FORM)
-			.addFormDataPart("payload_json", payloadJson)
-			.addFormDataPart("file", filename != null && !filename.isEmpty() ? filename : "image.png",
-				RequestBody.create(PNG, png))
-			.build() : RequestBody.create(JSON, payloadJson);
-	}
-
-	/** Runs on an OkHttp callback thread: hand the failed notification to the outbox. */
-	void keepForRetry(String url, String channel, String payloadJson, byte[] png, String filename,
-		String rsn, String hash) {
-		var outbox = notifyOutbox;
-		if (outbox == null) return;
-		var it = NotifyOutbox.newItem(System.currentTimeMillis());
-		it.url = url;
-		it.channel = channel;
-		it.payload = payloadJson;
-		it.filename = filename;
-		it.rsn = rsn;
-		it.accountHash = hash;
-		it.account = DiskFiles.fingerprint(playerToken);
-		outbox.enqueue(it, png);
-	}
-
-	/**
-	 * Resend one queued notification as the character it was first sent for. Blocking; the outbox
-	 * calls it on the OkHttp pool. Never throws.
-	 */
-	NotifyOutbox.Result sendQueuedNotification(NotifyOutbox.Item it, byte[] png) {
-		var base = getApiUrl();
-		if (!isConfigured() || base.isEmpty()) return RETRY; // paused, or between sign-ins: it can wait (or expire)
-		// Queued under another account's sign-in, or for another site: not this token's to send.
-		if (!DiskFiles.fingerprint(playerToken).equals(it.account) || it.url == null || !it.url.startsWith(base + "/")) return PERMANENT;
-		// No launcher hint: it names who is about to play NOW, not who the notification was for.
-		try {
-			return execute(httpClient, authedRequest(it.url, it.rsn, null, it.accountHash)
-				.post(notifyBody(it.payload, png, it.filename)), (r, body) -> {
-				if (r.isSuccessful()) {
-					log.info("Queued {} notification sent", it.channel);
-					return SENT;
-				}
-				return RetryPolicy.isPermanent(r.code()) ? PERMANENT : RETRY;
-			});
-		} catch (IOException | RuntimeException e) {
-			return RETRY;
-		}
-	}
-
-	/** The last config poll was the site's "no clan for this account yet" (lib/pluginNoClan). */
-	volatile boolean lastConfigNoClan;
-
-	/**
-	 * Signed in, and the site says this person is in no clan. Not an error state: their stats are still
-	 * theirs, and the stats route takes a push for a character the token owns (the site's account-only
-	 * path), so the plugin keeps reporting — that's what makes the profile useful without a clan.
-	 */
-	boolean signedInWithoutClan() {
-		return isConfigured() && lastConfigNoClan;
-	}
-
-	// What the site can do, for someone the config can't tell: a person in no clan gets a 404 config
-	// and so no `server.capabilities`. /api/version is public and tiny; read at most every 10 minutes,
-	// only on that path, from the config poll (already off the EDT).
-	static final long VERSION_CAPS_TTL_MS = 10 * 60_000L;
-	volatile Set<String> versionCaps = emptySet();
-	volatile long versionCapsAt;
-
-	/** A capability /api/version advertised (the no-clan fallback for {@link PluginConfigResponse#serverSupports}). */
-	boolean siteAdvertises(String capability) {
-		return versionCaps.contains(capability);
-	}
-
-	void refreshVersionCaps() {
-		var now = System.currentTimeMillis();
-		if (now - versionCapsAt < VERSION_CAPS_TTL_MS) return;
-		versionCapsAt = now;
-		var info = getOrNull(plainRequest(site() + "/api/version").get(), VersionInfo.class);
-		if (info != null) versionCaps = info.capabilities == null ? emptySet() : new HashSet<>(info.capabilities);
-	}
-
-	/** The part of /api/version the plugin reads. */
-	static final class VersionInfo {
-		List<String> capabilities;
-	}
-
-	/** GET /api/plugin/config — event, team, player and everything the client tracks. */
-	PluginConfigResponse fetchConfig() throws IOException {
-		try {
-			var parsed = etagGet(configUrl("/api/plugin/config"), PluginConfigResponse.class, polls, "Config fetch",
-				ResponseDiskCache.CONFIG);
-			lastConfigNoClan = false;
-			return parsed;
-		} catch (HttpStatusException e) {
-			lastConfigNoClan = e.code == 404;
-			if (lastConfigNoClan) refreshVersionCaps();
-			throw e;
-		}
-	}
-
-	/**
-	 * GET /api/plugin/chat-patterns — the site's chat-line re-wordings (ChatPatterns). Global, so never
-	 * clan-addressed. Null on any failure; a 304 hands back the cached object.
-	 */
-	ChatPatterns.OverridesResponse fetchChatPatterns() {
-		return etagGetOrNull(rootUrl("/api/plugin/chat-patterns"), ChatPatterns.OverridesResponse.class, polls,
-			"Chat patterns", ResponseDiskCache.CHAT_PATTERNS);
-	}
-
-	/** GET /api/plugin/rules ({@link RuleEngine}), addressed like the config it is built from. Null on failure. */
-	RuleEngine.Table fetchRules() {
-		var t = etagGetOrNull(configUrl("/api/plugin/rules"), RuleEngine.Table.class, polls, "Rules", null);
-		// A fresh copy each time: the engine counts on the table it holds, and a 304 hands back the cached
-		// object — so a guess the site never took (a refused credit) would outlive every refresh.
-		return t == null ? null : gson.fromJson(gson.toJson(t), RuleEngine.Table.class);
-	}
-
-	/**
-	 * POST /api/plugin/facts: what happened, for the site to credit; answered with the tiles' real counts.
-	 * With {@code proof} (the meta a screenshot's banner is drawn from) the screenshot follows: the reply's
-	 * {@code proofKey} names the credits it is for ({@link #postProof}).
-	 */
-	JsonObject postFacts(JsonArray facts, JsonObject proof, CoopFingerprint coop) throws IOException {
-		var body = obj("facts", facts);
-		if (proof != null) {
-			body.add("proof", proof);
-			body.addProperty("proofPending", true);
-		}
-		if (coop != null && !coop.isEmpty()) body.add("coop", gson.toJsonTree(coop));
-		return gson.fromJson(post(configUrl("/api/plugin/facts"), json(body), "Facts", true), JsonObject.class);
-	}
-
-	/** POST /api/plugin/facts/proof: the screenshot for the credits {@code key} names. A 410: too late, they were reversed. */
-	void postProof(String key, byte[] image, JsonObject proof) throws IOException {
-		post(configUrl("/api/plugin/facts/proof"), new MultipartBody.Builder().setType(MultipartBody.FORM)
-			.addFormDataPart("key", key)
-			.addFormDataPart("body", gson.toJson(obj("proof", proof)))
-			.addFormDataPart("file", isJpeg(image) ? "proof.jpg" : "proof.png", image(image))
-			.build(), "Proof", true);
-	}
 
 	/** The bytes as a JPEG or PNG part, by their first bytes. */
 	static RequestBody image(byte[] b) {
 		return RequestBody.create(isJpeg(b) ? JPEG : PNG, b);
 	}
 
-	/** POST /api/plugin/notify-prefs: the notify settings RuneLite used to hold, once. */
-	void postNotifyPrefs(JsonObject prefs) throws IOException {
-		postJson(configUrl("/api/plugin/notify-prefs"), obj("prefs", prefs), "Notify prefs", true);
-	}
 
 	/** A non-2xx answer, from any call: every refusal this client throws is one, so callers can go by {@link #code}. */
 	static class HttpStatusException extends IOException {
@@ -1200,10 +821,6 @@ public class BingoApiClient {
 		return "couldn't reach the site";
 	}
 
-	/** A bounded URL → {etag, parsed body} cache, for If-None-Match. */
-	static Map<String, Object[]> etagCache(int max) {
-		return synchronizedMap(capped(max, true));
-	}
 
 	/** A map that drops its eldest entry (least recently used with {@code lru}, else first put) past {@code max}. */
 	static <K, V> Map<K, V> capped(int max, boolean lru) {
@@ -1214,90 +831,7 @@ public class BingoApiClient {
 		};
 	}
 
-	// Conditional-GET caches. The config poll runs every 30s and a clan's board rarely changes between
-	// polls, so the last ETag + parsed body per URL rides along as If-None-Match: a 304 reuses the cached
-	// body and costs a few header bytes instead of the whole board. The roster gets its own cache so
-	// paging back and forth never evicts the polls.
-	final Map<String, Object[]> polls = etagCache(16);
-	final Map<String, Object[]> trackedTiles = etagCache(TileTracker.MAX_PINS);
 
-	/**
-	 * Where the last good config and board are saved between sessions (ResponseDiskCache). Null until
-	 * the plugin hands one over, and in tests — nothing is saved then.
-	 */
-	@Setter volatile ResponseDiskCache diskCache;
-
-	/**
-	 * Load a saved answer into the conditional-GET cache, so the first poll of a session asks
-	 * If-None-Match and an unchanged config or board comes back as a 304. Returns the parsed body for
-	 * display, or null. Blocking (disk); call on the executor.
-	 */
-	<T> T seedFromDisk(ResponseDiskCache.Entry saved, Class<T> type) {
-		if (saved == null) return null;
-		try {
-			var parsed = gson.fromJson(saved.body, type);
-			var base = getApiUrl();
-			if (parsed != null && saved.etag != null && saved.url.startsWith(base) && !base.isEmpty()) polls.putIfAbsent(saved.url, new Object[]{saved.etag, parsed});
-			return parsed;
-		} catch (JsonParseException | IllegalStateException e) {
-			return null;
-		}
-	}
-
-	/**
-	 * An authed conditional GET: the cached body on a 304, else the parsed 2xx body. Throws
-	 * {@link HttpStatusException} otherwise. A {@code persistAs} kind also saves a fresh body to disk.
-	 */
-	<T> T etagGet(String url, Class<T> type, Map<String, Object[]> cache, String label, String persistAs) throws IOException {
-		var rb = authedRequest(url).get();
-		var hit = cache.get(url);
-		if (hit != null) rb.header("If-None-Match", (String) hit[0]);
-		return execute(readClient, rb, (response, text) -> {
-			var code = response.code();
-			if (code == 304 && hit != null) return type.cast(hit[1]); // unchanged since the last poll — reuse it, no body transferred
-			if (!response.isSuccessful()) throw new HttpStatusException(label + " failed: HTTP " + code + (code == 410 ? " — " + text : ""), code);
-			var parsed = gson.fromJson(text, type);
-			var etag = response.header("ETag");
-			if (etag != null && parsed != null) cache.put(url, new Object[]{etag, parsed});
-			var disk = diskCache;
-			if (persistAs != null && disk != null && parsed != null) disk.store(persistAs, url, etag, text, currentRsn != null ? currentRsn : rsnHint);
-			return parsed;
-		});
-	}
-
-	/** {@link #etagGet} for the sidebar's reads: null on any failure. */
-	<T> T etagGetOrNull(String url, Class<T> type, Map<String, Object[]> cache, String label, String persistAs) {
-		try {
-			return etagGet(url, type, cache, label, persistAs);
-		} catch (IOException | JsonParseException e) {
-			return null;
-		}
-	}
-
-	/**
-	 * One panel view ({@code plugin-ui}, {@link UiView}): {@code GET /api/plugin/ui?v=view&args}, plus
-	 * {@code clan}, the clan the panel is on. The token and X-RSN go with it: "Compare with me" and the
-	 * goals are about the character being played — except while that character is paused, when nothing
-	 * names it. Null on any failure. Blocking; off the EDT.
-	 */
-	JsonObject fetchUi(String view, Map<String, String> args, String clan) {
-		var url = HttpUrl.get(rootUrl("/api/plugin/ui")).newBuilder().addQueryParameter("v", view);
-		args.forEach(url::addQueryParameter);
-		if (clan != null && !clan.isEmpty()) url.addQueryParameter("clan", clan);
-		return getOrNull(uiRequest(url.build().toString()).get(), JsonObject.class);
-	}
-
-	/** {@code POST /api/plugin/ui}: one of a view's actions, answered with the view to show next. */
-	JsonObject postUi(String act, Map<String, String> args, Map<String, String> fields) {
-		if ("chat-send".equals(act)) return null;
-		return getOrNull(uiRequest(rootUrl("/api/plugin/ui")).post(json(obj("act", act, "args", strings(args), "fields", strings(fields)))), JsonObject.class);
-	}
-
-	static JsonObject strings(Map<String, String> map) {
-		var o = new JsonObject();
-		map.forEach(o::addProperty);
-		return o;
-	}
 
 	/** A page on the site this plugin talks to: a view's link names a path, never a host. */
 	String siteLink(String path) {
@@ -1307,89 +841,60 @@ public class BingoApiClient {
 	}
 
 	static final int THUMB_MAX_BYTES = 2 * 1024 * 1024;
-	/** Decoded panel pictures by path and size, least recently used first. */
+	/** Public, same-origin native objective artwork, cached at the native tile size. */
 	final Map<String, Icon> thumbs = new LinkedHashMap<String, Icon>(16, 0.75f, true) {
 		protected boolean removeEldestEntry(Map.Entry<String, Icon> e) {
-			// Animated pictures hold every frame (megabytes each): no more than 8 of them either.
-			return size() > 50 || values().stream().filter(v -> v instanceof GifIcon).count() > 8;
+			return size() > 50;
 		}
 	};
 
-	/**
-	 * A view's picture (node {@code img}): a PATH on this site, fetched off the EDT, scaled once to fit
-	 * {@code w}x{@code h} and kept. {@code done} gets it (null on any failure) on an OkHttp thread, or at
-	 * once from the cache. Anything bigger than {@link #THUMB_MAX_BYTES} is dropped unread.
-	 */
 	Icon cachedObjectiveIcon(String path) {
 		if (!isBingoIconPath(path)) return null;
 		synchronized (thumbs) {
-			return thumbs.get("32x32:false" + path);
+			return thumbs.get(path);
 		}
 	}
 
-	void thumb(String path, int w, int h, boolean motion, Consumer<Icon> done) {
-		var key = w + "x" + h + ":" + motion + path;
-		Icon hit;
-		synchronized (thumbs) {
-			hit = thumbs.get(key);
-		}
-		var url = path.startsWith("/") && !path.startsWith("//") && path.indexOf('\\') < 0 ? HttpUrl.parse(siteLink(path)) : null;
-		if (url != null && motion) url = url.newBuilder().setQueryParameter("motion", "1").build();
-		// Panel-media routes render animated GIFs at the exact widget size. Swing can scale a still
-		// safely, but scaling ImageIcon's GIF frames destroys their animation (and a 36px clan logo in
-		// an 18px row used to be rejected as unsafe), so ask the site for the final dimensions once.
-		if (url != null && path.startsWith("/api/plugin/media/")) url = url.newBuilder().setQueryParameter("w", "" + w).setQueryParameter("h", "" + h).build();
-		var base = HttpUrl.parse(siteLink("/"));
-		if (hit != null || url == null || base == null || !url.host().equals(base.host()) || w <= 0 || h <= 0) {
-			done.accept(hit instanceof GifIcon ? ((GifIcon) hit).copy() : hit);
+	void objectiveIcon(String path, Consumer<Icon> done) {
+		if (!isBingoIconPath(path)) {
+			done.accept(null);
 			return;
 		}
-		// Objective artwork is public; never attach character or bearer headers to it.
-		var imageRequest = isBingoIconPath(path) ? plainRequest(url.toString())
-			: accountPaused ? publicRequest(url.toString()) : authedRequest(url.toString());
-		readClient.newCall(imageRequest.get().build()).enqueue(new Callback() {
+		Icon hit = cachedObjectiveIcon(path);
+		if (hit != null) {
+			done.accept(hit);
+			return;
+		}
+		var url = HttpUrl.parse(siteLink(path));
+		var base = HttpUrl.parse(siteLink("/"));
+		if (url == null || base == null || !url.host().equals(base.host())
+			|| !url.scheme().equals(base.scheme()) || url.port() != base.port()) {
+			done.accept(null);
+			return;
+		}
+		readClient.newCall(plainRequest(url.toString()).get().build()).enqueue(new Callback() {
 			public void onFailure(Call call, IOException e) {
 				done.accept(null);
 			}
-
 			public void onResponse(Call call, Response r) {
 				Icon img = null;
 				try (var res = r) {
 					var body = res.body();
-					// request() is false once the whole body is buffered: it fit under the cap.
-					if (res.isSuccessful() && body != null && body.contentLength() <= THUMB_MAX_BYTES && !body.source().request(THUMB_MAX_BYTES + 1L)) {
-						var bytes = body.source().buffer().readByteArray();
-						// Motion asked for, but the site may answer with a still (over its size cap, or the
-						// clan/tier isn't entitled to motion): show that still rather than nothing.
-						img = motion ? animatedIcon(bytes, w, h) : null;
-						if (img == null) {
-							var still = fit(decodeSmall(bytes, w, h), w, h);
-							img = still == null ? null : new ImageIcon(still);
-						}
+					if (res.isSuccessful() && body != null && body.contentLength() <= THUMB_MAX_BYTES
+						&& !body.source().request(THUMB_MAX_BYTES + 1L)) {
+						var still = fit(decodeSmall(body.source().buffer().readByteArray(), 32, 32), 32, 32);
+						img = still == null ? null : new ImageIcon(still);
 					}
-				} catch (IOException | RuntimeException e) {
+				} catch (IOException | RuntimeException ignored) {
 				}
 				if (img != null) {
-					synchronized (thumbs) {
-						thumbs.put(key, img);
-					}
+					synchronized (thumbs) { thumbs.put(path, img); }
 				}
 				done.accept(img);
 			}
 		});
 	}
 
-	/** Manual Refresh must be able to see a replaced upload at the same media route immediately. */
-	void clearThumbs() {
-		synchronized (thumbs) {
-			thumbs.clear();
-		}
-	}
-
-	/** A bounded GIF already sized by the site, played by {@link GifIcon}; null when not a safe GIF. */
-	static Icon animatedIcon(byte[] bytes, int w, int h) {
-		return GifIcon.decode(bytes, w, h);
-	}
 
 	/** {@code src} scaled to fit inside w x h (never up). */
 	/** Larger than this many pixels is refused unread: a few compressed KB can claim gigabytes decoded. */
@@ -1436,10 +941,6 @@ public class BingoApiClient {
 		return out;
 	}
 
-	Request.Builder uiRequest(String url) {
-		// The panel draws the Feed tab: the site's clan card can keep its drop log short.
-		return (accountPaused ? publicRequest(url) : authedRequest(url)).header("X-Soulrend-Feed-Tab", "1").header("X-Soulrend-Panel-Images", "1").header("X-Soulrend-Tab-Links", "2").header("X-Soulrend-Glyphs", "1");
-	}
 
 	/**
 	 * Where to run a fetch a person is waiting on (a lookup, a compare, a log page).
@@ -1470,15 +971,6 @@ public class BingoApiClient {
 		return e != null && e.isJsonPrimitive() ? e.getAsString() : null;
 	}
 
-	void addWorld(JsonObject payload) {
-		var types = worldTypes;
-		var activity = worldActivity;
-		if (types == null && activity == null) return;
-		var world = new JsonObject();
-		if (types != null) world.addProperty("types", types);
-		if (activity != null) world.addProperty("activity", activity);
-		payload.add("world", world);
-	}
 
 	/** {key, value, ...} as a JSON object, values as addProperty/add would store them. */
 	static JsonObject obj(Object... kv) {
@@ -1495,23 +987,9 @@ public class BingoApiClient {
 		return RequestBody.create(JSON, payload.toString());
 	}
 
-	/**
-	 * {@code GET /api/plugin/event/<id>/tile/<tileId>/progress} — every team's progress on one pinned
-	 * tile. Null on any failure. Blocking.
-	 */
+	/** Read pinned progress exclusively through the authenticated native board. */
 	TileTracker.Progress fetchTileProgress(int eventId, int tileId) {
-		if (productionMode()) return fetchSoulrendTileProgress(eventId, tileId);
-		if (!isConfigured() || eventId <= 0 || tileId <= 0) return null;
-		try {
-			return etagGet(clanUrl("/api/plugin/event/" + eventId + "/tile/" + tileId + "/progress"),
-				TileTracker.Progress.class, trackedTiles, "tile progress fetch", null);
-		} catch (HttpStatusException e) {
-			// The site answered "not on your boards" (or hidden): final, unlike a network blip.
-			return e.code == 410 && String.valueOf(e.getMessage()).contains("\"locked\"") ? TileTracker.Progress.LOCKED
-				: e.code == 404 || e.code == 403 || e.code == 410 ? TileTracker.Progress.GONE : null;
-		} catch (IOException | JsonParseException e) {
-			return null;
-		}
+		return fetchSoulrendTileProgress(eventId, tileId);
 	}
 
     /** Use only the bearer-scoped board, never the inherited rival-team endpoint. */
@@ -1581,110 +1059,8 @@ public class BingoApiClient {
         return TileTracker.Progress.GONE;
     }
 
-	/**
-	 * POST /api/upload — uploads a PNG screenshot, returns the image URL.
-	 */
-	String uploadImage(byte[] pngBytes, String filename) throws IOException {
-		return execute(httpClient, authedRequest(clanUrl("/api/upload")).post(new MultipartBody.Builder().setType(MultipartBody.FORM)
-			.addFormDataPart("file", filename, image(pngBytes)).build()), (r, body) -> {
-			if (!r.isSuccessful()) throw new HttpStatusException("Image upload failed: HTTP " + r.code(), r.code());
-			return new JsonParser().parse(body).getAsJsonObject().get("url").getAsString();
-		});
-	}
-
-	/**
-	 * POST /api/plugin/hello — self-register as a guest clan member. Unauthenticated.
-	 * Returns {knownMember}. Never throws — failures become a null return + log.
-	 */
-	HelloResponse hello(String rsn) {
-		if (getApiUrl().isEmpty()) return null;
-		// The token rides along when we have one. This call has never REQUIRED it — anyone running the
-		// plugin may say hello — but on the canonical address, which names no clan, the token is the
-		// only thing left that can say which clan is being greeted. A site addressed by /c/<slug> or
-		// by an old per-clan hostname ignores it and answers exactly as before.
-		return getOrNull(publicRequest(clanUrl("/api/plugin/hello")).post(json(obj("rsn", rsn))), HelloResponse.class);
-	}
-
-	static class HelloResponse {
-		/** Null when the site does not say (it answers membership only to a signed-in caller). */
-		Boolean knownMember;
-		// WHICH CLAN ANSWERED, and about whom. "Tracked as a guest" is a claim about one person in one
-		// clan and the message named neither, so somebody in two clans could not tell a wrong answer
-		// from a surprising one.
-		String clanName;
-		/** 'member' | 'guest' on a seat that exists; null when the site made no seat. */
-		String seatKind;
-	}
-
-	/**
-	 * GET /api/plugin/me — "is my account token a site admin?" probe.
-	 *
-	 * Sends the per-user account token as a Bearer header. Returns true only on HTTP 200
-	 * (the site returns {isAdmin:true} for admins, 401 for non-admins / invalid tokens).
-	 * Tolerates network/parse failures by returning false — a hidden panel is the safe default.
-	 */
-	boolean fetchIsAdmin(String accountToken) {
-		if (getApiUrl().isEmpty() || accountToken == null || accountToken.isEmpty()) return false;
-		try {
-			return execute(readClient, tokenRequest("/api/plugin/me", accountToken).get(), (r, body) -> {
-				// 401 = this token's user isn't an admin (or the token is stale). Anything else is
-				// the site having a bad time. Logged either way: "the button vanished" is otherwise
-				// indistinguishable between the two, and one of them is worth retrying.
-				if (r.code() != 200) log.info("Admin probe: HTTP {}", r.code());
-				return r.code() == 200;
-			});
-		} catch (Exception e) {
-			log.info("Admin probe failed: {}", e.getMessage());
-			return false;
-		}
-	}
-
-	/**
-	 * POST /api/plugin/clan-sync — upload the scraped clan roster. Authenticated with the
-	 * caller's per-user account token (must belong to a site admin).
-	 */
-	ClanSyncResponse syncClan(String accountToken, String clanName, List<ClanMember> members) throws IOException, ClanMismatchException, AdminUnauthorizedException {
-		throw new IOException("Clan roster export has been retired.");
-	}
-
-	/** A clan-scoped request carrying an explicit account token (the admin probe and roster sync). */
-	Request.Builder tokenRequest(String path, String accountToken) {
-		return plainRequest(clanUrl(path)).header("Authorization", "Bearer " + accountToken);
-	}
-
-	static class ClanMember {
-		String rsn, rank;
-		// The in-game rank number (higher = more senior), so the site can order custom titles.
-		Integer rankNum;
-		Integer joinedDays;
-		// Only set for the locally-logged-in player — used by the site for stable identity /
-		// rename detection. Null for everyone else; gson omits it from the payload.
-		String accountHash;
-	}
-
-	static class ClanSyncResponse {
-		int added, updated, markedLeft;
-		String capNotice;
-		/** The chat lines, written by the site: background line, button report, warnings. */
-		Say say;
-	}
-
-	static class Say {
-		List<String> auto = emptyList(), manual = emptyList(), warn = emptyList();
-	}
 
 
-	static class ClanMismatchException extends Exception {
-		final String serverClanName;
-		ClanMismatchException(String serverClanName) {
-			super("Clan name mismatch");
-			this.serverClanName = serverClanName;
-		}
-	}
-
-	static class AdminUnauthorizedException extends Exception {
-		AdminUnauthorizedException(String message) { super(message); }
-	}
 
 	/**
 	 * A submission the server rejected for good — the tile's already complete, the event ended, the
@@ -1697,13 +1073,6 @@ public class BingoApiClient {
 		}
 	}
 
-	/**
-	 * The one 4xx that is NOT permanent: the site requires a starting shot (site lib/startProof) and
-	 * this player hasn't filed one yet. The drop really happened — throwing it away because a
-	 * screenshot is outstanding is the worst possible outcome — so it stays in the pending store and
-	 * goes up on a later retry, once they've taken their shot.
-	 */
-	static final String START_PROOF_REQUIRED = "start_proof_required";
 
 	/**
 	 * A server that told us to wait, and for how long.
@@ -1749,274 +1118,18 @@ public class BingoApiClient {
 		}
 	}
 
-	/** "context: HTTP n — body", classified for the retry loop (the rule is pinned in StartProofTest). */
+	/** Classify an HTTP submission failure for the retry loop. */
 	static HttpStatusException submissionError(String context, int code, String responseBody) {
 		return classified(context + ": HTTP " + code + " — " + responseBody, code, responseBody);
 	}
 
-	/** Permanent (a 4xx other than 401/408/429 — RetryPolicy) unless it's waiting on a starting shot. */
+	/** Permanent (a 4xx other than 401/408/429 — RetryPolicy). */
 	static HttpStatusException classified(String message, int code, String body) {
-		return (RetryPolicy.isPermanent(code) && !(body != null && body.contains(START_PROOF_REQUIRED))
+		return (RetryPolicy.isPermanent(code)
 			? new PermanentSubmissionException(message, code)
 			: new HttpStatusException(message, code)).withPlayerMessage(friendlyError(code, body));
 	}
 
-	/**
-	 * POST a JSON body to a clan route and return the response text.
-	 *
-	 * A refusal throws "{@code what}: HTTP n — body", classified for the retry loop when
-	 * {@code classify} is set. A null {@code what} is the whole-log push's wording: the site's own
-	 * sentence, not its JSON — a player reading chat should be told what to do, and
-	 * "{"error":...,"retryAfterMs":49445}" tells them to file a bug.
-	 */
-	String postJson(String path, JsonObject payload, String what, boolean classify) throws IOException {
-		return post(path, json(payload), what, classify);
-	}
-
-	String post(String path, RequestBody payload, String what, boolean classify) throws IOException {
-		// A full URL (configUrl) is already addressed.
-		var url = path.startsWith("/") ? clanUrl(path) : path;
-		return execute(httpClient, authedRequest(url).post(payload), (response, body) -> {
-			int code = response.code();
-			if (response.isSuccessful()) return body;
-			if (what == null) {
-				if (code == 429) throw new RateLimitedException(friendlyError(429, body), retryAfterFrom(body));
-				// A failure a player will read: the site's own sentence, classified the same way as any other.
-				// The diagnostic form (status, body) still goes to the log via the caller — this is what ends
-				// up in a chat box, where a JSON blob is worse than saying nothing.
-				throw classified(friendlyError(code, body), code, body);
-			}
-			var shown = body.isEmpty() ? "no body" : body;
-			throw classify
-				? submissionError(what, code, shown)
-				: new HttpStatusException(what + ": HTTP " + code + " — " + shown, code).withPlayerMessage(friendlyError(code, body));
-		});
-	}
-
-	/** {@code [{k: key, v: value}, …]} for every entry with both halves present. */
-	JsonArray pairs(Map<?, ? extends Number> map, String k, String v) {
-		var out = new JsonArray();
-		for (var e : map.entrySet()) if (e.getKey() != null && e.getValue() != null) out.add(obj(k, gson.toJsonTree(e.getKey()), v, e.getValue()));
-		return out;
-	}
-
-	/**
-	 * POST /api/events/:id/start-proof — file this account's STARTING SHOT (site lib/startProof).
-	 *
-	 * The image has already been through {@link #uploadImage}; this hands over its URL plus the
-	 * keyword we baked into the banner, which the server recomputes. A capture from an authenticated
-	 * plugin whose keyword matches is accepted outright; anything else waits for staff.
-	 *
-	 * <p>The world position and session start ride along so the server can record what the two
-	 * client-side checks (StartProofRules) saw — it re-measures both rather than trusting our
-	 * verdict, and a shot that fails one lands `pending` instead of accepted. Both are optional:
-	 * pass null when we can't answer, and the server simply doesn't run that check.
-	 */
-	void submitStartProof(int eventId, String imageUrl, String keyword, String capturedAt,
-		Integer x, Integer y, String loginAt) throws IOException {
-		var payload = obj("imageUrl", imageUrl);
-		if (keyword != null) payload.addProperty("keyword", keyword);
-		if (capturedAt != null) payload.addProperty("capturedAt", capturedAt);
-		if (x != null && y != null) {
-			payload.addProperty("x", x);
-			payload.addProperty("y", y);
-		}
-		if (loginAt != null) payload.addProperty("loginAt", loginAt);
-		postJson("/api/events/" + eventId + "/start-proof", payload, "Starting shot failed", true);
-		log.info("Starting shot filed for event {}", eventId);
-	}
-
-	/** What a client could see of its company at kill time. Both halves are best-effort. */
-	@RequiredArgsConstructor
-	static final class CoopFingerprint {
-		/** Lowercased RSNs of ROSTER teammates seen in the instance — empty when none could be named. */
-		final List<String> teammates;
-		/** Instance/raid party headcount, which is reliable exactly where names aren't. 0 = unknown. */
-		final int partySize;
-
-		boolean isEmpty() {
-			return (teammates == null || teammates.isEmpty()) && partySize <= 1;
-		}
-	}
-
-	/**
-	 * POST /api/plugin/stats — real-time push of ABSOLUTE (idempotent) values, no screenshot. The
-	 * event, team and player are resolved server-side from the account-token auth (Bearer + X-RSN +
-	 * X-Account-Hash), so a caller can only ever report its own numbers; the server keeps
-	 * max(hiscores, pushed) and the hourly hiscores cron reconciles, so a debounced "latest value" is
-	 * all that's needed. Completes stat tiles instantly instead of waiting on the ~1h hiscores lag.
-	 */
-	void submitStats(Map<String, Integer> values, String field, String key, String value, String what) throws IOException {
-		if (values == null || values.isEmpty()) return;
-		// Classified: a permanent refusal (PermanentSubmissionException) stops CoalescedPush resending
-		// the batch; a 401 (fired before X-RSN was stamped), 429 or 5xx stays a plain, retryable failure.
-		postJson("/api/plugin/stats", obj(field, pairs(values, key, value)), what, true);
-	}
-
-	/** Boss KC: {@code {"stats":[{"name":"<in-game boss name>","kc":<absolute count>}]}}. */
-	void submitStatKc(Map<String, Integer> counts) throws IOException {
-		submitStats(counts, "stats", "name", "kc", "KC push failed");
-	}
-
-	/** Skill XP: {@code {"skills":[{"name":"<skill>","xp":<absolute xp>}]}}. */
-	void submitStatXp(Map<String, Integer> xp) throws IOException {
-		submitStats(xp, "skills", "name", "xp", "Skill XP push failed");
-	}
-
-	/**
-	 * The hiscores counters that are neither a boss nor a skill — clue completions per tier, Colosseum
-	 * glory, collection-log slots: {@code {"activities":[{"key":"<site stat key>","value":<n>}]}}.
-	 *
-	 * <p>Unlike KC and XP, which send the name the game printed and let the server map it, these go by
-	 * the site's own key — they're read from named varbits, so the plugin already knows which counter
-	 * it holds. Unknown keys are dropped server-side rather than stored.
-	 */
-	void submitStatActivities(Map<String, Integer> values) throws IOException {
-		submitStats(values, "activities", "key", "value", "Activity push failed");
-	}
-
-	/** POST /api/plugin/mode-lines — highlighted game messages from a game-mode world (ModeLines). */
-
-	/** The same mode-line batch with the frame that was visible when it was sent. */
-	void submitModeLines(List<String> lines, byte[] png, String filename) throws IOException {
-		var arr = new JsonArray();
-		lines.forEach(arr::add);
-		var payload = obj("lines", arr);
-		// Freeze the world into the body as notifications do: a hop while the request is in flight must
-		// not relabel a Hardcore/League event as main-game activity.
-		addWorld(payload);
-		// Without a frame, notifyBody is the plain JSON body.
-		post("/api/plugin/mode-lines", notifyBody(payload.toString(), png, filename), "Mode lines failed", false);
-	}
-
-	/**
-	 * POST /api/plugin/counters — the fun end-of-event recap counters (total deaths, total loot GP and
-	 * PvP kills for the active event). Body is {@code {"deaths":<n>,"lootGp":<gp>,"pvpKills":<n>}} with
-	 * ABSOLUTE per-event totals.
-	 * Idempotent like {@link #submitStatKc}: event/team/player resolved from the token, the server keeps
-	 * max(stored, pushed) per counter, so a retry or client restart never double-counts. No screenshot.
-	 * Purely cosmetic (superlatives only — never scoring).
-	 */
-	void submitEventCounters(int deaths, long lootGp, int pvpKills, int biggestHit, int minutesPlayed, int caTasks) throws IOException {
-		postJson("/api/plugin/counters", obj("deaths", deaths, "lootGp", lootGp, "pvpKills", pvpKills,
-			"biggestHit", biggestHit, "minutesPlayed", minutesPlayed, "caTasks", caTasks), "Counter push failed", false);
-	}
-
-	/**
-	 * POST /api/plugin/progress — quest points, combat-achievement points/tier, diary counts.
-	 *
-	 * <p>Account state the hiscores never publish (site: lib/memberProgress). Only keys whose value
-	 * actually moved since the last successful push are sent, so the steady state is no request at
-	 * all; the server max-merges what does arrive, which makes a retry free and stops a client that
-	 * read a varbit before the game populated it from walking somebody's account backwards.
-	 *
-	 * <p>This form carries an item list — every quest with its state, so the site can show which
-	 * are left rather than only how many are done. Sent whole and only when it changed, since half a
-	 * list is worse than none.
-	 *
-	 * <p>Never scoring: nothing here completes a tile or moves a standing.
-	 */
-	void submitProgress(Map<String, Integer> progress, String itemCategory,
-		List<AccountProgress.Item> items) throws IOException {
-		submitProgress(progress, itemCategory, items, null, 0);
-	}
-
-	/**
-	 * The same push, carrying the raw combat-achievement varps.
-	 *
-	 * <p>We send the numbers and the game's own point total; the site decodes which task each bit is
-	 * and refuses the lot if the points don't reconcile. Nothing here knows what a combat task is,
-	 * which is the point: the catalogue lives where it can be updated without a release.
-	 */
-	void submitProgress(Map<String, Integer> progress, String itemCategory,
-		List<AccountProgress.Item> items, Map<Integer, Integer> caVarps,
-		int caPoints) throws IOException {
-		var hasItems = itemCategory != null && items != null && !items.isEmpty();
-		var hasVarps = caVarps != null && !caVarps.isEmpty() && caPoints > 0;
-		// The game mode is not a progress row: rows are max-merged, and a mode goes down. It has
-		// its own top-level field, which a server that doesn't know it simply ignores.
-		Map<String, Integer> rest = new LinkedHashMap<>(progress == null ? emptyMap() : progress);
-		var accountType = rest.remove(AccountProgress.ACCOUNT_TYPE_KEY);
-		var rows = pairs(rest, "key", "value");
-		if (rows.size() == 0 && !hasItems && !hasVarps && accountType == null) return;
-
-		var payload = obj("progress", rows);
-		if (accountType != null) payload.addProperty("accountType", accountType);
-		if (hasItems) {
-			var itemRows = new JsonArray();
-			for (var item : items) if (item != null && item.name != null && !item.name.isEmpty()) itemRows.add(gson.toJsonTree(item)); // {id, name, state}
-			payload.add("items", one(obj("category", itemCategory, "items", itemRows)));
-		}
-		if (hasVarps) {
-			payload.add("caVarps", gson.toJsonTree(caVarps)); // {"<varp id>": value}
-			payload.addProperty("caPoints", caPoints);
-		}
-		postJson("/api/plugin/progress", payload, "Progress push failed", false);
-		// The reply says what the server made of it — including, for combat achievements, whether
-		// the bits reconciled against the point total and how many tasks it couldn't name. Logged
-		// at INFO because when this feature is quiet the only alternative is guessing which half
-		// went wrong, which has cost a day already.
-	}
-
-	/**
-	 * POST /api/plugin/game-clan — the logged-in character's OWN row from the in-game clan settings:
-	 * which clan, its rank number and the clan's title for it, and the join date. Never the member
-	 * list. A null name says "in no clan". The site shows it on the profile and gathers Soulrend players
-	 * of a clan that isn't on Soulrend onto one page.
-	 */
-	void submitGameClan(String clanName, Integer rank, String title, java.time.LocalDate joined) throws IOException {
-		JsonObject clan = null;
-		if (clanName != null) {
-			clan = obj("name", clanName);
-			if (rank != null) clan.addProperty("rank", rank);
-			if (title != null) clan.addProperty("title", title);
-			if (joined != null) clan.addProperty("joinedOn", joined.toString());
-		}
-		postJson("/api/plugin/game-clan", obj("clan", clan), "Game clan push failed", false);
-	}
-
-	/**
-	 * POST /api/plugin/presence — the clan whose GUEST channel this character sits in now (null: none),
-	 * for the chat feed's guest bridge. Only the channel's name.
-	 */
-	void submitGuestChannel(String guestChannel) throws IOException {
-		postJson("/api/plugin/presence", obj("guestChannel", guestChannel), "Presence push failed", false);
-	}
-
-	/**
-	 * POST /api/plugin/moments — the clan's highlight feed: pets, uniques, big hauls and deaths.
-	 *
-	 * <p>Reports what the client SAW; the site decides what it meant. It knows which competition
-	 * week or board is running, what counts as a unique, and which pets belong to which skill — so
-	 * most of what goes up here is discarded there, on purpose, and a clan changing its mind about
-	 * any of it costs no plugin release.
-	 *
-	 * <p>Idempotent: every entry carries a key derived from what happened, so the two loot events
-	 * and three chat lines one occurrence fires — and a retry after a timeout — collapse into one
-	 * row. A failure therefore just retries with the queue intact.
-	 *
-	 * <p>Never scoring: nothing here completes a tile or moves a standing.
-	 */
-	void submitMoments(List<SoulrendMoments.Moment> batch) throws IOException {
-		if (batch == null || batch.isEmpty()) return;
-		var out = new JsonArray();
-		for (var m : batch) {
-			if (m == null || m.kind == null || m.key == null) continue;
-			var o = obj("kind", m.kind, "key", m.key, "at", java.time.Instant.ofEpochMilli(m.at).toString(), "quantity", Math.max(1, m.quantity));
-			// Everything below is best-effort — a skilling pet has no source, no KC and no price, and
-			// inventing any of them would be worse than a shorter line on the feed.
-			if (m.itemId != null) o.addProperty("itemId", m.itemId);
-			if (m.valueGp != null && m.valueGp > 0) o.addProperty("valueGp", m.valueGp);
-			if (m.kc != null && m.kc > 0) o.addProperty("kc", m.kc);
-			addText(o, "itemName", m.itemName);
-			addText(o, "source", m.source);
-			addText(o, "taskName", m.taskName);
-			addText(o, "tier", m.tier);
-			addText(o, "sourceKind", m.sourceKind);
-			out.add(o);
-		}
-		if (out.size() > 0) postJson("/api/plugin/moments", obj("moments", out), "Moment push failed", true);
-	}
 
 	/** A one-element array. */
 	static JsonArray one(JsonElement e) {
@@ -2025,8 +1138,4 @@ public class BingoApiClient {
 		return a;
 	}
 
-	/** Adds {@code value} when it is non-blank. */
-	static void addText(JsonObject o, String key, String value) {
-		if (value != null && !value.isEmpty()) o.addProperty(key, value);
-	}
 }

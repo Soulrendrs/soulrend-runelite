@@ -139,3 +139,91 @@ delta, and a redacted screenshot if appropriate.
 - Record failures by detector; keep unverified detectors unavailable.
   Only the owner can authorize rollout after these checks, and only
   RuneLite reviewers can approve a Hub submission.
+
+## Wave 5 — initial physical cleanup (2026-11-29)
+
+Wave 4A and 4B were merged in website PRs #430/#429/#431 and plugin PRs #83/#82. The native authenticated WebSocket invalidation path is distinct from retired Anvil transport. Starting-location map markers, hint arrows and Shortest Path messaging have been removed; the existing baseline/session logic is retained pending the full dependency review. Legacy supporter synchronization and its specific tests are removed. Remaining inherited formatter helpers still need dependency cleanup. Remaining legacy frame callers use copied-frame masking rather than live chat-widget writes. This is not a guarantee of complete masking: fixed, resizable, stretched, private messages, prompt changes and frame/layout races require live acceptance.
+
+Current references: https://secure.runescape.com/m=news/third-party-client-guidelines?oldschool=1 ; https://legal.jagex.com/docs/rules/macro-and-client-features-not-permitted ; https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features ; https://github.com/runelite/runelite/wiki/Plugin-Hub-Review ; https://github.com/runelite/plugin-hub/blob/master/README.md . Passive completed-event observations must not predict attacks, automate input, collect other-player data or modify core game UI. Network access, configurable objective selectors and evidence handling require reviewer assessment. The owner confirms redistribution rights for all four existing WAV files; preserve them unchanged. Retain authorization records for any reviewer request. This supersedes the earlier unresolved owner-confirmation status, not official reviewer approval.
+
+Outstanding: physical cleanup of remaining dormant endpoints, settings, fixtures and assets; account/queue revocation and retention review; live WebSocket and detector acceptance; official Hub packager/verifier. No submission without owner authorization.
+
+### Wave 5 — bundled audio and seasonal cleanup
+
+Removed the custom WAV picker, disk scanning, migration, selection and playback, plus the separate seasonal announcement screenshot sender, its endpoint client and dedicated settings/UI. Existing imported user files are not automatically deleted. Only the four packaged cues are used, with the same category switches, master volume and victory attenuation. Separate-save world isolation is retained; removing seasonal sharing does not authorize seasonal data to count towards main-game objectives.
+
+### Wave 5 — gameplay and dynamic-rule retirement
+
+Removed LMS placement inference, diary completion tracking and bulk profile progress synchronization (including server-selected combat-task varps), Grand Exchange offer monitoring, cross-plugin announcements, and server-provided chat regex overrides/cache. Bundled patterns and samples remain for supported evidence. Account linking, observed character identity, fixed combat-task detection and server-authoritative scoring are independent of the removed profile endpoint. Separate-save and unsupported player-loot exclusion remain. Collection-log-derived item-name fallback still needs focused review before removing non-objective announcements; do not delete item/pet parsers merely because their source line mentions a collection log.
+
+### Wave 5 — arbitrary counter and collection-log announcement removal
+
+Deleted the unused Anvil server-configured varbit/varp reader and its config field. The first-party activity parser, fixed activity IDs, baseline and epoch protections remain unchanged; unverified activities remain manual until gameplay verification. Removed collection-log totals, general slot announcements, standalone collection-log scoring/feed events, and the old notification-setting nudge. A local unlock message can still identify an already-observed pet or a tracked item acquisition, with existing loot deduplication. No full collection-log sync or raw message upload is introduced.
+
+### Wave 5 — native live transport only
+
+Removed the legacy ticket endpoint, externally supplied WebSocket URL, board/team/feed payload handling and pushed configuration merge. The sole socket uses the canonical first-party `/api/runelite/v1/live` endpoint with existing bearer and character authorization. Only exact hello and invalidate messages are accepted after validating the current connection. HTTP reads remain authoritative. Retry backoff, stale-socket rejection and scope-change closure remain. Legacy HTTP client code is a separate cleanup target.
+
+### Wave 5A — starting-location proof retirement
+
+Removed the inherited starting-location screenshot capture, automatic capture trigger, position/session checklist, server configuration, UI card and overlay, upload endpoint and special retry exception. Native evidence capture and retry handling remain independent. The existing login-transition refresh for pinned objectives remains; no change to native pre-event WOM baseline verification. General HTTP submission-error tests are retained separately. The source guard rejects reintroduction of the retired starting-location implementation.
+
+### Wave 5A — supporter cosmetics retirement
+
+Removed inherited supporter name styles, tier and tenure art, chat-widget formatting code, feed name gradients, wire boost fields and the stale supporter cache key. The account label is plain; team labels remain. The client window focus gate for ordinary animated artwork is retained separately from cosmetic name animation. Local objective chat parsing and first-party notification rendering are unaffected. Source guards prevent reintroduction.
+
+### Wave 5A — clan metadata and guest presence retirement
+
+Removed periodic reads and uploads of in-game clan rank/title/join-date and guest channel presence, their configuration-change hooks, retired roster API types, and network methods. This does not remove Soulrend account identity, event/team membership, or native evidence. The retained local notification palette has no supporter gradient renderer.
+
+### Wave 5A — chat relay and feed retirement
+
+Deleted the inherited chat-feed list renderer, its remote row/lock/reaction handlers, feed tab, chatbox relay and rate limiter, and feed configuration. Native event highlights and the Soulrend notification inbox are distinct and retained. Local game-message parsing and local status notifications remain.
+
+### Wave 5A — server-driven panel retirement
+
+Removed the old JSON view renderer, lookup and name-list collection, server-defined UI action endpoints, clan selector and their fixtures/tests. The sidebar now uses its native bingo event/board read path, retains the item and skill managers directly, retains its notification inbox and bundled sound controls, and refreshes on the native invalidation path with periodic HTTP fallback.
+
+Native boss-name normalization retains the exact punctuation-folding behavior without the obsolete alias-search class. Public objective artwork now uses a dedicated allowlisted still-image loader with the existing size limits and cache; no legacy media endpoint, auth headers, motion handling or client window listener is retained.
+
+### Wave 5A — legacy identity auxiliaries and pinned progress
+
+Removed inherited guest registration, remote admin checks, login brief/chat appearance and notification preference migration. A local identity-stamped latch replaces the guest-registration latch; character stamping, native verification and evidence synchronization remain. Pinned objectives read only the native authenticated team board, with no legacy rival-team endpoint or separate ETag cache.
+
+### Wave 5A — legacy config polling and disk cache retirement
+
+Deleted the old config/rules/capability HTTP reads, legacy conditional GET cache and persisted response cache. The native evidence synchronizer, pinned-board reads and sidebar HTTP fallback retain their existing independent polling paths; native token and character transitions are not driven by legacy config. Removed obsolete HTTP/cache tests, retaining the native request tests and unrelated disk persistence tests. Existing on-disk cache files are no longer read; cleanup of historical data is a separate retention task.
+
+### Wave 5A — inherited facts/proof transport retirement
+
+Removed inherited facts submission, split credit/proof uploads, dual-frame capture, fact batch queues and retry loop, cooperation wire payload, and fact replay from the legacy stash. Native AutomaticEvidence retains its capture, persistent queue, stable capture IDs, upload retries and server-side eligibility checks. Manual proof remains on the website. Local acquisition parsers and native evidence frame redaction remain independent. Legacy pending-file compatibility is still present and must not be confused with native replay.
+
+The generic legacy screenshot upload endpoint has also been deleted; native evidence uploads use only the scoped v1 event evidence route. The retired announcement-versus-proof regression referenced the deleted transport; native consent and evidence transport tests remain.
+
+### Wave 5A — local account controls and Discord announcement retirement
+
+Removed the unsupported release/resume/dispute endpoint, Discord announcement transport and its persisted retry queue, announcement screenshots, rare-drop/level/CA/quest/trade announcements and settings. Pause/resume now accurately describe a device-local choice; website ownership changes remain website-side. Explicit canonical device revocation remains available while tracking is paused. Native event evidence, board notifications, character verification, local acquisition parsing and session observations are not replaced by these retired announcement paths. Historical announcement files are no longer loaded; retention cleanup remains separate.
+
+### Wave 5A — legacy stats, counters and moments retirement
+
+Deleted inherited absolute stats pushes, cosmetic recap counters and highlight-feed pushes, their queues, persisted stash and obsolete announcement scenarios. Native session observations remain in SessionGains; automatic evidence and native board highlights remain separate. The locally observed pet naming and acquisition parsers remain, without the old highlight queue. No inherited HTTP endpoint remains in BingoApiClient. Legacy local rule/config projections and pending-file compatibility still require a final reachability audit before integration.
+
+### Wave 5A — native pending-file isolation and retired importer
+
+The pending queue no longer converts historical facts or manual proof records into upload objects. Native metadata is accepted only with a canonical capture UUID, character, session fingerprint, event/tile and matching image/metadata basename. Queue limits and retry selection are scoped to the current character as well as its device session. Recognizable expired native/legacy pairs are pruned by their own filename (never another filename taken from JSON); recent legacy images are left for manual recovery. Unknown/malformed files and orphan-only images are not deleted by this change. The retired one-shot Anvil importer is removed and guarded against reintroduction; upstream BSD notices remain. No new acquisition evidence types are introduced.
+
+Removed the unused bundled announcement allowlist and quest-tier text, its startup loader, and obsolete announcement-only dedup state. The native banner artwork and four audio cues remain. Removed the old facts-conversion test; native queue isolation tests replace that behavior.
+
+## Wave 5A — single-clan cleanup (2026-11-30)
+
+The inherited clan selector, stored clan choice, server-resolved clan projection and `/c/<slug>` URL builders have been physically removed. The native event selector and character identity remain distinct and unchanged. The source guard rejects reintroduction of the retired routing identifiers. The raw-chat proof buffer declaration was unused and has been removed; local gameplay-message parsers remain where needed for detection. This is not a claim that all historical data on disk has been deleted.
+
+Remaining dependency blocker: the retired `RuleEngine`/config projection has no production table refresh; chat-attributed drops, guaranteed completion awards, pet naming and duplicate inference still reference it. The native `AutomaticEvidence.drop` consumes reviewed NPC, reward-window and pickpocket signals and must not accept a synthetic NPC classification for unsupported or inferred acquisitions. Preserve the helpers until native coverage and cross-signal deduplication are reviewed, with manual proof for ambiguous acquisitions. Also verify the native NPC item fallback: its session-wide server-loot flag may suppress a later client-only drop; NPC kill evidence has a separate correlation mechanism. Do not conflate these two paths. Remaining legacy projection, local data retention and real-client validation require follow-up before final integration.
+
+All four bundled WAVs remain in scope; the owner confirms redistribution rights. Do not remove the files. Passing project CI does not constitute Plugin Hub approval.
+
+## Wave 5A — native NPC items and retired raid roster (2026-11-30)
+
+Removed the dormant player-spawn/scene roster and inferred party-death bookkeeping. Aggregate raid party-size reads remain local; automatic deathless completion is not authorized by the native contract. The native supported completion parser remains unchanged.
+
+Native NPC item observations now pair server and client signals one-for-one by NPC ID within two ticks instead of using the session-wide flag. Server observations win; independent same-tick server kills remain independent. Delayed client-only observations retain the original timestamp and rule snapshot and are dropped if the authorization snapshot changes. Queue resets cover character/logout/hop, token and evidence consent changes, and pause. Pairing by NPC ID is conservative: ambiguous same-NPC events can be suppressed, and delayed proof framing requires live acceptance. No new loot-source classification is introduced. Unsupported pet, guaranteed award and chat-only acquisitions still require a separately reviewed native contract or manual proof. No release approval implied.

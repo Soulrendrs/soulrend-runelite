@@ -19,98 +19,10 @@ public class PluginConfigResponse {
 		return server != null && server.capabilities != null && server.capabilities.contains(capability);
 	}
 
-	// ── WHICH CLAN, AND WHICH OTHERS ──────────────────────────────────────────────────────────
-	//
-	// One Soulrend serves every clan, so the site address names none of them and the server picks
-	// one from the token: a live event first, then the latest-started of several, then the newest
-	// seat. That guess is nearly always right and completely invisible, which is the problem — a
-	// member on two boards had no way to see which one their drops were filing into.
-	//
-	// So the server says which clan it answered for, and lists the rest. The plugin addresses the one
-	// it means with a /c/<slug> prefix from then on, and offers the list as a dropdown.
-	//
-	// Null on a site that predates this (see the `clan-switch` capability): then there is one clan,
-	// the address names it, and there was never a choice to make.
-
-	/** The clan THIS response is about — whatever named it: a path, a host, or the token. */
-	ClanRef activeClan;
-
-	/** Every clan the token's owner holds a seat in. Empty/null on an older site. */
-	List<ClanRef> clans;
-
-	static class ClanRef {
-		/** gameName: the verified in-game clan-channel name; may differ from the site's display name. */
-		String slug, name, gameName;
-		/** Clan boost level in force; zero on older sites. */
-		int boostLevel;
-		/** Clan-admin chosen boosted-name palette; null on older sites or the default look. */
-		List<String> boostNameStops;
-		/** The clan's own look for dark / light surfaces (null: adapt boostNameStops). Drawn as-is. */
-		List<String> boostNameDarkStops;
-		/** 'member' or 'guest' — a dropdown says which of these is your home. Null on activeClan. */
-		String kind;
-		/** The most relevant thing running here, or null. */
-		ClanBoard live;
-		/**
-		 * How many things are running here in total — boards plus the competition.
-		 *
-		 * {@link #live} is one line in a dropdown, so it names ONE. Without this a clan running five
-		 * boards reads exactly like a clan running one, and the named board is an arbitrary pick
-		 * presented as the whole answer. Zero on a site too old to send it, which is indistinguishable
-		 * from "nothing running" — and on such a site there is no count to show anyway.
-		 */
-		int liveCount;
-		/**
-		 * A creator space, not a clan. One person can be in several of each, so every dropdown row
-		 * says which it is. False on an older site.
-		 */
-		boolean space;
-	}
-
-	/**
-	 * A live board in one of the person's clans.
-	 *
-	 * A {@link HomeBoard} plus its kind. The event id is load-bearing: a co-hosted event belongs to
-	 * every host, so the same board arrives listed under each of them and the id is the only thing
-	 * that says so.
-	 */
-	static class ClanBoard extends HomeBoard {
-		/**
-		 * "bingo" or "weekly" — and half of this thing's identity.
-		 *
-		 * A board id and a competition id come out of different tables and collide freely, so anything
-		 * deduping across clans has to key on the PAIR. Null on a site that predates the field, where
-		 * only boards were ever reported.
-		 */
-		String kind;
-		// tilesComplete is zero on a weekly: a competition has a leaderboard, not a board to fill.
-
-		/** True for a SOTW/BOTW — no board to fill, so no progress bar and no tile tally. */
-		boolean isWeekly() {
-			return "weekly".equals(kind);
-		}
-	}
-
-	/**
-	 * The clans worth offering in a switcher, home first.
-	 *
-	 * A single clan is not a choice, so it is not a dropdown — the panel hides the control entirely
-	 * rather than showing one option that does nothing.
-	 */
-	List<ClanRef> switchableClans() {
-		return clans == null ? Collections.emptyList() : clans;
-	}
-
-	/** The slug this response was resolved for, or null on a site that does not say. */
-	String activeClanSlug() {
-		return activeClan == null || activeClan.slug == null || activeClan.slug.isEmpty() ? null : activeClan.slug;
-	}
 
 	EventInfo event;
 	TeamInfo team;
 	PlayerInfo player;
-	/** The clan's display name (sidebar clan-filter label + logged-out home card). Null on older sites. */
-	String clanName;
 	/**
 	 * Server-resolved board summary keyed to the token's USER (linked member → live enrollment) —
 	 * lets the sidebar show the home board at the login screen, before an in-game account resolves.
@@ -119,13 +31,7 @@ public class PluginConfigResponse {
 	HomeBoard homeBoard;
 
 	static class HomeBoard extends BoardTally {
-		/**
-		 * WHICH board this is. Zero on a site that predates the field.
-		 *
-		 * <p>Load-bearing for the same reason {@link ClanBoard#eventId} is: a co-hosted board is
-		 * reported by every host, so the panel has to be able to say that the summary it is
-		 * rendering and a row under "Also live" are one event rather than two.</p>
-		 */
+		/** Event identity for the local board projection. */
 		int eventId;
 		String eventName;
 	}
@@ -158,57 +64,6 @@ public class PluginConfigResponse {
 		int tilesComplete, tilesTotal;
 	}
 
-	/**
-	 * The player varps combat-achievement completion is bit-packed into, in bit order. Read them,
-	 * send the numbers, and let the site decode: which task each bit is belongs with the catalogue,
-	 * not here, so a game update that adds a varp is a data change there rather than a release here.
-	 * Null on sites that predate it — then nothing is read.
-	 */
-	List<Integer> caVarps;
-	/**
-	 * Counters read off a varbit/varp (site lib/gameCounters): each
-	 * positive change credits kill tiles targeting the entry's name (GameValueCounters). Null on
-	 * sites that predate it — then nothing is read.
-	 */
-	List<GameValueCounters.Entry> gameCounters;
-
-	// STARTING SHOT — the anti-stack proof (site: lib/startProof). Non-null only on an event that
-	// requires one; null everywhere else, so the button simply never appears there.
-	StartProof startProof;
-
-	static class StartProof {
-		/** Does this event ask for a starting shot at all? */
-		boolean required;
-		/** Has the location been drawn (i.e. has the event gone live)? Nothing exists before this. */
-		boolean drawn;
-		/** Where the player must be standing. Null until the draw. */
-		String location;
-		/**
-		 * The same place as game coordinates, when the host pinned it on the site's map. Null when
-		 * they only named it (and on sites that predate the pin), in which case position isn't
-		 * checked at all — see {@link StartProofRules}.
-		 */
-		Spot spot;
-		/**
-		 * How long this game session may have been running when the shot is taken, in minutes.
-		 * 0 = the host isn't asking. The point is the LOGOUT before it: hiscores only flush then,
-		 * so a session older than the event start means a stale baseline for every stat tile.
-		 */
-		int maxSessionMinutes;
-		/** This player's own keyword, derived server-side from the draw stamp. Null until the draw. */
-		String keyword;
-		/** True while this player still owes a shot (never filed one, or theirs was rejected). */
-		boolean needsUpload;
-		/** ISO instant when the ask lapses. Null before the draw, and on sites too old to send it. */
-		String windowEndsAt;
-		/** "pending" | "accepted" | "rejected", or null when nothing is on file. */
-		String status;
-
-		/** The drawn spot on the world map: where, and how many squares from it still counts. */
-		static class Spot {
-			int x, y, radius;
-		}
-	}
 	// Set on a no-active-event response when the logged-in RSN IS a player in a live bingo but this
 	// account isn't linked to it — the plugin warns so tracking isn't silently off. Null otherwise.
 	String unlinkedActiveEvent;
@@ -283,12 +138,12 @@ public class PluginConfigResponse {
 
 	/** What this person's posts do, resolved by the site (lib/notifyPrefs): their /settings choices AND the clan's channels. */
 	static class Me {
-		boolean drops, pets, deaths, clog, levels, levelsClan, diaries;
+		boolean drops, pets, deaths, levels, levelsClan;
 		/** Screenshot gates: the site judges the post itself. */
 		long dropMin, keyMin;
 		/** CombatAchievementTier names that post; quest difficulties that post ("*" = all). */
 		List<String> ca = new ArrayList<>(), quests = new ArrayList<>();
-		/** Screenshot privacy: {pm, public, clanOthers, clanSelf, channel, group} (ChatFlair.hideMask). */
+		/** Screenshot privacy preferences for the legacy notification configuration. */
 		Map<String, Boolean> hide;
 		/** Game lines that post, as the site resolved them (NotifyFacts.glob). */
 		List<Watch> watch = new ArrayList<>();

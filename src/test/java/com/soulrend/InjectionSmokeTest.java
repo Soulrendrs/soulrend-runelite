@@ -69,7 +69,9 @@ public class InjectionSmokeTest
 		assertNotNull("provider must not read not-yet-injected this.-fields", sds);
 		assertTrue(sds instanceof SoulrendSidebarDataSource);
 
-		// A resolved data source is usable straight away (unconfigured ⇒ nothing to offer).
-		assertTrue(((SoulrendSidebarDataSource) sds).clans().isEmpty());
+		// A resolved native data source has no active event or pins before sign-in.
+		var sidebar = (SoulrendSidebarDataSource) sds;
+		assertTrue(sidebar.activeEventId() == 0);
+		assertTrue(sidebar.pinnedTiles(0).isEmpty());
 	}
 }

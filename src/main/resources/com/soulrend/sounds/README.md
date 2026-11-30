@@ -26,8 +26,7 @@ GitHub CI cannot incorrectly report a release-ready build containing silent cues
 
 The cue mapping uses RuneLite AudioPlayer, plays packaged files offline without
 network downloads, and preserves existing per-category switches and the adjustable
-25% default volume. These resources are separate from user-imported banner/mission
-WAV folders.
+25% default volume. Custom banner/mission sound importing has been removed; only these bundled cues are played.
 
 Source: recordings supplied by project owner and derived from Mixkit sound effects
 601, 212, and 2020. The owner states they have distribution permission. **A changed
