@@ -43,17 +43,20 @@ final class EvidenceCaptureCard {
     }
 
     static BufferedImage annotate(BufferedImage frame, BingoBannerQueue.Card card) {
-        var copy = new BufferedImage(frame.getWidth(), frame.getHeight(), BufferedImage.TYPE_INT_RGB);
+        // Keep the entire already-redacted gameplay frame, including any native
+        // notifications. The proof metadata is painted only in an appended strip.
+        double scale = Math.min(2.0, frame.getWidth() / 765.0);
+        int height = (int) Math.ceil(BingoCompletionCard.EVIDENCE_STRIP_HEIGHT * scale);
+        var copy = new BufferedImage(frame.getWidth(), frame.getHeight() + height, BufferedImage.TYPE_INT_RGB);
         var g = copy.createGraphics();
         try {
             g.drawImage(frame, 0, 0, null);
-            double scale = Math.min(0.75, Math.min((frame.getWidth() - 4.0) / BingoCompletionCard.WIDTH,
-                (frame.getHeight() - 4.0) / BingoCompletionCard.HEIGHT));
-            if (scale > 0) {
-                g.translate((frame.getWidth() - BingoCompletionCard.WIDTH * scale) / 2.0, 2);
-                g.scale(scale, scale);
-                BingoCompletionCard.paint(g, card, 180, false);
-            }
+            g.clipRect(0, frame.getHeight(), frame.getWidth(), height);
+            g.setColor(new java.awt.Color(0x18121f));
+            g.fillRect(0, frame.getHeight(), frame.getWidth(), height);
+            g.translate(0, frame.getHeight());
+            g.scale(scale, scale);
+            BingoCompletionCard.paintEvidenceStrip(g, card, (int) Math.ceil(frame.getWidth() / scale));
         } finally {
             g.dispose();
         }
