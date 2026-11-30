@@ -17,6 +17,12 @@ REQUIRED = {
         "soulrend-teammate-progress.wav", "soulrend-personal-progress.wav",
         "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav")),
 }
+# Every shipped non-class entry must be explicitly reviewed, and match source bytes.
+RESOURCES = (REQUIRED - {PACKAGE + "SoulrendPlugin.class"}) | {
+    PACKAGE + "chat-patterns.json",
+    PACKAGE + "clog_banner.png",
+    PACKAGE + "sounds/README.md",
+}
 # Match resolved constant-pool member references, including lambda method handles.
 # Byte arrays, in-memory streams and IOException are not filesystem access.
 CLASS_DENY = re.compile(
@@ -47,6 +53,18 @@ def main(path):
             errors.append("Missing packaged resource: " + missing)
         if "META-INF/LICENSE-Anvil.txt" in names and jar.read("META-INF/LICENSE-Anvil.txt") != (ROOT / "LICENSE").read_bytes():
             errors.append("Packaged upstream license differs from repository LICENSE")
+        packaged_resources = {
+            name for name in names
+            if not name.endswith(("/", ".class")) and name != "META-INF/MANIFEST.MF"
+        }
+        for name in sorted(packaged_resources - RESOURCES):
+            errors.append("Unexpected packaged resource: " + name)
+        for name in sorted(RESOURCES):
+            source = ROOT / "src/main/resources" / name
+            if name not in packaged_resources or not source.is_file():
+                errors.append("Missing reviewed resource: " + name)
+            elif jar.read(name) != source.read_bytes():
+                errors.append("Packaged resource differs from reviewed source: " + name)
         classes = []
         for name in names:
             if name.endswith(".class"):
@@ -83,7 +101,7 @@ def main(path):
     if errors:
         print("\n".join(sorted(set(errors))), file=sys.stderr)
         return 1
-    print(f"PASS: {len(classes)} compiled classes; Java 11, targeted forbidden references, package isolation and required resources")
+    print(f"PASS: {len(classes)} compiled classes; Java 11, targeted forbidden references, package isolation and exact reviewed resource bytes")
     return 0
 
 if __name__ == "__main__":
