@@ -16,6 +16,8 @@ public class PendingSubmissionStore {
     private static final Pattern NATIVE_JSON = Pattern.compile("runelite-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json");
     static final int MAX_METADATA_BYTES = 256 * 1024;
     static final int MAX_SCREENSHOT_BYTES = 16 * 1024 * 1024;
+    static final int MAX_NATIVE_FILES = 200;
+    static final long MAX_QUEUE_BYTES = 256L * 1024 * 1024;
     private static final Pattern NATIVE_FILE = Pattern.compile(
         "runelite-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(json|jpg|png)(\\.tmp)?");
     private static final Pattern LEGACY_JSON = Pattern.compile("[0-9]+-[0-9]+\\.json");
@@ -94,6 +96,8 @@ public class PendingSubmissionStore {
             sub.screenshotFile = id + ext;
             byte[] metadata = gson.toJson(sub).getBytes(java.nio.charset.StandardCharsets.UTF_8);
             if (metadata.length > MAX_METADATA_BYTES) return null;
+            pruneExpiredNativeFiles(dir, System.currentTimeMillis());
+            if (!hasQueueCapacity(dir, (long) image.length + metadata.length)) return null;
             DiskFiles.writeAtomic(file, image);
             DiskFiles.writeAtomic(dir.joinSegment(id + ".json"), metadata);
             return id;
@@ -133,6 +137,25 @@ public class PendingSubmissionStore {
             result.add(sub);
         }
         return result;
+    }
+
+    /** Refuse new captures when full; never evict valid evidence to make room. */
+    private static boolean hasQueueCapacity(Filepath dir, long incomingBytes) {
+        long total = incomingBytes;
+        int count = 2;
+        try (var walk = dir.walk(1)) {
+            var files = walk.iterator();
+            while (files.hasNext()) {
+                var file = files.next();
+                if (!file.isFile() || !NATIVE_FILE.matcher(file.getFileName()).matches()) continue;
+                long size = file.size();
+                if (size < 0 || size > MAX_QUEUE_BYTES - total || ++count > MAX_NATIVE_FILES) return false;
+                total += size;
+            }
+            return true;
+        } catch (IOException | RuntimeException ex) {
+            return false;
+        }
     }
 
     /** Only recognize our exact native names; a recent partial write may be another client's. */
