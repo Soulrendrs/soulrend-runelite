@@ -205,4 +205,27 @@ public class DiskFilesTest
         store.dir().joinSegment(base + ".json").write(new byte[PendingSubmissionStore.MAX_METADATA_BYTES + 1]);
         assertTrue(store.loadAll().isEmpty());
     }
+
+    @Test
+    public void withdrawalRemovesOnlyMatchingSessionAndObsoleteConsent() {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var old = nativeProof(7);
+        old.consentMarker = EvidenceConsent.freshMarker("test-token");
+        var current = nativeProof(8);
+        current.consentMarker = EvidenceConsent.freshMarker("test-token");
+        var other = nativeProof(9);
+        other.runeliteSession = DiskFiles.fingerprint("other-token");
+        other.consentMarker = EvidenceConsent.freshMarker("other-token");
+        assertNotNull(store.save(old, new byte[]{1}));
+        assertNotNull(store.save(current, new byte[]{2}));
+        assertNotNull(store.save(other, new byte[]{3}));
+        store.discardUnauthorized(current.runeliteSession, current.consentMarker);
+        assertNull(store.readScreenshot(old));
+        assertNotNull(store.readScreenshot(current));
+        assertNotNull(store.readScreenshot(other));
+        store.discardUnauthorized(current.runeliteSession, null);
+        assertNull(store.readScreenshot(current));
+        assertNotNull(store.readScreenshot(other));
+    }
 }
