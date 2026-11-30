@@ -204,10 +204,9 @@ final class AutomaticEvidence {
         boolean progressUploaded = false;
         var completedEvents = new HashSet<Integer>();
         var changedPins = new HashSet<Integer>();
-        int held = (int) pending.stream().filter(proof -> proof.runeliteCaptureId != null
-            && session.equals(proof.runeliteSession)).count();
+        int held = (int) pending.stream().filter(proof -> proof.belongsTo(session, character)).count();
         for (var proof : pending) {
-            if (proof.runeliteCaptureId == null || !session.equals(proof.runeliteSession)) continue;
+            if (!proof.belongsTo(session, character)) continue;
             if (sent >= 32 || !Rsn.same(character, proof.capturedRsn) || !sameSession(session, character)
                 || !reachable.contains(proof.eventId)) continue;
             ++sent;

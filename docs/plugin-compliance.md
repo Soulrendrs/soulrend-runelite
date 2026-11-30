@@ -207,3 +207,7 @@ Removed the unsupported release/resume/dispute endpoint, Discord announcement tr
 ### Wave 5A — legacy stats, counters and moments retirement
 
 Deleted inherited absolute stats pushes, cosmetic recap counters and highlight-feed pushes, their queues, persisted stash and obsolete announcement scenarios. Native session observations remain in SessionGains; automatic evidence and native board highlights remain separate. The locally observed pet naming and acquisition parsers remain, without the old highlight queue. No inherited HTTP endpoint remains in BingoApiClient. Legacy local rule/config projections and pending-file compatibility still require a final reachability audit before integration.
+
+### Wave 5A — native pending-file isolation and retired importer
+
+The pending queue no longer converts historical facts or manual proof records into upload objects. Native metadata is accepted only with a canonical capture UUID, character, session fingerprint, event/tile and matching image/metadata basename. Queue limits and retry selection are scoped to the current character as well as its device session. Recognizable expired native/legacy pairs are pruned by their own filename (never another filename taken from JSON); recent legacy images are left for manual recovery. Unknown/malformed files and orphan-only images are not deleted by this change. The retired one-shot Anvil importer is removed and guarded against reintroduction; upstream BSD notices remain. No new acquisition evidence types are introduced.

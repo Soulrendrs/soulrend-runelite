@@ -77,71 +77,94 @@ public class DiskFilesTest
 		assertEquals("a.json", json.get(0).getFileName());
 	}
 
-	@Test
-	public void pendingStoreSkipsBrokenFilesAndRoundTrips() throws Exception
-	{
-		PendingSubmissionStore store = new PendingSubmissionStore(new Gson());
-		store.setRoot(root.joinSegment("pending"));
-		assertTrue(store.loadAll().isEmpty());
+    private PendingSubmissionStore.PendingSubmission nativeProof(int tile) {
+        var p = new PendingSubmissionStore.PendingSubmission();
+        p.tileId = tile;
+        p.eventId = 1;
+        p.timestamp = System.currentTimeMillis();
+        p.runeliteCaptureId = java.util.UUID.randomUUID().toString();
+        p.runeliteSession = DiskFiles.fingerprint("test-token");
+        p.capturedRsn = "Player One";
+        p.evidenceKind = "drop";
+        p.evidenceId = 1;
+        p.amount = 1;
+        p.evidenceSource = "npc";
+        p.label = "Bingo evidence";
+        return p;
+    }
 
-		PendingSubmissionStore.PendingSubmission p = new PendingSubmissionStore.PendingSubmission();
-		p.tileId = 7;
-		p.timestamp = System.currentTimeMillis();
-		p.label = "Vorkath head";
-		p.clan = "rivals";
-		assertNotNull(store.save(p, new byte[]{1, 2, 3}));
-		root.joinSegment("pending").joinSegment("1-1.json").write(new byte[0]);
-		root.joinSegment("pending").joinSegment("2-2.json").write("{\"tileId\": 2, \"lab");
+    @Test
+    public void nativeQueueRoundTripsAndRejectsInvalidScope() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        assertTrue(store.loadAll().isEmpty());
+        var p = nativeProof(7);
+        assertNotNull(store.save(p, new byte[]{1, 2, 3}));
+        var invalid = nativeProof(8);
+        invalid.runeliteSession = null;
+        assertNull(store.save(invalid, new byte[]{1}));
+        invalid.runeliteSession = p.runeliteSession;
+        invalid.runeliteCaptureId = "../foreign";
+        assertNull(store.save(invalid, new byte[]{1}));
+        var all = store.loadAll();
+        assertEquals(1, all.size());
+        assertEquals(p.runeliteCaptureId, all.get(0).runeliteCaptureId);
+        assertEquals(3, store.readScreenshot(all.get(0)).length);
+        assertTrue(all.get(0).belongsTo(p.runeliteSession, "player_one"));
+        assertTrue(!all.get(0).belongsTo(p.runeliteSession, "Other"));
+        assertTrue(!all.get(0).belongsTo(DiskFiles.fingerprint("other-token"), "Player One"));
+    }
 
-		List<PendingSubmissionStore.PendingSubmission> all = store.loadAll();
-		assertEquals(1, all.size());
-		assertEquals("Vorkath head", all.get(0).label);
-		assertEquals("rivals", all.get(0).clan);
-		assertEquals(3, store.readScreenshot(all.get(0)).length);
-	}
+    @Test
+    public void oldProofsAreNotReplayedAndOnlyExpiredPairsArePruned() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var dir = store.dir();
+        long now = System.currentTimeMillis();
+        dir.joinSegment("7-1.json").write("{\"timestamp\":" + now + ",\"facts\":[{\"k\":\"loot\"}]}");
+        dir.joinSegment("7-1.jpg").write(new byte[]{1});
+        dir.joinSegment("8-1.json").write("{\"timestamp\":" + (now - PendingSubmissionStore.MAX_AGE_MS - 1000) + ",\"screenshotFile\":\"7-1.jpg\"}");
+        dir.joinSegment("8-1.jpg").write(new byte[]{2});
+        dir.joinSegment("other.json").write("{\"timestamp\":1}");
+        assertTrue(store.loadAll().isEmpty());
+        assertTrue(dir.joinSegment("7-1.json").exists());
+        assertTrue(dir.joinSegment("7-1.jpg").exists());
+        assertTrue(!dir.joinSegment("8-1.json").exists());
+        assertTrue(!dir.joinSegment("8-1.jpg").exists());
+        assertTrue(dir.joinSegment("other.json").exists());
+    }
 
-	/** A proof an older build saved for one tile is replayed as a `tile` fact; facts and manual proofs load as they are. */
-	@Test
-	public void pendingStoreTurnsAnOlderBuildsProofIntoATileFact() throws Exception
-	{
-		PendingSubmissionStore store = new PendingSubmissionStore(new Gson());
-		store.setRoot(root.joinSegment("pending"));
-		Filepath dir = root.joinSegment("pending");
-		dir.createDirectories();
-		dir.joinSegment("9-1.json").write("{\"tileId\":9,\"amount\":1,\"label\":\"Inferno\",\"note\":\"[Auto] Inferno cleared\","
-			+ "\"durationSeconds\":3000,\"timestamp\":" + System.currentTimeMillis() + ",\"screenshotFile\":\"9-1.jpg\"}");
-		dir.joinSegment("8-1.json").write("{\"tileId\":8,\"facts\":[{\"k\":\"loot\"}],\"timestamp\":" + System.currentTimeMillis() + "}");
-		dir.joinSegment("7-1.json").write("{\"tileId\":7,\"manual\":true,\"timestamp\":" + System.currentTimeMillis() + "}");
-		java.util.Map<Integer, PendingSubmissionStore.PendingSubmission> byTile = new java.util.HashMap<>();
-		for (PendingSubmissionStore.PendingSubmission p : store.loadAll()) byTile.put(p.tileId, p);
-		assertEquals("[{\"k\":\"tile\",\"t\":9,\"n\":1,\"sec\":3000,\"note\":\"[Auto] Inferno cleared\"}]", byTile.get(9).facts.toString());
-		assertEquals("[{\"k\":\"loot\"}]", byTile.get(8).facts.toString());
-		assertNull(byTile.get(7).facts);
-	}
+    @Test
+    public void mismatchedMetadataCannotReadOrDeleteAnotherCapture() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var first = nativeProof(7);
+        var second = nativeProof(8);
+        String base = store.save(first, new byte[]{1});
+        assertNotNull(base);
+        assertNotNull(store.save(second, new byte[]{2}));
+        first.screenshotFile = second.screenshotFile;
+        store.dir().joinSegment(base + ".json").write(new Gson().toJson(first));
+        assertNull(store.readScreenshot(first));
+        store.remove(first);
+        assertEquals(1, store.loadAll().size());
+        assertEquals(2, (int) store.readScreenshot(second)[0]);
+        assertTrue(store.dir().joinSegment(base + ".json").exists());
+    }
 
-
-	/** What a proof still owes (facts to credit, keys to upload to) is rewritten in place; the screenshot stays. */
-	@Test
-	public void aProofKeepsWhatItStillOwes() throws Exception
-	{
-		PendingSubmissionStore store = new PendingSubmissionStore(new Gson());
-		store.setRoot(root.joinSegment("pending"));
-		PendingSubmissionStore.PendingSubmission p = new PendingSubmissionStore.PendingSubmission();
-		p.timestamp = System.currentTimeMillis();
-		p.facts = new Gson().fromJson("[{\"k\":\"loot\",\"items\":[[10,1]]}]", com.google.gson.JsonArray.class);
-		assertNotNull(store.save(p, new byte[]{1, 2, 3}));
-		p.facts = new Gson().fromJson("[{\"k\":\"loot\",\"items\":[[10,1]],\"done\":[1]}]", com.google.gson.JsonArray.class);
-		p.keys.addProperty("key-1", "Whip, Fang");
-		p.keyAt = 42;
-		store.update(p);
-
-		List<PendingSubmissionStore.PendingSubmission> all = store.loadAll();
-		assertEquals(1, all.size());
-		assertEquals("[{\"k\":\"loot\",\"items\":[[10,1]],\"done\":[1]}]", all.get(0).facts.toString());
-		assertEquals("Whip, Fang", all.get(0).keys.get("key-1").getAsString());
-		assertEquals(42, all.get(0).keyAt);
-		assertEquals(3, store.readScreenshot(all.get(0)).length);
-		assertNull(PendingSubmissionStore.retries(new Gson().fromJson("{\"retry\":[]}", com.google.gson.JsonObject.class)));
-	}
-
+    @Test
+    public void expiredNativeCaptureIsRemovedWithoutAffectingCurrentEvidence() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var old = nativeProof(1);
+        old.timestamp -= PendingSubmissionStore.MAX_AGE_MS + 1000;
+        String base = store.save(old, new byte[]{1});
+        assertNotNull(base);
+        var current = nativeProof(2);
+        assertNotNull(store.save(current, new byte[]{2}));
+        assertEquals(1, store.loadAll().size());
+        assertTrue(!store.dir().joinSegment(base + ".json").exists());
+        assertNull(store.readScreenshot(old));
+        assertEquals(2, (int) store.readScreenshot(current)[0]);
+    }
 }

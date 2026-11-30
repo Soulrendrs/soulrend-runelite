@@ -8,198 +8,142 @@ import net.runelite.client.util.Filepath;
 
 import java.io.*;
 import java.util.*;
+import java.util.regex.Pattern;
 
+/** Native evidence queue only. Historical proofs are never converted or replayed. */
 @Slf4j
 @Singleton
 public class PendingSubmissionStore {
-	// Garbage-collect pending submissions older than this. Prevents unbounded disk growth
-	// when retries keep failing (e.g. site URL permanently wrong) and the user never clears.
-	static final long MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000; // 7 days
+    static final long MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000;
+    private static final Pattern NATIVE_JSON = Pattern.compile("runelite-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json");
+    private static final Pattern LEGACY_JSON = Pattern.compile("[0-9]+-[0-9]+\\.json");
 
-	/**
-	 * The plugin's own directory, handed over by SoulrendPlugin — the only class allowed to ask for it.
-	 *
- * The queue uses only the Soulrend plugin's dedicated directory.
-	 *
-	 * Null until startUp resolves it, and null forever if that failed. Every method treats that as
-	 * "no store": nothing queues, nothing loads, and the caller's own error path takes over — which
-	 * is the same thing that happened when the disk was full.
-	 */
-	@Setter volatile Filepath root;
+    @Setter volatile Filepath root;
+    final Gson gson;
 
-	final Gson gson;
+    @Inject
+    PendingSubmissionStore(Gson gson) {
+        this.gson = gson.newBuilder().setPrettyPrinting().create();
+    }
 
-	@Inject
-	PendingSubmissionStore(Gson gson) {
-		this.gson = gson.newBuilder().setPrettyPrinting().create();
-	}
+    static class PendingSubmission {
+        String runeliteCaptureId;
+        String runeliteSession;
+        String evidenceKind;
+        JsonObject itemBatch;
+        JsonObject activityEvidence;
+        String activityEpoch;
+        String combatFact;
+        String evidenceName;
+        String objectiveName;
+        String evidenceIconPath;
+        int evidenceId;
+        String evidenceSource;
+        boolean evidenceRepeat;
+        int eventId;
+        int tileId;
+        int amount;
+        String label;
+        String screenshotFile;
+        long timestamp;
+        String capturedRsn;
 
-	static class PendingSubmission {
-		String runeliteCaptureId;
-		String runeliteSession;
-		String evidenceKind;
-		JsonObject itemBatch; // original relevant raw stacks; stable across retries
-		JsonObject activityEvidence; // fixed occurrence envelope; no raw game message
-		String activityEpoch; // original server-issued eligibility context, unchanged on retry
-		String combatFact; // fixed JSON, including explicit null facts; stable across retries
-		String evidenceName; // display only; never used to establish credit
-		String objectiveName;
-		String evidenceIconPath;
-		int evidenceId;
-		String evidenceSource;
-		boolean evidenceRepeat;
-		int eventId;
-		int tileId;
-		int teamId;
-		int amount;
-		String label;
-		String note;
-		String screenshotFile;
-		long timestamp;
-		// itemId / durationSeconds / inferred / note: read from proofs older builds saved (legacyFacts).
-		Integer itemId;
-		Integer durationSeconds;
-		String capturedRsn; // character the drop was obtained on; only re-submitted while on it
-		String inferred; // the item was worked out, not seen (DuplicateInference); the site flags it for review
-		// Shared kills/runs: teammates seen + party size at the time (lib/coopRuns on the site). Null
-		// when the tile doesn't ask; kept on disk so a retried proof still says who was there.
-		List<String> coopGroup;
-		int coopPartySize;
-		// A proof the plugin can't auto-submit to a specific tile (pet drop, duplicate Champion's
-		// scroll — the "would have received" line names no item), captured so the player has a ready
-		// screenshot to attach when they submit by hand on the site. The retry loop skips these.
-		boolean manual;
-		// What the site draws the proof's banner from (lib/proofStamp); null on an older capture.
-		JsonObject proof;
-		// Another board's clan slug (TrackedTile.board), null for the active board: where a retry posts.
-		String clan;
-		// The facts this screenshot proves still to credit (posted image-less to /api/plugin/facts; the
-		// site picks the tiles), and each credit's proof key → its tiles' labels, the screenshot still owed.
-		JsonArray facts;
-		JsonObject keys = new JsonObject();
-		long keyAt; // when the last key came: the site reverses a credit a minute after it
-	}
+        boolean belongsTo(String session, String character) {
+            return session != null && session.equals(runeliteSession) && Rsn.same(character, capturedRsn);
+        }
+    }
 
-	/**
-	 * A proof an older build saved for one tile (no facts) as the same submission in a `tile` fact:
-	 * its note marks it as one, and the site keeps that note and the saved banner.
-	 */
-	static JsonArray legacyFacts(PendingSubmission p) {
-		var f = new JsonObject();
-		f.addProperty("k", "tile");
-		f.addProperty("t", p.tileId);
-		f.addProperty("n", Math.max(1, p.amount));
-		if (p.durationSeconds != null) f.addProperty("sec", p.durationSeconds);
-		if (p.itemId != null) f.addProperty("item", p.itemId);
-		if (p.inferred != null) f.addProperty("inf", p.inferred);
-		f.addProperty("note", p.note == null ? "" : p.note);
-		var a = new JsonArray();
-		a.add(f);
-		return a;
-	}
+    /** Bind metadata to its own capture; never follow filenames supplied by old or corrupt JSON. */
+    static String captureBase(PendingSubmission sub) {
+        if (sub == null || sub.tileId <= 0 || sub.eventId <= 0 || sub.timestamp <= 0
+            || sub.amount <= 0 || sub.evidenceKind == null || sub.evidenceKind.isBlank()
+            || sub.capturedRsn == null || sub.capturedRsn.isBlank()
+            || sub.runeliteSession == null || !sub.runeliteSession.matches("[0-9a-f]{16}")
+            || sub.runeliteCaptureId == null) return null;
+        try {
+            var uuid = UUID.fromString(sub.runeliteCaptureId);
+            if (!uuid.toString().equals(sub.runeliteCaptureId)) return null;
+            return "runelite-" + sub.tileId + "-" + uuid;
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
 
-	/** The directory, created on demand, or null when there is nowhere to write. */
-	Filepath dir() {
-		return DiskFiles.ensureDir(root);
-	}
+    private static String screenshotBase(PendingSubmission sub) {
+        var base = captureBase(sub);
+        if (base == null) return null;
+        return (base + ".jpg").equals(sub.screenshotFile) || (base + ".png").equals(sub.screenshotFile)
+            ? base : null;
+    }
 
-	String save(PendingSubmission sub, byte[] pngBytes) {
-		var dir = dir();
-		if (dir == null) return null;
-		var id = sub.runeliteCaptureId == null ? sub.tileId + "-" + sub.timestamp
-			: "runelite-" + sub.tileId + "-" + UUID.fromString(sub.runeliteCaptureId);
+    Filepath dir() {
+        return DiskFiles.ensureDir(root);
+    }
 
-		// Both atomic: a client killed mid-write leaves no half file for the retry loop to choke on.
-		var ext = BingoApiClient.isJpeg(pngBytes) ? ".jpg" : ".png";
-		var png = dir.joinSegment(id + ext);
-		try {
-			DiskFiles.writeAtomic(png, pngBytes);
-		} catch (IOException e) {
-			log.error("Proof image save failed: {}", e.getMessage());
-			return null;
-		}
+    synchronized String save(PendingSubmission sub, byte[] image) {
+        var id = captureBase(sub);
+        if (id == null || image == null || image.length == 0) return null;
+        var dir = dir();
+        if (dir == null) return null;
+        var ext = BingoApiClient.isJpeg(image) ? ".jpg" : ".png";
+        var file = dir.joinSegment(id + ext);
+        try {
+            DiskFiles.writeAtomic(file, image);
+            sub.screenshotFile = id + ext;
+            DiskFiles.writeAtomic(dir.joinSegment(id + ".json"), gson.toJson(sub));
+            return id;
+        } catch (IOException | RuntimeException e) {
+            DiskFiles.deleteQuietly(file);
+            return null;
+        }
+    }
 
-		sub.screenshotFile = id + ext;
-		try {
-			DiskFiles.writeAtomic(dir.joinSegment(id + ".json"), gson.toJson(sub));
-		} catch (IOException e) {
-			log.error("Proof save failed: {}", e.getMessage());
-			// The PNG without its metadata is an orphan nothing will ever read.
-			DiskFiles.deleteQuietly(png);
-			return null;
-		}
+    /** Only the native queue can be uploaded; old files keep the existing seven-day local lifetime. */
+    synchronized List<PendingSubmission> loadAll() {
+        List<PendingSubmission> result = new ArrayList<>();
+        var dir = dir();
+        var now = System.currentTimeMillis();
+        for (Filepath f : DiskFiles.listFiles(dir, n -> NATIVE_JSON.matcher(n).matches() || LEGACY_JSON.matcher(n).matches())) {
+            String name = f.getFileName();
+            if (LEGACY_JSON.matcher(name).matches()) {
+                var old = DiskFiles.readJson(gson, f, JsonObject.class);
+                if (old != null && old.has("timestamp")) {
+                    try {
+                        long at = old.get("timestamp").getAsLong();
+                        if (at > 0 && now - at > MAX_AGE_MS) prunePair(dir, name.substring(0, name.length() - 5));
+                    } catch (RuntimeException ignored) {
+                        // Unknown metadata: leave untouched rather than guessing at ownership or age.
+                    }
+                }
+                continue;
+            }
+            var sub = DiskFiles.readJson(gson, f, PendingSubmission.class);
+            var base = screenshotBase(sub);
+            if (base == null || !name.equals(base + ".json")) continue;
+            if (now - sub.timestamp > MAX_AGE_MS) {
+                prunePair(dir, base);
+                continue;
+            }
+            result.add(sub);
+        }
+        return result;
+    }
 
-		log.info("Saved proof {}", id);
-		return id;
-	}
+    private static void prunePair(Filepath dir, String base) {
+        DiskFiles.deleteQuietly(dir.joinSegment(base + ".jpg"));
+        DiskFiles.deleteQuietly(dir.joinSegment(base + ".png"));
+        DiskFiles.deleteQuietly(dir.joinSegment(base + ".json"));
+    }
 
-	/**
-	 * Every queued submission. Depth 1 rather than a full walk: the migration drops these at the root
-	 * of the plugin directory alongside `sounds/`, and descending would read a banner clip's
-	 * neighbours looking for JSON. An empty or truncated file reads as nothing and is skipped.
-	 */
-	List<PendingSubmission> loadAll() {
-		List<PendingSubmission> result = new ArrayList<>();
-		var now = System.currentTimeMillis();
-		for (Filepath f : DiskFiles.listFiles(dir(), n -> n.endsWith(".json"))) {
-			var sub = DiskFiles.readJson(gson, f, PendingSubmission.class);
-			if (sub == null) {
-				log.warn("Failed to read pending submission {}", f.getFileName());
-				continue;
-			}
-			if (sub.timestamp > 0 && (now - sub.timestamp) > MAX_AGE_MS) {
-				log.info("Pruning expired pending submission '{}' ({} days old)",
-					sub.label, (now - sub.timestamp) / (24 * 60 * 60 * 1000));
-				remove(sub);
-				continue;
-			}
-			if (sub.facts == null && !sub.manual && sub.runeliteCaptureId == null) sub.facts = legacyFacts(sub);
-			result.add(sub);
-		}
-		return result;
-	}
+    synchronized byte[] readScreenshot(PendingSubmission sub) {
+        var dir = dir();
+        return dir == null || screenshotBase(sub) == null ? null
+            : DiskFiles.read(dir.joinSegment(sub.screenshotFile));
+    }
 
-	/** The facts the site's answer says to send again (their filing failed for a passing reason), or null. */
-	static JsonArray retries(JsonObject reply) {
-		var a = reply != null && reply.has("retry") && reply.get("retry").isJsonArray() ? reply.getAsJsonArray("retry") : null;
-		return a == null || a.size() == 0 ? null : a;
-	}
-
-	/** Rewrite a saved proof's metadata (what is still to credit and upload); its screenshot stays. */
-	void update(PendingSubmission sub) {
-		var dir = dir();
-		if (dir == null || sub.screenshotFile == null) return;
-		try {
-			DiskFiles.writeAtomic(dir.joinSegment(sub.screenshotFile.replaceAll("\\.(png|jpg)$", "") + ".json"), gson.toJson(sub));
-		} catch (IOException e) {
-			log.error("Proof update failed: {}", e.getMessage());
-		}
-	}
-
-	byte[] readScreenshot(PendingSubmission sub) {
-		var dir = dir();
-		if (dir == null || sub.screenshotFile == null) return null;
-		// joinSegment, not join: it refuses a separator, so a screenshotFile read back out of a JSON
-		// file cannot walk anywhere with "../" in it.
-		try (InputStream in = dir.joinSegment(sub.screenshotFile).openInputStream()) {
-			return in.readAllBytes();
-		} catch (IOException | RuntimeException e) {
-			log.error("Unreadable proof {}: {}", sub.screenshotFile, e.getMessage());
-			return null;
-		}
-	}
-
-	void remove(PendingSubmission sub) {
-		var dir = dir();
-		if (dir == null || sub.screenshotFile == null) return;
-		var baseName = sub.screenshotFile.replaceAll("\\.(png|jpg)$", "");
-		try {
-			dir.joinSegment(sub.screenshotFile).deleteIfExists();
-			dir.joinSegment(baseName + ".json").deleteIfExists();
-			log.info("Removed proof {}", baseName);
-		} catch (IOException | RuntimeException e) {
-			log.warn("Can't remove proof {}: {}", baseName, e.getMessage());
-		}
-	}
-
+    synchronized void remove(PendingSubmission sub) {
+        var base = screenshotBase(sub);
+        var dir = dir();
+        if (dir != null && base != null) prunePair(dir, base);
+    }
 }
