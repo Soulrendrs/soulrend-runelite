@@ -209,13 +209,24 @@ public class TileTracker {
 	}
 
 	/** The 30s tick: refetch every pin. Blocking; call off the client thread. */
-	void poll() {
-		List<Integer> ids;
-		synchronized (this) {
-			ids = new ArrayList<>(pins.keySet());
-		}
-		for (int id : ids) refresh(id);
-	}
+    void poll() {
+        List<Widget> snapshot;
+        synchronized (this) {
+            snapshot = new ArrayList<>(pins.values());
+        }
+        Map<Integer, List<Widget>> events = new LinkedHashMap<>();
+        for (var w : snapshot) {
+            if (w.event <= 0) refresh(w.tileId); // resolve legacy pins through the existing path
+            else events.computeIfAbsent(w.event, id -> new ArrayList<>()).add(w);
+        }
+        for (var group : events.entrySet()) {
+            List<Integer> ids = new ArrayList<>();
+            for (var w : group.getValue()) ids.add(w.tileId);
+            var progress = apiClient.fetchTileProgresses(group.getKey(), ids);
+            for (var w : group.getValue()) applyProgress(w, progress.get(w.tileId));
+        }
+    }
+
 
 	synchronized Widget pin(int tileId) {
 		return pins.get(tileId);
@@ -225,7 +236,13 @@ public class TileTracker {
 	void refresh(int tileId) {
 		var w = pin(tileId);
 		if (w == null) return;
-		var p = fetch(w);
+        applyProgress(w, fetch(w));
+    }
+
+    synchronized void applyProgress(Widget w, Progress p) {
+        // A slow response must not affect a pin restored after an account/lifecycle change.
+        if (pins.get(w.tileId) != w) return;
+        int tileId = w.tileId;
 		// On the canonical site a failed authorization/read must never leave stale private data visible.
 		if (BingoApiClient.productionMode() && p == null) w.progress = null;
 		if (letGo(w, p)) {

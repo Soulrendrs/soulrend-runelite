@@ -997,34 +997,42 @@ public class BingoApiClient {
 		return RequestBody.create(JSON, payload.toString());
 	}
 
-	/** Read pinned progress exclusively through the authenticated native board. */
-	TileTracker.Progress fetchTileProgress(int eventId, int tileId) {
-		return fetchSoulrendTileProgress(eventId, tileId);
-	}
+    /** Read pinned progress exclusively through the authenticated native board. */
+    TileTracker.Progress fetchTileProgress(int eventId, int tileId) {
+        return fetchTileProgresses(eventId, java.util.List.of(tileId)).get(tileId);
+    }
 
-    /** Use only the bearer-scoped board, never the inherited rival-team endpoint. */
-    private TileTracker.Progress fetchSoulrendTileProgress(int eventId, int tileId) {
+    /** One fresh authorized board read per event in a poll; no cross-poll cache. */
+    java.util.Map<Integer, TileTracker.Progress> fetchTileProgresses(int eventId, java.util.Collection<Integer> tileIds) {
         String token = playerToken, character = getCurrentRsn();
-        if (!isConfigured() || character == null || character.isBlank() || eventId <= 0 || tileId <= 0)
-            return null;
+        var ids = new java.util.LinkedHashSet<Integer>();
+        for (Integer id : tileIds) if (id != null && id > 0) ids.add(id);
+        if (!isConfigured() || character == null || character.isBlank() || eventId <= 0 || ids.isEmpty())
+            return java.util.Collections.emptyMap();
         var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/board")).newBuilder()
             .addQueryParameter("character", character).build().toString();
         try {
             return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token).get(), (response, body) -> {
-                if (!trackerIdentityMatches(token, character)) return null;
-                if (response.code() == 401 || response.code() == 403 || response.code() == 404)
-                    return TileTracker.Progress.GONE;
-                if (!response.isSuccessful()) return null;
-                var board = gson.fromJson(body, TeamBoard.class);
-                var progress = trackerProjection(board, tileId);
-                if (progress != null && progress != TileTracker.Progress.GONE) {
-                    progress.token = token;
-                    progress.character = character;
+                var result = new java.util.HashMap<Integer, TileTracker.Progress>();
+                if (!trackerIdentityMatches(token, character)) return result;
+                if (response.code() == 401 || response.code() == 403 || response.code() == 404) {
+                    for (int id : ids) result.put(id, TileTracker.Progress.GONE);
+                    return result;
                 }
-                return progress;
+                if (!response.isSuccessful()) return result;
+                var board = gson.fromJson(body, TeamBoard.class);
+                for (int id : ids) {
+                    var progress = trackerProjection(board, id);
+                    if (progress != null && progress != TileTracker.Progress.GONE) {
+                        progress.token = token;
+                        progress.character = character;
+                    }
+                    result.put(id, progress);
+                }
+                return result;
             });
         } catch (IOException | JsonParseException e) {
-            return null;
+            return java.util.Collections.emptyMap();
         }
     }
 
