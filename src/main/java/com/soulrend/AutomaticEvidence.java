@@ -467,14 +467,30 @@ final class AutomaticEvidence {
     }
 
     void npcKill(int npcId) {
+        npcKill(ready(), npcId, System.currentTimeMillis());
+    }
+
+    /** Delayed client-only observations must never match newly authorized rules. */
+    Runnable deferredNpcKill(int npcId) {
         var snapshot = ready();
+        if (snapshot == null || npcId <= 0) return null;
+        long observedAt = System.currentTimeMillis();
+        return () -> {
+            if (ready() == snapshot) npcKill(snapshot, npcId, observedAt);
+        };
+    }
+
+    private void npcKill(BoardRules snapshot, int npcId, long observedAt) {
         if (snapshot == null || npcId <= 0) return;
         var captures = new ArrayList<PendingSubmission>();
         var captureId = UUID.randomUUID().toString();
         for (var match : snapshot.matches) {
             if (match.rule.matchesNpc(npcId)) {
                 var proof = prepare(snapshot, match, captureId, npcId, 1, "", false);
-                if (proof != null) captures.add(proof);
+                if (proof != null) {
+                    proof.timestamp = observedAt;
+                    captures.add(proof);
+                }
             }
         }
         capture(snapshot, captures);

@@ -986,7 +986,7 @@ public class SoulrendPlugin extends Plugin {
 		automaticEvidence.finishCombatTick(client.getTickCount());
 		lastWornItemIds = wornItemIds();
 		// Fallback only when RuneLite did not supply the canonical server NPC-loot event.
-		for (int npcId : npcKillEvidenceSignals.expire(client.getTickCount())) automaticEvidence.npcKill(npcId);
+		for (Runnable fallback : npcKillEvidenceSignals.expire(client.getTickCount())) fallback.run();
 		for (Runnable fallback : npcItemEvidenceSignals.expire(client.getTickCount())) fallback.run();
 		maybeSettleStats();
 		maybeStampIdentityOnTick();
@@ -1453,7 +1453,8 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onNpcLootReceived(NpcLootReceived event) {
-		npcKillEvidenceSignals.client(event.getNpc().getId(), client.getTickCount());
+		npcKillEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(),
+			automaticEvidence.deferredNpcKill(event.getNpc().getId()));
 		npcItemEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(),
 			automaticEvidence.deferredNpcDrop(event.getItems()));
 	}

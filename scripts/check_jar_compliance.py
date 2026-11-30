@@ -8,6 +8,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "com/soulrend/"
+RETIRED = {"RuleEngine", "PluginConfigResponse", "LevelRules", "TileNotes", "DropSource", "DuplicateInference", "ActivityStats", "ChatCredits", "Clipboards", "PersonalBestParser", "PersonalBests", "RaidGates"}
 REQUIRED = {
     "META-INF/LICENSE-Anvil.txt",
     PACKAGE + "SoulrendPlugin.class",
@@ -70,6 +71,8 @@ def main(path):
             if name.endswith(".class"):
                 if not name.startswith(PACKAGE) or name.startswith(PACKAGE + "scenario/"):
                     errors.append("Unexpected bundled class: " + name)
+                if name.startswith(PACKAGE) and name[len(PACKAGE):-6].split("$", 1)[0] in RETIRED:
+                    errors.append("Retired class packaged: " + name)
                 classes.append(name[:-6].replace("/", "."))
                 header = jar.read(name)[:8]
                 if len(header) != 8 or header[:4] != b"\xca\xfe\xba\xbe" or int.from_bytes(header[6:8], "big") > 55:
