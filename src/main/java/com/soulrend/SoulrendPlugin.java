@@ -585,20 +585,24 @@ public class SoulrendPlugin extends Plugin {
 		// Pins restored from last session fill in now rather than on the first 30s tick.
 		loopTasks.add(executor.schedule(() -> safely("tileTracker", tileTracker::poll), 5, TimeUnit.SECONDS));
 
-		// Refresh config every 30 seconds + retry pending submissions + refresh schedule.
-		// Wrap in try/catch — an uncaught throw inside a scheduleAtFixedRate task silently
-		// cancels the task forever, so a single hiccup would stop all future refreshes.
-		loopTasks.add(executor.scheduleAtFixedRate(() -> {
+		// Never replay missed maintenance ticks after a slow HTTP read/upload.
+		// Live invalidations and capture-triggered flushes keep their own cadence.
+		loopTasks.add(scheduleMaintenance(executor, () -> {
 			safely("tileTracker", tileTracker::poll);
 			safely("retryPendingSubmissions", this::retryPendingSubmissions);
-
-		}, 30, 30, TimeUnit.SECONDS));
+		}, 30, TimeUnit.SECONDS));
 	}
 
 
+    /** Delay maintenance until a full interval after completion, not a backlog of overdue ticks. */
+    static ScheduledFuture<?> scheduleMaintenance(ScheduledExecutorService executor, Runnable task,
+                                                  long interval, TimeUnit unit) {
+        return executor.scheduleWithFixedDelay(task, interval, interval, unit);
+    }
+
 	/**
 	 * Runs a periodic task and swallows any RuntimeException so that one bad
-	 * tick doesn't cancel the whole scheduleAtFixedRate chain.
+	 * tick doesn't cancel future scheduled maintenance.
 	 */
 	void safely(String name, Runnable task) {
 		try {
@@ -2241,7 +2245,9 @@ public class SoulrendPlugin extends Plugin {
 		param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
 		param.setCompressionQuality(0.8f);
 		var baos = new ByteArrayOutputStream();
-		try (var out = ImageIO.createImageOutputStream(baos)) {
+		// Proof bytes are already destined for memory. Avoid ImageIO's optional
+		// disk-backed temporary stream without changing global ImageIO settings.
+		try (var out = new javax.imageio.stream.MemoryCacheImageOutputStream(baos)) {
 			writer.setOutput(out);
 			writer.write(null, new javax.imageio.IIOImage(rgb, null, null), param);
 		} finally {

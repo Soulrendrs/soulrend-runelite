@@ -62,6 +62,48 @@ public class EvidenceCaptureCardTest {
         }
     }
 
+    @Test public void memoryJpegMatchesPriorEncoderWithoutChangingQuality() throws Exception {
+        var frame = new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB);
+        var g = frame.createGraphics();
+        g.setColor(java.awt.Color.ORANGE);
+        g.fillRect(50, 30, 230, 160);
+        g.dispose();
+        var proof = new PendingSubmissionStore.PendingSubmission();
+        proof.evidenceKind = "npc_kill";
+        var image = EvidenceCaptureCard.annotate(frame, EvidenceCaptureCard.forProof(proof));
+        byte[] actual = SoulrendPlugin.jpeg(image);
+        var oldBytes = new java.io.ByteArrayOutputStream();
+        var writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpg").next();
+        var param = writer.getDefaultWriteParam();
+        param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+        param.setCompressionQuality(0.8f);
+        try (var out = javax.imageio.ImageIO.createImageOutputStream(oldBytes)) {
+            writer.setOutput(out);
+            writer.write(null, new javax.imageio.IIOImage(image, null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        assertArrayEquals(oldBytes.toByteArray(), actual);
+        var decoded = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(actual));
+        assertEquals(image.getWidth(), decoded.getWidth());
+        assertEquals(image.getHeight(), decoded.getHeight());
+    }
+
+    @Test public void maintenanceUsesCompletionBasedSchedule() {
+        var methods = new java.util.ArrayList<String>();
+        var fake = (java.util.concurrent.ScheduledExecutorService) java.lang.reflect.Proxy.newProxyInstance(
+            getClass().getClassLoader(), new Class<?>[]{java.util.concurrent.ScheduledExecutorService.class},
+            (obj, method, args) -> {
+                methods.add(method.getName());
+                assertEquals(30L, args[1]);
+                assertEquals(30L, args[2]);
+                assertEquals(java.util.concurrent.TimeUnit.SECONDS, args[3]);
+                return null;
+            });
+        SoulrendPlugin.scheduleMaintenance(fake, () -> {}, 30, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(java.util.List.of("scheduleWithFixedDelay"), methods);
+    }
+
     @Test public void oldRuleWithoutDisplayMetadataUsesGenericLabel() {
         var proof = new PendingSubmissionStore.PendingSubmission();
         proof.evidenceKind = "npc_kill";

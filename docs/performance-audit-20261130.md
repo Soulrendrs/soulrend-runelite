@@ -126,3 +126,23 @@ request start; preserve exponential failure cooldown and scope checks.
 No background sidebar reads while closed, no new thread pool, no changes
 to scoring, evidence capture, or server endpoints. Tests exercise scope,
 coalescing, closing and cadence; real gameplay latency is unmeasured.
+
+
+## Maintenance and JPEG I/O follow-up
+
+Fixed-rate periodic maintenance could replay overdue 30-second ticks after
+a stalled read or upload, keeping the single plugin scheduler busy. Use a
+30-second fixed delay after completion instead, with unchanged initial,
+capture-flush and live invalidation paths. Healthy fallback maintenance is
+therefore 30 seconds plus runtime rather than 30 seconds start-to-start;
+this deliberate tradeoff avoids a catch-up storm. It does not eliminate
+blocking HTTP or prove real gameplay responsiveness.
+
+The evidence JPEG encoder previously used ImageIO.createImageOutputStream,
+which may allocate a disk-backed temporary stream depending on global
+ImageIO settings. Use a local MemoryCacheImageOutputStream since the bytes
+are already headed to a byte array. Keep compression 0.8, dimensions,
+redaction, annotation, capture identity and atomic persistence unchanged.
+Regression compares exact bytes against the previous encoder; no shared
+ImageIO settings or screenshot quality changes. JPEG CPU/memory tradeoff,
+queue wait and capture-to-ack latency still require real-client profiling.
