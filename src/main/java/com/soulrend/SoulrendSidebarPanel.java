@@ -1286,6 +1286,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (tile.target != null) text += "\n" + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit);
         if (tile.projected_amount != null && tile.value_amount != null && tile.projected_amount > tile.value_amount)
             text += "\nIncluding pending · " + String.format(Locale.ROOT, "%,d", tile.projected_amount) + BingoApiClient.unitSuffix(tile.unit);
+        if (tile.timing != null) {
+            var timing = tile.timing;
+            text += "\n\n" + (timing.mission ? "Mission · " : "") + timing.points + " points";
+            if (timing.first_bonus > 0) text += "\nFirst confirmed team: +" + timing.first_bonus + " bonus points";
+            if (timing.expires_at != null) {
+                try { text += "\nDeadline: " + java.time.OffsetDateTime.parse(timing.expires_at).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm z")); }
+                catch (java.time.DateTimeException ignored) { text += "\nDeadline unavailable"; }
+            }
+            if (timing.point_delta != 0 && timing.step_minutes != null) text += "\nPoint change: " + timing.point_delta + " every " + timing.step_minutes + " min";
+        }
         String cap = contributionCapText(tile);
         if (cap != null) text += "\n" + cap;
         String collaboration = collaborationProgressText(tile);
@@ -1361,13 +1371,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     static String bingoStatus(BingoApiClient.BoardTile tile) {
-        return "pending".equals(tile.status) ? "Pending approval" : tile.credited ? "Completed"
+        return "expired".equals(tile.status) ? "Expired" : "pending".equals(tile.status) ? "Pending approval" : tile.credited ? "Completed"
             : "rejected".equals(tile.status) ? "Rejected"
             : tile.value_amount != null && tile.value_amount > 0 ? "In progress" : "Available";
     }
 
     static void addBingoProgress(JPanel card, BingoApiClient.BoardTile tile, String status, String scope, Color accent) {
         card.add(boardText(status, SMALL, accent));
+        if (tile.timing != null) card.add(boardText((tile.timing.mission ? "Mission · " : "") + tile.timing.points + " pts" + (tile.timing.first_bonus > 0 ? " · +" + tile.timing.first_bonus + " first" : ""), SMALL, BINGO_GOLD));
         card.add(boardText(tile.target == null ? scope
             : ("solo".equals(tile.scope) ? "Solo best" : scope) + " · " + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_TEXT));
         if (tile.target != null && tile.value_amount != null && tile.target_amount != null) {

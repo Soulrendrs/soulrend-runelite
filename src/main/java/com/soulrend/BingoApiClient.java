@@ -363,7 +363,14 @@ public class BingoApiClient {
         Integer quantity, item_id, max_duration_cs, min_raid_level;
         Boolean own_deathless;
     }
+    static final class ObjectiveTiming {
+        boolean mission, expired;
+        int points, first_bonus, point_delta;
+        Integer step_minutes;
+        String expires_at, release_at;
+    }
     static final class BoardTile {
+        ObjectiveTiming timing;
         TrackingExplanation tracking;
         List<TeamAssignment> assignments;
         List<TeamNote> team_notes;
