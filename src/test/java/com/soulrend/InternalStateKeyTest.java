@@ -10,8 +10,8 @@ public class InternalStateKeyTest
 	@Test
 	public void bookkeepingWritesDoNotTriggerARefresh()
 	{
-		assertTrue(SoulrendPlugin.isInternalStateKey("recapCounterMinutes"));
-		assertTrue(SoulrendPlugin.isInternalStateKey("recapCounterBiggestHit"));
+		assertFalse(SoulrendPlugin.isInternalStateKey("recapCounterMinutes"));
+		assertFalse(SoulrendPlugin.isInternalStateKey("recapCounterBiggestHit"));
 		assertTrue(SoulrendPlugin.isInternalStateKey("vestigeRolls:zezima"));
 	}
 

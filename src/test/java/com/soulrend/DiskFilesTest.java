@@ -53,15 +53,15 @@ public class DiskFilesTest
 		Filepath dir = root.joinSegment("missing");
 		assertTrue(DiskFiles.listFiles(dir, n -> true).isEmpty());
 		assertTrue(DiskFiles.listFiles(null, n -> true).isEmpty());
-		assertNull(DiskFiles.readJson(gson, dir.joinSegment("x.json"), PushStash.Data.class));
-		assertNull(DiskFiles.readJson(gson, null, PushStash.Data.class));
+		assertNull(DiskFiles.readJson(gson, dir.joinSegment("x.json"), PendingSubmissionStore.PendingSubmission.class));
+		assertNull(DiskFiles.readJson(gson, null, PendingSubmissionStore.PendingSubmission.class));
 
 		Filepath empty = root.joinSegment("empty.json");
 		empty.write(new byte[0]);
-		assertNull(DiskFiles.readJson(gson, empty, PushStash.Data.class));
+		assertNull(DiskFiles.readJson(gson, empty, PendingSubmissionStore.PendingSubmission.class));
 		Filepath cut = root.joinSegment("cut.json");
 		cut.write("{\"savedAt\": 5, \"kc\": {\"Zul");
-		assertNull(DiskFiles.readJson(gson, cut, PushStash.Data.class));
+		assertNull(DiskFiles.readJson(gson, cut, PendingSubmissionStore.PendingSubmission.class));
 	}
 
 	@Test
@@ -119,18 +119,6 @@ public class DiskFilesTest
 		assertNull(byTile.get(7).facts);
 	}
 
-	@Test
-	public void stashTreatsCorruptFilesAsNothingSaved() throws Exception
-	{
-		Gson gson = new Gson();
-		PushStash stash = new PushStash(gson);
-		stash.setDir(root.joinSegment("outbox"));
-		assertNull(stash.take("k", 0));
-		root.joinSegment("outbox").joinSegment("pushes-k.json").write("{\"savedAt\":");
-		assertNull(stash.take("k", 0));
-		stash.clearAll();
-
-	}
 
 	/** What a proof still owes (facts to credit, keys to upload to) is rewritten in place; the screenshot stays. */
 	@Test
@@ -154,66 +142,6 @@ public class DiskFilesTest
 		assertEquals(42, all.get(0).keyAt);
 		assertEquals(3, store.readScreenshot(all.get(0)).length);
 		assertNull(PendingSubmissionStore.retries(new Gson().fromJson("{\"retry\":[]}", com.google.gson.JsonObject.class)));
-	}
-
-	// ── Unsent facts (drop credits) across a client close ───────────────────────────────────────
-
-	private static com.google.gson.JsonObject fact(int tile)
-	{
-		return new Gson().fromJson("{\"k\":\"tile\",\"t\":" + tile + ",\"n\":1}", com.google.gson.JsonObject.class);
-	}
-
-	private PushStash stash()
-	{
-		PushStash stash = new PushStash(new Gson());
-		stash.setDir(root.joinSegment("outbox"));
-		return stash;
-	}
-
-	@Test
-	public void unsentCountsAndMomentsSurviveARestartAndAreHandedBackOnce()
-	{
-		PushStash.Data d = new PushStash.Data();
-		d.savedAt = 1_000;
-		d.kc.put("Zulrah", 3);
-		d.moments.add(new SoulrendMoments.Moment("pet", 12921, "Pet snakeling", 1, 5L, "Zulrah", "npc", 44, 900, "k1"));
-		assertTrue(!d.isEmpty());
-		stash().save("char", d);
-
-		// A new client: nothing in memory, only the file.
-		PushStash.Data back = stash().take("char", 2_000);
-		assertEquals(Integer.valueOf(3), back.kc.get("Zulrah"));
-		// The moment's final fields come back as saved, with no constructor to run.
-		SoulrendMoments.Moment m = back.moments.get(0);
-		assertEquals("pet", m.kind);
-		assertEquals(Integer.valueOf(12921), m.itemId);
-		assertEquals(Long.valueOf(5), m.valueGp);
-		assertEquals(Integer.valueOf(44), m.kc);
-		assertNull(m.taskName);
-		assertEquals(900, m.at);
-		assertEquals("k1", m.key);
-
-		// Taking deletes: a client that dies after the resend finds nothing to send a second time.
-		assertNull(stash().take("char", 2_000));
-	}
-
-	@Test
-	public void staleCountsAreDroppedAndAnOlderFileStillReads() throws Exception
-	{
-		PushStash.Data d = new PushStash.Data();
-		d.savedAt = 1_000;
-		d.kc.put("Zulrah", 3);
-		stash().save("char", d);
-		assertNull(stash().take("char", 1_000 + PushStash.MAX_AGE_MS + 1));
-		assertNull(stash().take("char", 1_001));
-
-		// Written by a build that knew no facts: none, not null, and its moment under the same names.
-		root.joinSegment("outbox").joinSegment("pushes-old.json").write(
-			"{\"savedAt\":5,\"kc\":{\"Zulrah\":3},\"moments\":[{\"kind\":\"death\",\"quantity\":1,\"at\":4,\"key\":\"k9\"}]}");
-		PushStash.Data old = stash().take("old", 6);
-		assertEquals(Integer.valueOf(3), old.kc.get("Zulrah"));
-		assertEquals("k9", old.moments.get(0).key);
-		assertEquals("death", old.moments.get(0).kind);
 	}
 
 }

@@ -313,7 +313,7 @@ public class BingoApiClient {
 		return playerToken == null || playerToken.isEmpty();
 	}
 
-	// ---- Device-code sign-in (home-native RFC 8628; see the site's /api/plugin/auth/*) ----------
+	// ---- Device-code sign-in (home-native RFC 8628; native v1) ----------
 
 	/** POST /api/runelite/v1/device/start response. */
 	public static class DeviceAuthStart {
@@ -1214,131 +1214,6 @@ public class BingoApiClient {
 			: new HttpStatusException(message, code)).withPlayerMessage(friendlyError(code, body));
 	}
 
-	/**
-	 * POST a JSON body to a clan route and return the response text.
-	 *
-	 * A refusal throws "{@code what}: HTTP n — body", classified for the retry loop when
-	 * {@code classify} is set. A null {@code what} is the whole-log push's wording: the site's own
-	 * sentence, not its JSON — a player reading chat should be told what to do, and
-	 * "{"error":...,"retryAfterMs":49445}" tells them to file a bug.
-	 */
-	String postJson(String path, JsonObject payload, String what, boolean classify) throws IOException {
-		return post(path, json(payload), what, classify);
-	}
-
-	String post(String path, RequestBody payload, String what, boolean classify) throws IOException {
-		// A full URL (configUrl) is already addressed.
-		var url = path.startsWith("/") ? clanUrl(path) : path;
-		return execute(httpClient, authedRequest(url).post(payload), (response, body) -> {
-			int code = response.code();
-			if (response.isSuccessful()) return body;
-			if (what == null) {
-				if (code == 429) throw new RateLimitedException(friendlyError(429, body), retryAfterFrom(body));
-				// A failure a player will read: the site's own sentence, classified the same way as any other.
-				// The diagnostic form (status, body) still goes to the log via the caller — this is what ends
-				// up in a chat box, where a JSON blob is worse than saying nothing.
-				throw classified(friendlyError(code, body), code, body);
-			}
-			var shown = body.isEmpty() ? "no body" : body;
-			throw classify
-				? submissionError(what, code, shown)
-				: new HttpStatusException(what + ": HTTP " + code + " — " + shown, code).withPlayerMessage(friendlyError(code, body));
-		});
-	}
-
-	/** {@code [{k: key, v: value}, …]} for every entry with both halves present. */
-	JsonArray pairs(Map<?, ? extends Number> map, String k, String v) {
-		var out = new JsonArray();
-		for (var e : map.entrySet()) if (e.getKey() != null && e.getValue() != null) out.add(obj(k, gson.toJsonTree(e.getKey()), v, e.getValue()));
-		return out;
-	}
-
-
-
-	/**
-	 * POST /api/plugin/stats — real-time push of ABSOLUTE (idempotent) values, no screenshot. The
-	 * event, team and player are resolved server-side from the account-token auth (Bearer + X-RSN +
-	 * X-Account-Hash), so a caller can only ever report its own numbers; the server keeps
-	 * max(hiscores, pushed) and the hourly hiscores cron reconciles, so a debounced "latest value" is
-	 * all that's needed. Completes stat tiles instantly instead of waiting on the ~1h hiscores lag.
-	 */
-	void submitStats(Map<String, Integer> values, String field, String key, String value, String what) throws IOException {
-		if (values == null || values.isEmpty()) return;
-		// Classified: a permanent refusal (PermanentSubmissionException) stops CoalescedPush resending
-		// the batch; a 401 (fired before X-RSN was stamped), 429 or 5xx stays a plain, retryable failure.
-		postJson("/api/plugin/stats", obj(field, pairs(values, key, value)), what, true);
-	}
-
-	/** Boss KC: {@code {"stats":[{"name":"<in-game boss name>","kc":<absolute count>}]}}. */
-	void submitStatKc(Map<String, Integer> counts) throws IOException {
-		submitStats(counts, "stats", "name", "kc", "KC push failed");
-	}
-
-	/** Skill XP: {@code {"skills":[{"name":"<skill>","xp":<absolute xp>}]}}. */
-	void submitStatXp(Map<String, Integer> xp) throws IOException {
-		submitStats(xp, "skills", "name", "xp", "Skill XP push failed");
-	}
-
-	/**
-	 * The hiscores counters that are neither a boss nor a skill — clue completions per tier, Colosseum
-	 * glory, collection-log slots: {@code {"activities":[{"key":"<site stat key>","value":<n>}]}}.
-	 *
-	 * <p>Unlike KC and XP, which send the name the game printed and let the server map it, these go by
-	 * the site's own key — they're read from named varbits, so the plugin already knows which counter
-	 * it holds. Unknown keys are dropped server-side rather than stored.
-	 */
-	void submitStatActivities(Map<String, Integer> values) throws IOException {
-		submitStats(values, "activities", "key", "value", "Activity push failed");
-	}
-
-	/**
-	 * POST /api/plugin/counters — the fun end-of-event recap counters (total deaths, total loot GP and
-	 * PvP kills for the active event). Body is {@code {"deaths":<n>,"lootGp":<gp>,"pvpKills":<n>}} with
-	 * ABSOLUTE per-event totals.
-	 * Idempotent like {@link #submitStatKc}: event/team/player resolved from the token, the server keeps
-	 * max(stored, pushed) per counter, so a retry or client restart never double-counts. No screenshot.
-	 * Purely cosmetic (superlatives only — never scoring).
-	 */
-	void submitEventCounters(int deaths, long lootGp, int pvpKills, int biggestHit, int minutesPlayed, int caTasks) throws IOException {
-		postJson("/api/plugin/counters", obj("deaths", deaths, "lootGp", lootGp, "pvpKills", pvpKills,
-			"biggestHit", biggestHit, "minutesPlayed", minutesPlayed, "caTasks", caTasks), "Counter push failed", false);
-	}
-
-
-	/**
-	 * POST /api/plugin/moments — the clan's highlight feed: pets, uniques, big hauls and deaths.
-	 *
-	 * <p>Reports what the client SAW; the site decides what it meant. It knows which competition
-	 * week or board is running, what counts as a unique, and which pets belong to which skill — so
-	 * most of what goes up here is discarded there, on purpose, and a clan changing its mind about
-	 * any of it costs no plugin release.
-	 *
-	 * <p>Idempotent: every entry carries a key derived from what happened, so the two loot events
-	 * and three chat lines one occurrence fires — and a retry after a timeout — collapse into one
-	 * row. A failure therefore just retries with the queue intact.
-	 *
-	 * <p>Never scoring: nothing here completes a tile or moves a standing.
-	 */
-	void submitMoments(List<SoulrendMoments.Moment> batch) throws IOException {
-		if (batch == null || batch.isEmpty()) return;
-		var out = new JsonArray();
-		for (var m : batch) {
-			if (m == null || m.kind == null || m.key == null) continue;
-			var o = obj("kind", m.kind, "key", m.key, "at", java.time.Instant.ofEpochMilli(m.at).toString(), "quantity", Math.max(1, m.quantity));
-			// Everything below is best-effort — a skilling pet has no source, no KC and no price, and
-			// inventing any of them would be worse than a shorter line on the feed.
-			if (m.itemId != null) o.addProperty("itemId", m.itemId);
-			if (m.valueGp != null && m.valueGp > 0) o.addProperty("valueGp", m.valueGp);
-			if (m.kc != null && m.kc > 0) o.addProperty("kc", m.kc);
-			addText(o, "itemName", m.itemName);
-			addText(o, "source", m.source);
-			addText(o, "taskName", m.taskName);
-			addText(o, "tier", m.tier);
-			addText(o, "sourceKind", m.sourceKind);
-			out.add(o);
-		}
-		if (out.size() > 0) postJson("/api/plugin/moments", obj("moments", out), "Moment push failed", true);
-	}
 
 	/** A one-element array. */
 	static JsonArray one(JsonElement e) {
@@ -1347,8 +1222,4 @@ public class BingoApiClient {
 		return a;
 	}
 
-	/** Adds {@code value} when it is non-blank. */
-	static void addText(JsonObject o, String key, String value) {
-		if (value != null && !value.isEmpty()) o.addProperty(key, value);
-	}
 }

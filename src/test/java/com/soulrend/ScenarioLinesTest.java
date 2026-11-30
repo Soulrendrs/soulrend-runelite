@@ -49,32 +49,12 @@ public class ScenarioLinesTest
 					// The clan's pet broadcast is read by a pattern in SoulrendPlugin, not the catalog.
 					|| SoulrendPlugin.CLAN_PET_BROADCAST_PATTERN.matcher(SoulrendPlugin.stripChatTags(line)).matches()
 					|| TimedClearParser.parseDurationSeconds(SoulrendPlugin.stripChatTags(line).toLowerCase()) != null
-					|| siteWatchReads(SoulrendPlugin.stripChatTags(line));
+					|| ActivityObjectiveSignals.parse(SoulrendPlugin.stripChatTags(line)) != null;
 				assertTrue(s.name + ": no plugin parser reads \"" + line + "\"", read);
 			}
 		}
 	}
 
-	/**
-	 * The site's announcement watches (Soulrend.Site lib/notifyKinds kindGlobs) for the lines no catalog
-	 * parser reads: the plugin posts these through NotifyFacts.glob.
-	 */
-	private static final String[] SITE_WATCHES = {
-		"You've completed # tasks*", "You have completed # * Treasure Trail*", "Your * count is: #*",
-		"*duration: *(new personal best)*", "*gamble count: #*",
-	};
-
-	private static boolean siteWatchReads(String line)
-	{
-		for (String g : SITE_WATCHES)
-		{
-			if (NotifyFacts.glob(g, line) >= 0)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 
 	/** Whether any catalog key matches this line, prepared the way that key's parser prepares it. */
 	private static boolean catalogReads(String line)

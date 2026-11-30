@@ -203,3 +203,7 @@ The generic legacy screenshot upload endpoint has also been deleted; native evid
 ### Wave 5A — local account controls and Discord announcement retirement
 
 Removed the unsupported release/resume/dispute endpoint, Discord announcement transport and its persisted retry queue, announcement screenshots, rare-drop/level/CA/quest/trade announcements and settings. Pause/resume now accurately describe a device-local choice; website ownership changes remain website-side. Explicit canonical device revocation remains available while tracking is paused. Native event evidence, board notifications, character verification, local acquisition parsing and session observations are not replaced by these retired announcement paths. Historical announcement files are no longer loaded; retention cleanup remains separate.
+
+### Wave 5A — legacy stats, counters and moments retirement
+
+Deleted inherited absolute stats pushes, cosmetic recap counters and highlight-feed pushes, their queues, persisted stash and obsolete announcement scenarios. Native session observations remain in SessionGains; automatic evidence and native board highlights remain separate. The locally observed pet naming and acquisition parsers remain, without the old highlight queue. No inherited HTTP endpoint remains in BingoApiClient. Legacy local rule/config projections and pending-file compatibility still require a final reachability audit before integration.

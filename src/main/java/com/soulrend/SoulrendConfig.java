@@ -18,15 +18,6 @@ public interface SoulrendConfig extends Config {
 	)
 	String bingoSection = "bingoSection";
 
-	@ConfigSection(
-		name = "Profile sync",
-		description = "Optional sharing of your own event highlights.",
-		position = 9,
-		closedByDefault = true
-	)
-	String profileSection = "profileSection";
-
-
 	// ---- Setup ----
 
 	// No Site URL: the plugin only talks to https://soulrend.events (BingoApiClient.CANONICAL_SITE).
@@ -169,17 +160,4 @@ public interface SoulrendConfig extends Config {
 		description = "Show newly available objectives from the confirmed team board.", position = 17, section = "bingoSection")
 	default boolean bingoUnlockPopups() { return true; }
 
-	// ---- Profile sync ----
-
-	@ConfigItem(
-		keyName = "shareMoments",
-		name = "Share highlights with the clan",
-		description = "Show your pets, uniques, big drops and deaths on the clan site's feed during events, and in the Soulrend chat feed of players who can see them.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		position = 6,
-		section = "profileSection"
-	)
-	default boolean shareMoments() {
-		return false;
-	}
 }
