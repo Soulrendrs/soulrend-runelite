@@ -75,6 +75,12 @@ public class SoulrendSidebarDataSource {
 
 
 
+    /** Keep healthy live polling conservative; use the normal panel cadence
+     * when the authenticated socket is unavailable. */
+    boolean liveBingoUpdates() {
+        return fromPlugin(p -> p.pushSocket != null && p.pushSocket.live(), false);
+    }
+
 	/** The character logged in right now, or null at the login screen. */
 	String myRsn() {
 		return apiClient.getCurrentRsn();

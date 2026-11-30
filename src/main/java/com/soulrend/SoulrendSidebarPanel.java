@@ -34,6 +34,8 @@ import java.util.function.*;
 public class SoulrendSidebarPanel extends PluginPanel {
 	/** Auto-refresh cadence while the panel is open. Mirrors the plugin's other polls. */
 	static final int POLL_INTERVAL_MS = 15_000;
+    static final int LIVE_READ_INTERVAL_MS = 30_000;
+    static final int INVALIDATION_COALESCE_MS = 250;
 
 
 	// Soulrend theme for the interactive widgets: flat dark surfaces with the gold/orange accent the
@@ -146,6 +148,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			refresh();
 		});
 		autoRefresh.setCoalesce(true);
+        scopedRefreshTimer.setRepeats(false);
 
 		renderLoading();
 	}
@@ -272,6 +275,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	public void onDeactivate() {
         generation++;
         reading = false;
+        liveReadPending = false;
+        cancelScopedRefresh();
         nextRead = 0;
 		onScreen = false;
 		signInTimer.stop();
@@ -688,6 +693,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		generation++;
 		reading = false;
 		liveReadPending = false;
+        cancelScopedRefresh();
 		nextRead = 0;
 		lastBingoRenderKey = null;
 		if (tab != CLAN) selectTab(CLAN);
@@ -710,6 +716,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	int selectedEvent;
     long nextRead;
     private boolean liveReadPending;
+    private String refreshToken, refreshCharacter;
+    final Timer scopedRefreshTimer = new Timer(INVALIDATION_COALESCE_MS, e -> runScopedRefresh());
     int retrySeconds = 30;
     String panelToken, panelCharacter;
     long generation;
@@ -762,6 +770,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (api.isAccountPaused()) { setContent(boardText("Paused for this character")); return; }
         if (reading || (!manual && System.currentTimeMillis() < nextRead)) return;
         long version = ++generation;
+        long readStartedAt = System.currentTimeMillis();
         int selected = selectedEvent;
         reading = true;
         interactive().execute(() -> {
@@ -797,7 +806,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 rows.add(left(capH(account)));
                 boolean failed = list == null || list.events == null || (event != null && board == null);
                 retrySeconds = failed ? Math.min(240, retrySeconds * 2) : 30;
-                nextRead = System.currentTimeMillis() + retrySeconds * 1000L;
+                // Base healthy polling on request start, not response completion.
+                // A 15s Swing timer plus a completion-based 30s gate could
+                // otherwise defer a healthy read to the next (45s) timer tick.
+                nextRead = failed ? System.currentTimeMillis() + retrySeconds * 1000L
+                    : readStartedAt + healthyReadInterval(data.liveBingoUpdates());
                 int resolvedEvent = event == null ? 0 : event.id;
                 if (!failed && selectedEvent != resolvedEvent) {
                     caReminderDismissed = false;
@@ -1202,6 +1215,38 @@ public class SoulrendSidebarPanel extends PluginPanel {
         label.setFont(font);
         label.setForeground(color);
         return left(label);
+    }
+
+    static int healthyReadInterval(boolean live) {
+        return live ? LIVE_READ_INTERVAL_MS : POLL_INTERVAL_MS;
+    }
+
+    /** EDT-only: coalesce independent push/receipt invalidations, without waiting
+     * for the evidence worker. No server data is accepted from the notification. */
+    void queueScopedBingoRefresh(String token, String character) {
+        if (!matchesRefreshScope(token, character)) return;
+        refreshToken = token;
+        refreshCharacter = character;
+        if (!scopedRefreshTimer.isRunning()) scopedRefreshTimer.start();
+    }
+
+    private boolean matchesRefreshScope(String token, String character) {
+        return onScreen && token != null && !token.isBlank()
+            && character != null && !character.isBlank()
+            && Objects.equals(token, api.playerToken)
+            && Rsn.same(character, data.myRsn()) && !api.isAccountPaused();
+    }
+
+    void runScopedRefresh() {
+        String token = refreshToken, character = refreshCharacter;
+        cancelScopedRefresh();
+        if (matchesRefreshScope(token, character)) liveBingoRefresh();
+    }
+
+    private void cancelScopedRefresh() {
+        scopedRefreshTimer.stop();
+        refreshToken = null;
+        refreshCharacter = null;
     }
 
     void liveBingoRefresh() {

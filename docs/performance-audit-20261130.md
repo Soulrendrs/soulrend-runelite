@@ -95,3 +95,21 @@ and evidence retries; 20s read and longer upload timeouts can delay other
 tasks. Fixed-rate catch-up and repeated pre-network directory cleanup need
 measured offline/slow-server scenarios before scheduler changes. No
 timeout, polling cadence, network target or privacy policy was changed.
+
+
+## Sidebar refresh latency
+
+The visible sidebar had a 15-second timer but a successful read delayed the
+next read by 30 seconds from completion (potentially 45 seconds between
+starts). Live socket invalidations also waited behind automatic evidence
+sync and pin polling on the single scheduled executor. Dispatch sidebar
+invalidations independently to its existing interactive HTTP executor,
+coalesce push/accepted-upload signals in a scoped 250ms EDT timer, and
+retain the existing one-in-flight read and trailing invalidation handling.
+Successful upload receipts now request a refresh even without live transport
+or notification banners. The HTTP response, not the receipt, determines
+confirmed progress. Use 15s healthy fallback and 30s live polling from
+request start; preserve exponential failure cooldown and scope checks.
+No background sidebar reads while closed, no new thread pool, no changes
+to scoring, evidence capture, or server endpoints. Tests exercise scope,
+coalescing, closing and cadence; real gameplay latency is unmeasured.
