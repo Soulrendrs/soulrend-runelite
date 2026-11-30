@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired pending facts conversion and announcement state": r"\b(?:legacyFacts|ShippedText|lastRareNotifyAt|lastAggregateNotifyAt|lastAllowlistNotifyAt|alwaysNotifyLower|notableItemIds)\b",
     "retired death attribution": r"\b(?:DeathAttribution|resolveDeathSource|AttributedDeath)\b",
     "retired legacy statistics and recap transport": r"\b(?:PushStash|CoalescedPush|SoulrendMoments|submitStats|submitStatKc|submitStatXp|submitStatActivities|submitEventCounters|submitMoments|postJson|statPushAllowed|maybeQueueKcPush|maybeQueueSkillXpPush|maybeQueueActivityPush|recordEventLoot|recordEventHit|recordEventTick|recordEventDeath|recordLevelMoment|recordPetMoment|namePetMoment|recordFeedMoment|recordDeathMoment|noteCombatTaskMoment|stashPushes|restorePushes|shareMoments)\b",
     "retired account and Discord announcement transport": r"\b(?:postAccountAction|AccountActionResult|NotifyOutbox|NotifyFacts|postNotification|sendQueuedNotification|notifyBody|captureFrameAsync|postWithScreenshot|postAchievement|shareActivity|maybeNotifyRareDrop|postDrop|postNotable|watchLine|announceBudget|movesOpened|movesSettled|flushPetNotification)\b",

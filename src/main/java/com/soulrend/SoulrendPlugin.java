@@ -163,11 +163,6 @@ public class SoulrendPlugin extends Plugin {
 		rules.floor = this::optimisticFloor; // event rules build on our own unconfirmed counts
 	}
 
-	// Item IDs whose drop ALWAYS posts to the rare-drop channel regardless of value/rarity. The server
-	// resolves pluginConfig.alwaysNotifyItems (names) to ids so matching is by ID — not a fragile name
-	// compare — the same way bingo drop tiles match. Matters most for untradeable prestige items (a ToA
-	// Cursed phalanx has no GE value to gate on). Rebuilt with the drop index; complements the name allowlist.
-	volatile Set<Integer> notableItemIds = emptySet();
 
 	// Dedup window for NpcLootReceived + LootReceived firing on the same kill — track last
 	// event per (tileId, itemId) and ignore repeats within the window. Note this is
@@ -185,32 +180,6 @@ public class SoulrendPlugin extends Plugin {
 	// The reverse order: a chat line credited first (a raid's unique at raid end), the chest's loot later.
 	final ChatCredits chatCredits = new ChatCredits();
 	static final long CLOG_LOOT_DEDUP_MS = 5 * 60_000;
-
-	// Rare-drop notification dedup — NpcLootReceived + LootReceived fire for the same NPC kill, so
-	// suppress a repeat post of the same item within a short window. Keyed by itemId.
-	final Map<Integer, Long> lastRareNotifyAt = new HashMap<>();
-	// Aggregate-loot dedup keyed by source name (same NPC kill fires NpcLootReceived + LootReceived).
-	final Map<String, Long> lastAggregateNotifyAt = new HashMap<>();
-	static final long RARE_DEDUP_WINDOW_MS = 5_000;
-	static final String DROP_SHOT = "soulrend-drop.png";
-
-	/**
-	 * Fixed text the plugin ships with — the prestige allowlist and the quest tiers — loaded from soulrend_text.json at startUp, which says what each list is for.
-	 */
-	static final class ShippedText {
-
-		List<String> alwaysNotify = emptyList();
-		Map<String, String> questTiers = emptyMap();
-	}
-
-	ShippedText text = new ShippedText();
-
-	// A drop this rare (or this valuable) earns a spoon reaction line.
-
-
-	// Name-keyed dedup so a prestige item isn't posted twice when both the loot event and the
-	// collection-log unlock message fire for it.
-	final Map<String, Long> lastAllowlistNotifyAt = new HashMap<>();
 
 	// Kill/clear count per source, scraped from "Your <X> kill count is: N" (and the raid
 	// "Your completed <X> count is: N") chat lines, so a rare-drop post can show the KC it
@@ -586,8 +555,6 @@ public class SoulrendPlugin extends Plugin {
 	/** One account action at a time from the panel; a double click is one request. */
 	volatile boolean accountActionRunning;
 
-	// The server allowlist lowercased, rebuilt with the drop index.
-	volatile Set<String> alwaysNotifyLower = emptySet();
 	// OSRS lets a player change their name in game, without logging out, so the RSN stamped at login
 	// can go stale mid-session. Every request would then keep reporting the OLD name (with the right
 	// hash), the site would never see the rename, and the next roster sync would split the character
@@ -744,12 +711,6 @@ public class SoulrendPlugin extends Plugin {
 			pendingSubmissionStore.setRoot(pluginDir);
 		} catch (IOException | RuntimeException e) {
 			log.warn("No plugin directory", e);
-		}
-		try (var r = new InputStreamReader(getClass().getResourceAsStream("/soulrend_text.json"),
-				java.nio.charset.StandardCharsets.UTF_8)) {
-			text = gson.fromJson(r, ShippedText.class);
-		} catch (IOException | RuntimeException e) {
-			log.warn("No soulrend_text.json", e);
 		}
 
 		// The stat table as it stands right now, before any XP arrives. A plugin started mid-session
@@ -1588,7 +1549,6 @@ public class SoulrendPlugin extends Plugin {
         if (pushSocket != null) pushSocket.scope(null);
         bingoCompletions.clear();
 		pluginConfig = null;
-		rebuildItemDropIndex();
 	}
 
 
@@ -3369,7 +3329,6 @@ public class SoulrendPlugin extends Plugin {
 		if (!sameTeam(pluginConfig, fresh)) optimistic.reset();
 		pluginConfig = fresh;
 
-		rebuildItemDropIndex();
 		liveCountsMoved();
 	}
 
@@ -3387,19 +3346,6 @@ public class SoulrendPlugin extends Plugin {
 		}
 	}
 
-	/**
-	 * Rebuild the per-config lookups (boards, gain items, allowlists) for O(1) matching.
-	 */
-	void rebuildItemDropIndex() {
-		var cfg = pluginConfig;
-		var has = cfg != null;
-		Set<Integer> notable = has && cfg.alwaysNotifyItemIds != null ? new HashSet<>(cfg.alwaysNotifyItemIds) : new HashSet<>();
-		notable.remove(null);
-		notableItemIds = notable;
-		// Lowercased NPC name → kill tiles, and itemId → gain tiles, for O(1) matching.
-		// Keyed by the in-game name: wiki variants ("Armoured zombie (Zemouregal's Fort)") report bare.
-		alwaysNotifyLower = names(has ? cfg.alwaysNotifyItems : null, n -> n.isEmpty() ? null : n.toLowerCase());
-	}
 
 
 	/** {@code norm} of each name, skipping nulls and anything {@code norm} turns into null. */
