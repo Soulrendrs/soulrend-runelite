@@ -207,6 +207,21 @@ public class DiskFilesTest
     }
 
     @Test
+    public void fullQueueRejectsNewCaptureWithoutEvictingExistingFiles() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var first = nativeProof(7);
+        assertNotNull(store.save(first, new byte[]{1}));
+        var dir = store.dir();
+        for (int i = 2; i < PendingSubmissionStore.MAX_NATIVE_FILES; i++) {
+            String base = PendingSubmissionStore.captureBase(nativeProof(i + 10));
+            dir.joinSegment(base + ".jpg").write(new byte[]{2});
+        }
+        assertNull(store.save(nativeProof(8), new byte[]{3}));
+        assertNotNull(store.readScreenshot(first));
+    }
+
+    @Test
     public void withdrawalRemovesOnlyMatchingSessionAndObsoleteConsent() {
         var store = new PendingSubmissionStore(new Gson());
         store.setRoot(root.joinSegment("pending"));
