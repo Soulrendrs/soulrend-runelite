@@ -120,6 +120,11 @@ public class BingoApiClient {
 		if (path.equals("/api/runelite/v1/me") || path.equals("/api/runelite/v1/events")) return get;
 		if (path.equals("/api/runelite/v1/notifications")) return get || post;
 		if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/board")) return get;
+        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/plan")) return post
+            && url.queryParameterNames().equals(Set.of("character"))
+            && url.queryParameterValues("character").size() == 1
+            && url.queryParameter("character") != null && !url.queryParameter("character").isBlank()
+            && url.queryParameter("character").length() <= 12;
 		return path.matches("/api/runelite/v1/events/[1-9][0-9]*/evidence") && (get || post);
 	}
 
@@ -303,6 +308,8 @@ public class BingoApiClient {
         boolean self;
     }
     static final class TeamBoard {
+        Long plan_revision;
+        boolean plan_editable;
         String captain;
         List<BoardTile> tiles;
         List<ConfirmedTile> highlights;
@@ -332,7 +339,16 @@ public class BingoApiClient {
         String label;
         long quantity, approved, projected;
     }
+    static final class TeamAssignment {
+        String name, intention;
+        boolean mine;
+    }
+    static final class TeamNote {
+        String author, body;
+    }
     static final class BoardTile {
+        List<TeamAssignment> assignments;
+        List<TeamNote> team_notes;
         java.util.List<ObjectiveStage> composition;
         boolean composition_personal;
         int id;
@@ -374,6 +390,20 @@ public class BingoApiClient {
         } catch (IOException | JsonParseException e) {
             lastBingoHttpStatus = 0; // Offline/invalid response is not a revoked session.
             return null;
+        }
+    }
+
+    int planningAction(int eventId, String token, String character, Map<String, Object> action) {
+        if (token == null || !token.equals(playerToken) || isAccountPaused() || character == null
+                || !Rsn.same(character, getCurrentRsn())) return 0;
+        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/plan")).newBuilder()
+            .addQueryParameter("character", character).build().toString();
+        var request = plainRequest(url).header("Authorization", "Bearer " + token)
+            .post(RequestBody.create(JSON, gson.toJson(action)));
+        try {
+            return execute(readClient, request, (response, body) -> response.code());
+        } catch (IOException e) {
+            return 0;
         }
     }
 
