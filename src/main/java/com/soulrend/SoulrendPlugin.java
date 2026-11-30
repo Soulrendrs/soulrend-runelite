@@ -16,15 +16,12 @@ import com.google.gson.*;
 import com.google.inject.Provides;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
-import net.runelite.api.clan.*;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.*;
 import net.runelite.api.gameval.*;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.InventoryID;
-import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetType;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -653,8 +650,6 @@ public class SoulrendPlugin extends Plugin {
 	final Set<String> instancePlayersSeen = new HashSet<>();
 	// Our overlays sit out the frame a proof is captured from (the site stamps the facts instead).
 	static volatile boolean capturing;
-	// Recent non-player chat, raw. Sent with a proof; the SITE decides which lines mean anything.
-	final ArrayDeque<JsonObject> recentChat = new ArrayDeque<>();
 
 	// ---- Timed-clear tiles ---------------------------------------------------------------
 	// Per-tile dedup so one clear isn't submitted twice (the duration + identity lines correlate,

@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired raw chat proof buffer": r"\brecentChat\b",
     "retired multi-clan routing and selector": r"\b(?:ClanRef|ClanBoard|CLAN_SLUG|CFG_ACTIVE_CLAN|chosenClan|resolvedClan|activeClanSlug|switchableClans|setChosenClan|setResolvedClan|getChosenClan|getActiveClan|chooseClan|adoptResolvedClan|forgetAClanTheyAreNoLongerIn|clanUrl|configUrl|activeIsSpace)\b",
     "retired pending facts conversion and announcement state": r"\b(?:legacyFacts|ShippedText|lastRareNotifyAt|lastAggregateNotifyAt|lastAllowlistNotifyAt|alwaysNotifyLower|notableItemIds)\b",
     "retired death attribution": r"\b(?:DeathAttribution|resolveDeathSource|AttributedDeath)\b",
