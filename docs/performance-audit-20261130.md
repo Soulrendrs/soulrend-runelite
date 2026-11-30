@@ -66,3 +66,32 @@ change to the proof upload order, scope/consent checks or notification path.
 A deterministic interceptor regression covers the old request count,
 selected/duplicate/unknown tile IDs, empty batches and two events. New-head
 CI and real gameplay latency/CPU profiling remain required.
+
+
+## Queue disk I/O follow-up
+
+PR #87 passed [plugin CI](https://github.com/Soulrendrs/soulrend-runelite/actions/runs/46444620356)
+and merged as `61a7893`. A further inspection found that the upload sync
+called discardUnauthorized (which loads and parses the complete pending
+queue) then loadAll again. Combine these two scans under the existing
+store monitor, keeping expiration, filename/size validation and session
+consent removal, returning the surviving snapshot in the same list order.
+Uploads still independently verify identity, scope, consent/generation and
+reachability before reading/uploading screenshots. The separate pre-network
+expiry and consent cleanup in retryPendingSubmissions is deliberately
+unchanged; it protects cleanup even when provider/network refresh fails.
+A capture saved after the snapshot remains eligible for the existing
+flushSoon/flushAgain scheduling and is never deleted to save time.
+Disk regression asserts one scan and preserved authorized and other-device
+files, revoked/expired removal and null-marker revocation. Real queue I/O
+latency remains unmeasured.
+
+Further network audit: BingoApiClient uses the canonical first-party site,
+a bounded 16 MiB JSON response reader and separate read/write timeout
+configuration. Completion and evidence-rule feeds have different contracts;
+do not replace them with a board cache without profiling and proving scope
+and notification equivalence. The single scheduled executor runs pin reads
+and evidence retries; 20s read and longer upload timeouts can delay other
+tasks. Fixed-rate catch-up and repeated pre-network directory cleanup need
+measured offline/slow-server scenarios before scheduler changes. No
+timeout, polling cadence, network target or privacy policy was changed.

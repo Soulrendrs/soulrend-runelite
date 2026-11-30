@@ -244,6 +244,47 @@ public class DiskFilesTest
         assertNotNull(store.readScreenshot(other));
     }
     @Test
+    public void uploadQueueConsentCleanupAndReadUseOneScan() {
+        class CountingStore extends PendingSubmissionStore {
+            int scans;
+            CountingStore() { super(new Gson()); }
+            @Override synchronized List<PendingSubmission> loadAll() {
+                scans++;
+                return super.loadAll();
+            }
+        }
+        var store = new CountingStore();
+        store.setRoot(root.joinSegment("pending"));
+        var old = nativeProof(7);
+        old.consentMarker = EvidenceConsent.freshMarker("test-token");
+        var current = nativeProof(8);
+        current.consentMarker = EvidenceConsent.freshMarker("test-token");
+        var other = nativeProof(9);
+        other.runeliteSession = DiskFiles.fingerprint("other-token");
+        other.consentMarker = EvidenceConsent.freshMarker("other-token");
+        var expired = nativeProof(10);
+        expired.consentMarker = current.consentMarker;
+        expired.timestamp -= PendingSubmissionStore.MAX_AGE_MS + 1000;
+        assertNotNull(store.save(old, new byte[]{1}));
+        assertNotNull(store.save(current, new byte[]{2}));
+        assertNotNull(store.save(other, new byte[]{3}));
+        assertNotNull(store.save(expired, new byte[]{4}));
+
+        var pending = store.loadAndDiscardUnauthorized(current.runeliteSession, current.consentMarker);
+        assertEquals(1, store.scans);
+        assertEquals(2, pending.size());
+        assertTrue(pending.stream().anyMatch(p -> p.runeliteCaptureId.equals(current.runeliteCaptureId)));
+        assertTrue(pending.stream().anyMatch(p -> p.runeliteCaptureId.equals(other.runeliteCaptureId)));
+        assertNull(store.readScreenshot(old));
+        assertNull(store.readScreenshot(expired));
+        assertNotNull(store.readScreenshot(current));
+        assertNotNull(store.readScreenshot(other));
+        assertEquals(1, store.loadAndDiscardUnauthorized(current.runeliteSession, null).size());
+        assertNull(store.readScreenshot(current));
+        assertNotNull(store.readScreenshot(other));
+    }
+
+    @Test
     public void characterOptOutOnlyDiscardsMatchingDeviceAndCharacter() {
         var store = new PendingSubmissionStore(new Gson());
         store.setRoot(root.joinSegment("pending"));
