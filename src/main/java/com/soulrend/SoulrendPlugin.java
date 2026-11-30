@@ -1066,6 +1066,25 @@ public class SoulrendPlugin extends Plugin {
             npcItemEvidenceSignals.clear();
             automaticEvidence.clear();
         }
+        // Rotate the durable consent generation before any re-enable can replay old screenshots.
+        if ("automaticEvidence".equals(key) && "false".equals(event.getNewValue())) {
+            String token = config.playerToken();
+            if (EvidenceConsent.reviewed(token, cfgGet(EvidenceConsent.KEY))) {
+                String marker = EvidenceConsent.freshMarker(token);
+                cfgSet(EvidenceConsent.KEY, marker);
+                String session = DiskFiles.fingerprint(token);
+                submit(() -> pendingSubmissionStore.discardUnauthorized(session, marker));
+            }
+        }
+        if ("playerToken".equals(key) && !Objects.equals(event.getOldValue(), event.getNewValue())) {
+            String oldSession = DiskFiles.fingerprint(event.getOldValue());
+            submit(() -> pendingSubmissionStore.discardUnauthorized(oldSession, null));
+        }
+        if (EvidenceConsent.KEY.equals(key)) {
+            String session = DiskFiles.fingerprint(config.playerToken());
+            String marker = event.getNewValue();
+            submit(() -> pendingSubmissionStore.discardUnauthorized(session, marker));
+        }
 		if ("playerToken".equals(key)) {
             sessionGains.reset();
             if (pushSocket != null) pushSocket.scope(null);
@@ -2790,6 +2809,7 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Native evidence synchronization and retry, with authenticated live invalidations. */
 	void retryPendingSubmissions() {
+		pendingSubmissionStore.loadAll(); // expire native files even while screenshots are disabled
 		syncPush();
 		automaticEvidence.sync();
 	}
