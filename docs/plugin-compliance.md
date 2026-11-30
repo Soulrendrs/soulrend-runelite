@@ -272,3 +272,7 @@ The global native pending queue is now bounded to 200 native files and 256 MiB; 
 ### Wave 5C — remove unused legacy presentation and capture paths
 
 Removed the inherited config-driven date/team verification overlay and its setting, dormant mission/ladder alerts and the unused legacy frame callback and overlay-hiding flag. Native movable objective overlays, queued evidence indicators, copy-only screenshot redaction, completion notifications and all four audio resources remain. No supported native evidence path used the removed callback.
+
+### Wave 5C — character boundaries and conservative screenshot failure
+
+Evidence snapshots and in-flight callbacks now also carry an in-memory invalidation generation, independent of durable consent. Logout, hopping, connection loss and explicit account pause invalidate old callbacks. Retry authorization requires a logged-in character. Local character opt-out prunes only native queue entries matching its device fingerprint and character, including when a previously opted-out character is recognized again. Already transmitted requests cannot be recalled, and local removal is best effort. Missing primary chat widget information and fully off-canvas redaction bounds now suppress automatic capture instead of treating an unrecognized layout as safe. Live client layout testing remains required; manual website proof remains available.

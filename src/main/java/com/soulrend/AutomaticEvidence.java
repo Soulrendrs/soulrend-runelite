@@ -324,7 +324,7 @@ final class AutomaticEvidence {
     }
 
     private boolean sameSession(String session, String character) {
-        return enabled() && Rsn.same(character, plugin.apiClient.getCurrentRsn())
+        return enabled() && plugin.loggedIn() && Rsn.same(character, plugin.apiClient.getCurrentRsn())
             && session.equals(DiskFiles.fingerprint(plugin.apiClient.playerToken));
     }
 

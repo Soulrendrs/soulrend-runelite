@@ -22,5 +22,7 @@ public class EvidenceFramePrivacyTest {
         var frame = new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB);
         assertNull(EvidenceFramePrivacy.redact(frame, List.of(), 0, 100));
         assertNull(EvidenceFramePrivacy.redact(frame, List.of(new Rectangle()), 100, 100));
+        assertNull(EvidenceFramePrivacy.redact(frame, List.of(new Rectangle(100, 0, 10, 10)), 100, 100));
+        assertNull(EvidenceFramePrivacy.redact(frame, List.of(new Rectangle(-20, 0, 10, 10)), 100, 100));
     }
 }

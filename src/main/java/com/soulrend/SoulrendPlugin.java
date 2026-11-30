@@ -3923,6 +3923,8 @@ public class SoulrendPlugin extends Plugin {
 		if (input != null && !input.isHidden()) masks.add(input.getBounds());
 		var prompt = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
 		if (prompt != null && !prompt.isHidden()) masks.add(prompt.getBounds());
+		// An unrecognized chat layout is not evidence that private chat is absent.
+		if (area == null && input == null && prompt == null) return null;
 		return masks;
 	}
 
@@ -3930,6 +3932,7 @@ public class SoulrendPlugin extends Plugin {
 		clientThread.invoke(() -> {
 			if (!execLive() || drawManager == null) return;
 			var masks = evidenceMasks();
+			if (masks == null) return;
 			int width = client.getCanvasWidth(), height = client.getCanvasHeight();
 			drawManager.requestNextFrameListener(image -> {
 				if (!execLive() || !(image instanceof BufferedImage)) return;
