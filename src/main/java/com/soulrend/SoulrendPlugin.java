@@ -2188,10 +2188,14 @@ public class SoulrendPlugin extends Plugin {
 				// Chat, scroll position and window size can change before the rendered frame.
 				var pin = client.getWidget(InterfaceID.BankpinKeypad.UNIVERSE);
 				if (pin != null && !pin.isHidden()) return;
-				var masks = EvidenceChatPrivacy.masks(client, config.hideEvidenceSocialChat());
+				// Widget coordinates are in the unstretched render space; DrawManager's
+				// image can be stretched and/or HiDPI. Use one logical size for both
+				// clipping and the subsequent pixel transform.
+				var size = client.getRealDimensions();
+				if (size == null || size.width <= 0 || size.height <= 0) return;
+				var masks = EvidenceChatPrivacy.masks(client, config.hideEvidenceSocialChat(), size.width, size.height);
 				if (masks == null) return;
-				var redacted = EvidenceFramePrivacy.redact((BufferedImage) image, masks,
-					client.getCanvasWidth(), client.getCanvasHeight());
+				var redacted = EvidenceFramePrivacy.redact((BufferedImage) image, masks, size.width, size.height);
 				if (redacted == null || !execLive()) return;
 				try { executor.submit(() -> work.accept(redacted)); }
 				catch (RejectedExecutionException ignored) { }

@@ -21,20 +21,22 @@ final class EvidenceChatPrivacy {
 
     private EvidenceChatPrivacy() {}
 
-    static List<Rectangle> masks(Client client, boolean hideSocial) {
+    static List<Rectangle> masks(Client client, boolean hideSocial, int width, int height) {
         var area = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);
         var input = client.getWidget(InterfaceID.Chatbox.INPUT);
         var prompt = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
         if (area == null && input == null && prompt == null) return null;
         var masks = new ArrayList<Rectangle>();
-        var canvas = new Rectangle(0, 0, client.getCanvasWidth(), client.getCanvasHeight());
+        var canvas = new Rectangle(0, 0, width, height);
         if (canvas.isEmpty()) return null;
 
         var split = client.getWidget(InterfaceID.PmChat.CONTAINER);
         if (visible(split)) {
             var splitMasks = new ArrayList<Rectangle>();
             if (splitChildren(split, canvas, splitMasks, 0)) masks.addAll(splitMasks);
-            else if (!addBounds(split, canvas, masks)) return null;
+            // Never replace an unknown split layout with a viewport-sized black box.
+            // Its parent can span the entire left side of the game.
+            else return null;
         }
 
         if (visible(area)) {
@@ -60,6 +62,9 @@ final class EvidenceChatPrivacy {
         int type = widget.getType();
         if (type == WidgetType.TEXT && hasText(widget) || type == WidgetType.GRAPHIC) {
             if (!addBounds(widget, clip, masks)) return false;
+        } else if (type != WidgetType.LAYER && type != WidgetType.TEXT) {
+            // Unknown renderable widgets could hold private content.
+            return false;
         }
         var children = widget.getChildren();
         if (children != null) {
@@ -93,7 +98,7 @@ final class EvidenceChatPrivacy {
             }
             if (!populated) continue;
             Widget row = rowLookup.apply(InterfaceID.Chatbox.LINE0 + i / CHILDREN_PER_LINE);
-            if (row == null || row.getParentId() != InterfaceID.Chatbox.SCROLLAREA) return null;
+            if (row == null || row.getParentId() != InterfaceID.Chatbox.SCROLLAREA || row.isHidden()) return null;
             var listener = row.getOnOpListener();
             ChatMessageType type = rowType(listener);
             // A malformed native row operation, or an unclassified named message, is
@@ -102,7 +107,15 @@ final class EvidenceChatPrivacy {
                 && type == null) return null;
             if (type == null && visible(children[i]) && hasText(children[i])
                 && visible(children[i + 1]) && hasText(children[i + 1])) return null;
-            if (!redactType(type, hideSocial)) continue;
+            // A PM may be reformatted by other chat plugins. Native type metadata
+            // remains authoritative; also redact rows with native PM labels if the
+            // listener is missing or replaced. Never use text to unmask a row.
+            boolean privateLabel = false;
+            for (int j = 0; j < CHILDREN_PER_LINE; j++) {
+                Widget w = children[i + j];
+                if (visible(w) && hasText(w) && hasPrivateLabel(w.getText())) privateLabel = true;
+            }
+            if (!privateLabel && !redactType(type, hideSocial)) continue;
             for (int j = 0; j < CHILDREN_PER_LINE; j++) {
                 Widget w = children[i + j];
                 if (visible(w) && (hasText(w) || w.getType() == WidgetType.GRAPHIC)
@@ -120,13 +133,24 @@ final class EvidenceChatPrivacy {
         return type == ChatMessageType.UNKNOWN ? null : type;
     }
 
+    private static boolean hasPrivateLabel(String text) {
+        // Strip presentation tags and an optional timestamp, not message content
+        // from the live client. The value is only inspected locally.
+        String plain = net.runelite.client.util.Text.removeTags(text).trim()
+            .replaceFirst("^\\[?\\d{1,2}:\\d{2}(?::\\d{2})?\\]?\\s*", "");
+        return plain.matches("(?is)^(?:From|To)\\s+[^:]+:.*");
+    }
+
     static boolean redactType(ChatMessageType type, boolean hideSocial) {
         if (type == ChatMessageType.PRIVATECHAT || type == ChatMessageType.PRIVATECHATOUT
             || type == ChatMessageType.MODPRIVATECHAT) return true;
         return hideSocial && (type == ChatMessageType.PUBLICCHAT || type == ChatMessageType.MODCHAT
             || type == ChatMessageType.AUTOTYPER || type == ChatMessageType.MODAUTOTYPER
             || type == ChatMessageType.FRIENDSCHAT || type == ChatMessageType.CLAN_CHAT
-            || type == ChatMessageType.CLAN_GUEST_CHAT || type == ChatMessageType.CLAN_GIM_CHAT);
+            || type == ChatMessageType.CLAN_GUEST_CHAT || type == ChatMessageType.CLAN_GIM_CHAT
+            || type == ChatMessageType.CLAN_MESSAGE || type == ChatMessageType.CLAN_GUEST_MESSAGE
+            || type == ChatMessageType.CLAN_GIM_MESSAGE || type == ChatMessageType.FRIENDSCHATNOTIFICATION
+            || type == ChatMessageType.LOGINLOGOUTNOTIFICATION);
     }
 
     private static boolean visible(Widget widget) { return widget != null && !widget.isHidden(); }

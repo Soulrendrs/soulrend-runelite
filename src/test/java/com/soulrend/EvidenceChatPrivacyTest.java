@@ -97,6 +97,19 @@ public class EvidenceChatPrivacyTest {
         assertNull(EvidenceChatPrivacy.normalChatMasks(malformed, id -> row(ChatMessageType.PRIVATECHAT), false));
     }
 
+    @Test public void reformattedPrivateLabelIsRedactedEvenWithoutNativeListener() {
+        Widget[] children = {null, text(5, 450, 250, "<col=ff0000>[12:34] To Player: secret</col>", false), null, null};
+        Widget area = widget(WidgetType.LAYER, CHAT, "", false, children, null, 0);
+        var masks = EvidenceChatPrivacy.normalChatMasks(area, id -> row(null), false);
+        assertEquals(List.of(new Rectangle(3, 448, 254, 19)), masks);
+    }
+
+    @Test public void unknownSplitWidgetFailsClosed() {
+        Widget split = widget(WidgetType.LAYER, CANVAS, "", false,
+            new Widget[]{widget(WidgetType.MODEL, CHAT, "", false, null, null, 0)}, null, 0);
+        assertFalse(EvidenceChatPrivacy.splitChildren(split, CANVAS, new ArrayList<>(), 0));
+    }
+
     @Test public void privateTypesAreAlwaysRedactedAndPublicTypesAreOptional() {
         for (ChatMessageType type : List.of(ChatMessageType.PRIVATECHAT,
             ChatMessageType.PRIVATECHATOUT, ChatMessageType.MODPRIVATECHAT)) {
