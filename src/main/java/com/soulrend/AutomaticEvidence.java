@@ -668,6 +668,22 @@ final class AutomaticEvidence {
 
     private void capture(BoardRules snapshot, List<PendingSubmission> captures) {
         if (captures.isEmpty()) return;
+        // ItemManager can render immediately on the client thread. Snapshot each
+        // distinct item once; don't block a capture on an asynchronously loaded sprite.
+        var itemIcons = new HashMap<Integer, javax.swing.Icon>();
+        if (plugin.client.isClientThread()) {
+            for (var proof : captures) {
+                if (proof.evidenceId <= 0 || !("drop".equals(proof.evidenceKind) || "gain".equals(proof.evidenceKind))
+                    || itemIcons.containsKey(proof.evidenceId)) continue;
+                javax.swing.Icon icon = null;
+                try {
+                    icon = EvidenceCaptureCard.snapshotItemIcon(plugin.itemManager.getImage(proof.evidenceId));
+                } catch (RuntimeException ignored) {
+                    // A missing cosmetic sprite must not prevent proof capture.
+                }
+                itemIcons.put(proof.evidenceId, icon);
+            }
+        }
         plugin.onEvidenceFrame(image -> {
             if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
             try {
@@ -676,7 +692,8 @@ final class AutomaticEvidence {
                     if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     var card = EvidenceCaptureCard.forProof(proof);
-                    card.icon = plugin.apiClient.cachedObjectiveIcon(card.iconPath);
+                    card.icon = card.itemId > 0 ? itemIcons.get(card.itemId) : null;
+                    if (card.icon == null) card.icon = plugin.apiClient.cachedObjectiveIcon(card.iconPath);
                     byte[] screenshot = SoulrendPlugin.jpeg(EvidenceCaptureCard.annotate(image, card));
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;

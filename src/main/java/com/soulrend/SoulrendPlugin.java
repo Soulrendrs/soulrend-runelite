@@ -2177,35 +2177,25 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-	/**
-	 * Capture automatic evidence without altering live game widgets. Redact chat surfaces in a
-	 * copy, including the full scroll area, rather than attempting to classify each changing line.
-	 */
-	private List<Rectangle> evidenceMasks() {
-		var masks = new ArrayList<Rectangle>();
-		var split = client.getWidget(InterfaceID.PmChat.CONTAINER);
-		if (split != null && !split.isHidden()) masks.add(split.getBounds());
-		var area = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);
-		if (area != null && !area.isHidden()) masks.add(area.getBounds());
-		var input = client.getWidget(InterfaceID.Chatbox.INPUT);
-		if (input != null && !input.isHidden()) masks.add(input.getBounds());
-		var prompt = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
-		if (prompt != null && !prompt.isHidden()) masks.add(prompt.getBounds());
-		// An unrecognized chat layout is not evidence that private chat is absent.
-		if (area == null && input == null && prompt == null) return null;
-		return masks;
-	}
-
+	/** Capture and redact the same rendered frame without modifying live widgets. */
 	void onEvidenceFrame(Consumer<BufferedImage> work) {
 		clientThread.invoke(() -> {
 			if (!execLive() || drawManager == null) return;
-			var masks = evidenceMasks();
-			if (masks == null) return;
-			int width = client.getCanvasWidth(), height = client.getCanvasHeight();
 			drawManager.requestNextFrameListener(image -> {
-				if (!execLive() || !(image instanceof BufferedImage)) return;
-				// Copy during the frame callback; the renderer can reuse its backing image.
-				var redacted = EvidenceFramePrivacy.redact((BufferedImage) image, masks, width, height);
+				if (!execLive() || !(image instanceof BufferedImage) || !client.isClientThread()) return;
+				if (client.getGameState() != GameState.LOGGED_IN) return;
+				// Resolve widget bounds at draw completion, not when the request was queued.
+				// Chat, scroll position and window size can change before the rendered frame.
+				var pin = client.getWidget(InterfaceID.BankpinKeypad.UNIVERSE);
+				if (pin != null && !pin.isHidden()) return;
+				// Widget coordinates are in the unstretched render space; DrawManager's
+				// image can be stretched and/or HiDPI. Use one logical size for both
+				// clipping and the subsequent pixel transform.
+				var size = client.getRealDimensions();
+				if (size == null || size.width <= 0 || size.height <= 0) return;
+				var masks = EvidenceChatPrivacy.masks(client, config.hideEvidenceSocialChat(), size.width, size.height);
+				if (masks == null) return;
+				var redacted = EvidenceFramePrivacy.redact((BufferedImage) image, masks, size.width, size.height);
 				if (redacted == null || !execLive()) return;
 				try { executor.submit(() -> work.accept(redacted)); }
 				catch (RejectedExecutionException ignored) { }

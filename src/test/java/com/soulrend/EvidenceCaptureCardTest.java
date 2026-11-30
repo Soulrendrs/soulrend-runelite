@@ -75,6 +75,18 @@ public class EvidenceCaptureCardTest {
         assertEquals(0xffff0000, copy.getRGB(226, 28));
     }
 
+    @Test public void localItemSpriteIsCopiedAndBlankPlaceholdersFallBack() {
+        var sprite = new BufferedImage(36, 32, BufferedImage.TYPE_INT_ARGB);
+        assertNull(EvidenceCaptureCard.snapshotItemIcon(null));
+        assertNull(EvidenceCaptureCard.snapshotItemIcon(sprite));
+        sprite.setRGB(12, 12, 0xffffffff);
+        var icon = (javax.swing.ImageIcon) EvidenceCaptureCard.snapshotItemIcon(sprite);
+        assertNotNull(icon);
+        sprite.setRGB(12, 12, 0);
+        assertEquals(0xffffffff, ((BufferedImage) icon.getImage()).getRGB(12, 12));
+        assertEquals(0, ((BufferedImage) icon.getImage()).getRGB(0, 0));
+    }
+
     @Test public void confirmedPopupImmediatelyReplacesVisibleEvidenceCard() {
         var queue = new BingoBannerQueue();
         var proof = new PendingSubmissionStore.PendingSubmission();

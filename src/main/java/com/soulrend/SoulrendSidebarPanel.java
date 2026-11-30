@@ -399,7 +399,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		String token = api.playerToken;
 		Object[] options = {"Enable", "Cancel", "Disable screenshots"};
 		String message = "Sends bingo screenshots, activity and your IP address to soulrend.events, "
-			+ "a third-party server not controlled or verified by RuneLite.";
+			+ "a third-party server not controlled or verified by RuneLite. Public and clan chat may be visible.";
 		int choice = showOptionDialog(this, message,
 			connecting ? "Connect to Soulrend" : "Automatic evidence",
 			DEFAULT_OPTION, PLAIN_MESSAGE, null, options, options[1]);
