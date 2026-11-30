@@ -6,7 +6,7 @@ import net.runelite.client.config.*;
 public interface SoulrendConfig extends Config {
 	@ConfigItem(keyName = "automaticEvidence", name = "Automatic bingo evidence", section = bingoSection,
 		description = "Automatically submit bingo proof.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to soulrend.events.")
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to soulrend.events. Public and clan chat may be visible.")
 	default boolean automaticEvidence() { return false; }
 
 	// ---- Sections (collapsible groups, top to bottom) ----
@@ -54,6 +54,11 @@ public interface SoulrendConfig extends Config {
 		description = "Show an unconfirmed capture popup. Off still captures and uploads when automatic evidence is enabled.",
 		position = 18, section = "bingoSection")
 	default boolean evidenceCaptureBanner() { return false; }
+
+	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide public and clan chat in proofs",
+		description = "Also redact public, friends and clan chat messages in automatic screenshots. Game messages stay visible.",
+		position = 19, section = "bingoSection")
+	default boolean hideEvidenceSocialChat() { return false; }
 
 	@ConfigItem(
 		keyName = "selfTileBanner",
