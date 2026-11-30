@@ -63,7 +63,7 @@ public class AccountOptOutTest
 
 		// Anything that slips past a gate is refused before it touches the network. 127.0.0.1:9 is
 		// the discard port: if the gate didn't fire we'd get a connect error, not this message.
-		Request r = client.authedRequest("http://127.0.0.1:9/api/plugin/config").get().build();
+		Request r = client.authedRequest("https://soulrend.events/api/runelite/v1/events").get().build();
 		OkHttpClient http = client.httpClient;
 		try
 		{
@@ -78,6 +78,16 @@ public class AccountOptOutTest
 		client.setAccountPaused(false);
 		assertTrue(client.isConfigured());
 		assertEquals("Sibling Main", client.getCurrentRsn());
+	}
+
+	@Test
+	public void onlyCanonicalDeviceRevocationBypassesCharacterPause() {
+		Request revoke = new Request.Builder().url("https://soulrend.events/api/runelite/v1/session/revoke")
+			.post(okhttp3.RequestBody.create(null, new byte[0])).build();
+		assertTrue(BingoApiClient.isDeviceRevocation(revoke));
+		assertFalse(BingoApiClient.isDeviceRevocation(revoke.newBuilder().get().build()));
+		assertFalse(BingoApiClient.isDeviceRevocation(revoke.newBuilder().url("https://example.org/api/runelite/v1/session/revoke").build()));
+		assertFalse(BingoApiClient.isDeviceRevocation(revoke.newBuilder().url("https://soulrend.events/api/runelite/v1/session/revoke?character=Other").build()));
 	}
 
 	@Test

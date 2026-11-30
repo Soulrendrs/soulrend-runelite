@@ -10,8 +10,6 @@ public interface SoulrendConfig extends Config {
 	default boolean automaticEvidence() { return false; }
 
 	// ---- Sections (collapsible groups, top to bottom) ----
-	// Split by purpose: Setup + Bingo are event-participation; the "Notifications:" sections are
-	// clan-wide Discord posts that fire with or without an active bingo.
 
 	@ConfigSection(
 		name = "Bingo",
@@ -19,13 +17,6 @@ public interface SoulrendConfig extends Config {
 		position = 2
 	)
 	String bingoSection = "bingoSection";
-
-	@ConfigSection(
-		name = "Notifications",
-		description = "What you post to your clan's Discord (drops, pets, deaths, levels, achievements) and which chat is hidden in your screenshots are set on the Soulrend website: Settings > Announcements (a link is in the Soulrend panel's settings tab).",
-		position = 3
-	)
-	String deathsSection = "deathsSection";
 
 	@ConfigSection(
 		name = "Profile sync",
@@ -177,18 +168,6 @@ public interface SoulrendConfig extends Config {
 	@ConfigItem(keyName = "bingoUnlockPopups", name = "Objective unlock popups",
 		description = "Show newly available objectives from the confirmed team board.", position = 17, section = "bingoSection")
 	default boolean bingoUnlockPopups() { return true; }
-
-	@ConfigItem(
-		keyName = "shareActivity",
-		name = "Share clan posts",
-		description = "Post your drops, pets, deaths, levels and achievements to your clan's Discord. Which ones post, and from when, is set on the Soulrend website: Settings > Announcements.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
-		position = 0,
-		section = "deathsSection"
-	)
-	default boolean shareActivity() {
-		return false;
-	}
 
 	// ---- Profile sync ----
 

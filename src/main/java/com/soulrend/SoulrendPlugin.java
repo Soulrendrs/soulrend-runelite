@@ -140,9 +140,6 @@ public class SoulrendPlugin extends Plugin {
 	ScheduledExecutorService sharedExecutor;
 
 	// ── OUTAGE RESILIENCE ─────────────────────────────────────────────────────────────────────
-	// Failed clan notifications wait in NotifyOutbox; unsent KC/XP/activity and moments are saved per
-	// character in PushStash across a logout or restart. Both live under <plugin dir>/outbox/.
-	volatile NotifyOutbox notifyOutbox;
 	volatile PushStash pushStash;
 	/** The last config poll failed to reach the site (down, slow, 5xx) — the next success is a recovery. */
 
@@ -815,15 +812,6 @@ public class SoulrendPlugin extends Plugin {
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
 		OffThread.bindClientThread(client::isClientThread);
-		// Built before the directory is known: without one they still work, in memory, for the session.
-		var outbox = new NotifyOutbox(gson, () -> executor, apiClient::interactiveExecutor);
-		outbox.setSender(apiClient::sendQueuedNotification);
-		notifyOutbox = outbox;
-		apiClient.setNotifyOutbox(outbox);
-		apiClient.noShot = k -> {
-			Me m = me();
-			return m != null && m.noShot != null && m.noShot.contains(k);
-		};
 		pushStash = new PushStash(gson);
 		// WHERE THIS PLUGIN IS ALLOWED TO TOUCH DISK, resolved once and handed out.
 		//
@@ -838,7 +826,6 @@ public class SoulrendPlugin extends Plugin {
 			installationIdentity.setDirectory(pluginDir.join("identity"));
 			apiClient.setInstallationIdentity(installationIdentity);
 			pendingSubmissionStore.setRoot(pluginDir);
-			notifyOutbox.setDir(pluginDir.join("outbox", "notify"));
 			pushStash.setDir(pluginDir.join("outbox"));
 		} catch (IOException | RuntimeException e) {
 			log.warn("No plugin directory", e);
@@ -908,8 +895,6 @@ public class SoulrendPlugin extends Plugin {
 		freshLoginPending = client.getGameState() == GameState.LOGIN_SCREEN;
 		if (!loggedIn()) unsettleStats();
 
-		// Notifications a previous session couldn't deliver.
-		executor.submit(() -> safely("notifyOutbox", outbox::load));
 
 		// Initial config fetch. If the plugin was enabled mid-session (already logged in),
 		// Native identity sync starts immediately when enabled mid-session.
@@ -1039,9 +1024,6 @@ public class SoulrendPlugin extends Plugin {
 		capturing = false;
 		if (sidebarPanel != null) sidebarPanel.cancelSignIn();
 		cancelScheduledTasks();
-		var outbox = notifyOutbox;
-		if (outbox != null) outbox.stop();
-		apiClient.setNotifyOutbox(null);
 		// What hasn't gone out yet waits on disk for this character's next login. Snapshot here, write
 		// on RuneLite's scheduler (ours is about to stop); the resets below then clear memory.
 		var save = stashPushes();
@@ -1166,7 +1148,6 @@ public class SoulrendPlugin extends Plugin {
 		// player's real progression — never push their XP, and never notify off them unless the site
 		// sent that mode its own level rules (a hop between saves re-baselines, onWorldChanged).
 		if (statsAreArtificial()) {
-			if (levelsPost()) checkLevelUp(skill, event.getLevel());
 			return;
 		}
 		// Real-time skill-XP push (debounced), so skill-XP tiles move without waiting on the hourly
@@ -1190,27 +1171,9 @@ public class SoulrendPlugin extends Plugin {
 		}
 		maybeQueueSkillXpPush(name, xp, realGain && statMoved(rules.xp(name, xp - prevXp, now())));
 
-		checkLevelUp(skill, event.getLevel());
+		if (statsUnsettled) statsSettleTicks = 0;
 	}
 
-	void checkLevelUp(Skill skill, int level) {
-		if (statsUnsettled) {
-			statsSettleTicks = 0; // the table is still arriving — restart the quiet count
-			return;
-		}
-		Me me = me();
-		if (me == null || !me.levels) return;
-		var prev = lastSkillLevel.put(skill, level);
-		if (prev == null) {
-			// First sighting this session = baseline; levels already held never announce.
-			announcedLevel.put(skill.getName().toLowerCase(), level);
-			return;
-		}
-		if (level <= prev) return; // XP within a level, or no gain — nothing to announce
-		if (level >= 99 && prev < 99) recordLevelMoment(skill.getName(), 99, "skill");
-		handleLevelMilestone(skill.getName(), prev, level);
-		handleTotalMilestone();
-	}
 
 	void showBingoToast(int tileId, String label, long current, long required) {
 		// Opted out of popups for their own drops: the drop still counts, only the banner and its
@@ -1302,7 +1265,6 @@ public class SoulrendPlugin extends Plugin {
 		// The scroll's text child isn't populated yet on the load event — read it next tick,
 		// with a couple of retries in case the text lands late.
 		if (g == InterfaceID.QUESTSCROLL) scheduleQuestScrollRead(3);
-		movesOpened(g);
 	}
 
 	@Subscribe
@@ -1310,7 +1272,6 @@ public class SoulrendPlugin extends Plugin {
 		// Gain tiles: trade/bank items can land the tick their interface closes — keep those
 		// inventory changes suppressed (see onItemContainerChanged).
 		int g = event.getGroupId();
-		if (movedFrom != null && (g == InterfaceID.SHARED_BANK || g == InterfaceID.TRADEMAIN || g == InterfaceID.TRADECONFIRM)) movedTick = client.getTickCount() + 2;
 		for (int id : MOVE_INTERFACES) if (g == id) lastSuppressCloseTick = client.getTickCount();
 	}
 
@@ -1409,7 +1370,6 @@ public class SoulrendPlugin extends Plugin {
 		// Fallback only when RuneLite did not supply the canonical server NPC-loot event.
 		for (int npcId : npcKillEvidenceSignals.expire(client.getTickCount())) automaticEvidence.npcKill(npcId);
 		maybeSettleStats();
-		if (movedTick >= 0 && client.getTickCount() >= movedTick) movesSettled();
 		maybeStampIdentityOnTick();
 		resolveDuplicateScroll();
 		// Play time for the recap. Counted from ticks rather than wall-clock so it measures time
@@ -1551,8 +1511,6 @@ public class SoulrendPlugin extends Plugin {
 			automaticEvidence.clearActivityObservations();
 			npcKillEvidenceSignals.clear();
 			sessionGains.reset();
-			movedFrom = null;
-			movedTick = -1;
 		}
 		// Refresh the in-game tracker only on a real login, not on loading zones or hops.
 		if (on && freshLoginPending) {
@@ -1831,44 +1789,25 @@ public class SoulrendPlugin extends Plugin {
 	String runAccountAction(AccountRow.Action action) {
 		var rsn = apiClient.getCurrentRsn();
 		var hash = client.getAccountHash();
-		if (rsn == null) return "Log in to the account first.";
+		if (!identityReady(rsn, hash) || !Rsn.same(rsn, getLocalPlayerName()))
+			return "Log in to the account first.";
 		switch (action) {
-			case NOT_MINE: {
-				// Local first: whatever the site says, this computer stops sending for it now.
+			case NOT_MINE:
+				apiClient.setAccountPaused(true);
+				automaticEvidence.clear();
+				sessionGains.reset();
 				optedOutAccounts = optedOutAccounts.with(hash, rsn);
 				cfgSet(CFG_OPTED_OUT_ACCOUNTS, optedOutAccounts.serialize());
-				var r = apiClient.postAccountAction("release");
-				apiClient.setAccountPaused(true);
 				dropConfigForPausedAccount();
-				if (r.ok) {
-					sendChatMessage("Stopped tracking " + rsn + " on this computer, and unlinked it from your Soulrend account.");
-					return "Unlinked. Nothing is sent while you're on it.";
-				}
-				if ("live-event".equals(r.reason)) {
-					sendChatMessage("Stopped tracking " + rsn + " on this computer. It's in a live event, so it stays "
-							+ "linked on the site until the event ends — ask your clan staff if it isn't yours.");
-					return "Stopped here. Still linked on the site until the event ends.";
-				}
-				sendChatMessage(WARN, "Stopped tracking " + rsn + " on this computer. Couldn't reach Soulrend to unlink it — "
-						+ "remove it from your profile on the site.");
-				return "Stopped here. " + (r.error == null ? "" : r.error);
-			}
-			case TRACK_AGAIN: {
+				return "Tracking paused here. Manage account links on the website.";
+			case TRACK_AGAIN:
 				optedOutAccounts = optedOutAccounts.without(hash, rsn);
 				cfgSet(CFG_OPTED_OUT_ACCOUNTS, optedOutAccounts.serialize());
 				apiClient.setAccountPaused(false);
-				var r = apiClient.postAccountAction("resume");
-				// The normal login round-trip re-links it (the site's auto-link, now that it's no
-				// longer ignored) and loads its board.
 				stampIdentityAndGreet();
-				return r.ok ? "Tracking " + rsn + " again." : "Tracking again here. " + (r.error == null ? "" : r.error);
-			}
-			case DISPUTE: {
-				var r = apiClient.postAccountAction("dispute");
-				// The site says what happens next (an XP check to prove it's yours, or that staff have it).
-				if (r.ok) return r.message == null ? "Sent." : r.message.trim();
-				return r.error == null ? "Couldn't send that — try again." : r.error;
-			}
+				return "Tracking resumed here, subject to event eligibility.";
+			case DISPUTE:
+				return "Manage character ownership on the Soulrend website or contact staff.";
 			default:
 				return "";
 		}
@@ -1993,14 +1932,12 @@ public class SoulrendPlugin extends Plugin {
 			// A pocket, not a kill: its items still count as pickpocket loot, but no kill, no value
 			// haul (LootReceived PICKPOCKET prices it) and no vestige roll.
 			processLoot(name, event.getItems(), "pickpocket");
-			maybeNotifyRareDrop(name, event.getItems(), "pickpocket");
 			return;
 		}
 		boolean firstWasClientFallback = firstServerLoot && name != null
 			&& name.equalsIgnoreCase(fallbackKillName)
 			&& client.getTickCount() - fallbackKillTick <= 2;
 		npcLoot(name, event.getItems(), !firstWasClientFallback);
-		maybeNotifyRareDrop(name, event.getItems(), "npc");
 		// Count kills + value off the SERVER event — it fires once per real kill, so a barraged clump of
 		// same-tick deaths is counted in full (NpcLootReceived under-fires those). See serverNpcLootSeen.
 		// This server event is authoritative, but client-only events must still count
@@ -2028,7 +1965,6 @@ public class SoulrendPlugin extends Plugin {
 		npcKillEvidenceSignals.client(event.getNpc().getId(), client.getTickCount());
 		npcLoot(name, event.getItems(), !serverNpcLootSeen);
 		recordEventLoot(name, event.getItems(), "npc");
-		maybeNotifyRareDrop(name, event.getItems(), "npc");
 		// Kill + value counting is owned by ServerNpcLoot when the client emits it (accurate under
 		// clumps); fall back to this client-side event only when it doesn't, so the two never
 		// double-count a kill. Everything above runs either way — those are per-DROP, not per-kill,
@@ -2086,7 +2022,6 @@ public class SoulrendPlugin extends Plugin {
 		processLoot(source, chatCredits.unclaimed(items, now()), kind);
 		processValueTiles(source, items, kind);
 		recordEventLoot(source, items, kind);
-		maybeNotifyRareDrop(source, items, kind);
 	}
 
 	/** Loot sources RuneLite reads off an inventory diff, which a same-tick gear swap pollutes. */
@@ -2239,7 +2174,6 @@ public class SoulrendPlugin extends Plugin {
 		if (ct == GAMEMESSAGE || ct == FRIENDSCHATNOTIFICATION)
 			automaticEvidence.combatLine(plain, ct == FRIENDSCHATNOTIFICATION, client.getTickCount());
 
-		if (ct == GAMEMESSAGE || ct == SPAM || ct == TRADE) watchLine(plain);
 		// A death with no ActorDeath behind it (doomed in the Colosseum) still prints the game's own line.
 		if (ct == GAMEMESSAGE && plain.equals("Oh dear, you are dead!") && now() - ownDeathAt > 15_000) ownDeath();
 
@@ -2396,24 +2330,6 @@ public class SoulrendPlugin extends Plugin {
 				pendingCaTasks.add(new PendingCaTask(caTier, caTask));
 			}
 		}
-		// Level milestones. The level-up message fires once when the level is reached, so no
-		// varbit/baseline dance needed.
-		Me me = me();
-		if (me != null && me.levels && !statsUnsettled && !statsAreArtificial()) {
-			var lvl = find("level.up", plain);
-			if (lvl != null) {
-				try {
-					int level = Integer.parseInt(lvl.group("level"));
-					if (level == 99) recordLevelMoment(lvl.group("skill").trim(), 99, "skill");
-					// Same key as the StatChanged sighting, so whichever arrives first wins and the
-					// other collapses onto it rather than posting the level twice.
-					handleLevelMilestone(lvl.group("skill").trim(), level - 1, level);
-				} catch (NumberFormatException ignored) {
-				}
-				// Any level gain bumps total — check for a high-total milestone (or max) crossing.
-				handleTotalMilestone();
-			}
-		}
 		// Pet drops — no LootReceived fires for these. The third line is the duplicate ("would have
 		// been followed") shown when the pet is already owned; we handle it the same, so a member who
 		// already has the pet still gets a proof for the tile.
@@ -2560,9 +2476,7 @@ public class SoulrendPlugin extends Plugin {
 		// like creditClogUnlock (item names are unique per family, ids aren't). Sourced as
 		// "npc" loot from the boss so tiles restricted to sourceNpcs=["Maggot King"] match.
 		var synthetic = trackedStacks(itemName, qty);
-		Integer notifyId = null;
 		if (!synthetic.isEmpty()) {
-			notifyId = synthetic.get(synthetic.size() - 1).getId();
 			// Claim only items no loot event already brought: a stale claim eats the next real drop.
 			var t = now();
 			var claim = new ArrayList<>(synthetic);
@@ -2573,13 +2487,6 @@ public class SoulrendPlugin extends Plugin {
 			chatCredits.note(claim, t);
 		}
 
-		// Clan rare-drop post — also for items no tile tracks (kill may pre-date any event).
-		// Resolve untracked names against the GE item list; untradeables that reach this line
-		// are covered by the prestige allowlist via the clog path instead.
-		if (notifyId == null) notifyId = findTradeableItemId(itemName);
-		// Every gate below this line fails silently, and these drops can be worth 50m+ — leave a
-		// breadcrumb so a "why didn't my fang post?" is answerable with debug logging on.
-		if (notifyId != null) maybeNotifyRareDrop(source, singletonList(new ItemStack(notifyId, qty)), "npc");
 	}
 
 	/**
@@ -2928,7 +2835,6 @@ public class SoulrendPlugin extends Plugin {
 		processLoot(source, gained, "event");
 		processValueTiles(source, gained, "event");
 		recordEventLoot(source, gained, "event");
-		maybeNotifyRareDrop(source, gained, "event");
 	}
 
 	/** What the bag gained between two snapshots — increases only (a withdrawal isn't loot). */
@@ -2988,34 +2894,6 @@ public class SoulrendPlugin extends Plugin {
 		return ids;
 	}
 
-	/** The inventory before a trade or a group storage visit, while the player has that kind on. */
-	Map<Integer, Integer> movedFrom;
-	String movedKind;
-	int movedTick = -1;
-
-	void movesOpened(int g) {
-		if (g == InterfaceID.TRADECONFIRM) movedTick = -1; // still trading
-		var kind = g == InterfaceID.TRADEMAIN ? "trade" : g == InterfaceID.SHARED_BANK ? "storage" : null;
-		Me me = me();
-		if (kind == null || movedFrom != null || me == null || me.on == null || !me.on.containsKey(kind)) return;
-		movedFrom = new HashMap<>();
-		addContainerCounts(movedFrom, InventoryID.INV);
-		movedKind = kind;
-	}
-
-	/** What the trade or storage visit changed in the inventory, once it settled: nothing (declined, unsaved) posts nothing. */
-	void movesSettled() {
-		var now = new HashMap<Integer, Integer>();
-		addContainerCounts(now, InventoryID.INV);
-		movedFrom.forEach((id, q) -> now.merge(id, -q, Integer::sum));
-		movedFrom = null;
-		movedTick = -1;
-		var f = new NotifyFacts(movedKind, getLocalPlayerName());
-		now.forEach((id, q) -> {
-			if (q != 0 && (!f.facts.has("items") || f.facts.getAsJsonArray("items").size() < 30)) f.item(id, itemManager.getItemComposition(id).getName(), q, (long) itemManager.getItemPrice(id) * q);
-		});
-		if (f.facts.has("items") && announceBudget()) announce(f, true);
-	}
 
 	void addContainerCounts(Map<Integer, Integer> counts, int containerId) {
 		var c = client.getItemContainer(containerId);
@@ -3264,10 +3142,8 @@ public class SoulrendPlugin extends Plugin {
 			// machine, and it still asserts a session that no longer exists.
 			pluginConfig = null;
 			// Nothing queued under the old sign-in may go out under the next one.
-			var outbox = notifyOutbox;
 			var stash = pushStash;
 			if (apiClient.needsSignIn()) submit(() -> {
-				if (outbox != null) outbox.clear();
 				if (stash != null) stash.clearAll();
 			});
 
@@ -4514,13 +4390,6 @@ public class SoulrendPlugin extends Plugin {
 		// erase it.
 		var death = resolveDeathSource();
 		recordDeathMoment(death);
-		var me = me();
-		if (me == null || !me.deaths) return;
-		// The site words the post (the person's death message, or now and then a fun one).
-		var facts = facts("death")
-				.put("source", death.source).put("sourceKind", death.sourceKind);
-		if (death.pile > 0) facts.put("pile", death.pile);
-		captureFrameAsync(png -> apiClient.postNotification("deaths", null, facts, png, "soulrend-death.png"));
 	}
 
 	@Subscribe
@@ -4557,71 +4426,6 @@ public class SoulrendPlugin extends Plugin {
 		return cfg != null && cfg.live();
 	}
 
-	/**
-	 * Reports loot that might post to the rare-drops channel; the site judges it (lib/notifyDrops) against
-	 * the person's floors, which live there now. Here only the screenshot gate: worth the value floor, or
-	 * on the site's rare table for this source. A loot key (the "Loot Chest" open) is ONE unit, gated by
-	 * its contents' total; the key item itself is skipped everywhere (its contents fire their own
-	 * LootReceived on open). Client thread (loot fires there), so item lookups are safe; screenshots and
-	 * network sends are deferred off-thread.
-	 */
-	void maybeNotifyRareDrop(String source, Collection<ItemStack> items, String sourceKind) {
-		var me = me();
-		if (me == null || !me.drops || empty(items)) return;
-		var now = now();
-		var key = isLootKeyEvent(source);
-		var f = dropPost(source, sourceKind, killCountFor(source)).flag("judge", true).flag("key", key);
-		long total = 0;
-		int n = 0;
-		for (var item : items) {
-			int itemId = item.getId();
-			var iname = itemName(itemId);
-			if (isLootKey(iname)) continue;
-			int qty = Math.max(1, item.getQuantity());
-			var value = itemUnitValue(itemId) * qty;
-			total += value;
-			if (!key) {
-				// Prestige items always post, on their own, so an untradeable like an Infernal cape never
-				// shows a misleading "0 gp" alongside others. An allowlist item NEVER also takes the regular
-				// path — even when its own dedup suppresses this fire — or a second loot event for the same
-				// kill (NpcLootReceived + LootReceived) would post a duplicate "Rare drop" for it. By item id
-				// first (reliable for untradeables), then the name allowlist.
-				if (notableItemIds.contains(itemId) || isAlwaysNotifyItem(iname)) {
-					if (claimAllowlistNotify(iname, now)) postNotable(iname, "loot", source, sourceKind, itemId, qty, value, killCountFor(source));
-					continue;
-				}
-				// Per-item dedup also drops the duplicate fire of a kill and a follow-up loot event.
-				if (!(me.dropMin > 0 && value >= me.dropMin || rules.rare(sourceKind, source, itemManager.canonicalize(itemId)))
-					|| !claim(lastRareNotifyAt, itemId, now, RARE_DEDUP_WINDOW_MS)) continue;
-			}
-			f.item(itemId, iname, qty, value);
-			n++;
-		}
-		if (n == 0 || key && (me.keyMin <= 0 || total < me.keyMin
-			|| !claim(lastAggregateNotifyAt, source == null ? "" : source, now, RARE_DEDUP_WINDOW_MS))) return;
-		postDrop(f);
-	}
-
-	/**
-	 * True when the item is on the clan's always-notify list. The site sends the whole list (its
-	 * defaults included, so a clan can remove one); the baked-in copy is only for no config yet.
-	 */
-	boolean isAlwaysNotifyItem(String name) {
-		if (empty(name)) return false;
-		var n = name.toLowerCase();
-		var cfg = pluginConfig;
-		for (var pattern : cfg == null || cfg.alwaysNotifyItems == null ? text.alwaysNotify : alwaysNotifyLower) if (n.contains(pattern)) return true;
-		return false;
-	}
-
-	/**
-	 * Reserves the right to post a prestige item, returning false if it was
-	 * already posted within the dedup window. Keyed by name so the loot event
-	 * and the collection-log unlock message can't both fire for the same item.
-	 */
-	boolean claimAllowlistNotify(String name, long now) {
-		return claim(lastAllowlistNotifyAt, name.toLowerCase(), now, RARE_DEDUP_WINDOW_MS);
-	}
 
 	/**
 	 * Record {@code key} as seen at {@code now} — unless it was already seen within {@code windowMs},
@@ -4636,11 +4440,6 @@ public class SoulrendPlugin extends Plugin {
 		}
 	}
 
-	/** A notable item's drop post; the site sets its earned / guaranteed / lucky-drop flags (lib/notifyDrops). */
-	void postNotable(String name, String via, String source, String sourceKind, int itemId, int qty,
-			long value, Integer kc) {
-		postDrop(dropPost(source, sourceKind, kc).item(itemId, name, qty, value).put("notable", via).flag("judge", true));
-	}
 
 	/**
 	 * Item id for a name we only know as text (the collection-log line gives no id). Prefers ids seen
@@ -4841,12 +4640,6 @@ public class SoulrendPlugin extends Plugin {
 		final String source;
 		final String sourceKind;
 		final Integer killCount;
-		/**
-		 * Whether this pet will actually be POSTED. The wait for the name happens either way — the
-		 * clan's site feed wants it too — so this is what tells the collection-log line whether
-		 * standing down would leave the pet unannounced.
-		 */
-		final boolean announce;
 		/** The queued feed entry waiting for the same name, if any. */
 		final String momentKey;
 		String name;
@@ -4973,58 +4766,18 @@ public class SoulrendPlugin extends Plugin {
 		var source = src[0];
 		var kc = killCountFor(source);
 		var momentKey = recordPetMoment(source, src[1], kc);
-		// The server is the authority on whether a clan or personal destination exists. The cached
-		// notify flag can be stale (or only describe clan hooks while the player has a personal
-		// hook), and a pet is far too rare to discard because that snapshot said "none". Keep the
-		// player's own switch, then let /api/plugin/notify make the live routing decision.
-		var me = me();
-		var announce = me != null && me.pets && apiClient.isConfigured();
-
-		// Nothing is waiting on the name — no post to make and no feed entry to fill in — so don't
-		// park a pet nothing will ever collect: the next collection-log line would claim it.
-		if (!announce && momentKey == null) return;
+		if (momentKey == null) return;
 		var pet = new PendingPet(duplicate, getLocalPlayerName(), source, src[1], kc,
-				announce, momentKey);
+				momentKey);
 		notePetSurroundings();
 		synchronized (petLock) {
 			pendingPet = pet;
 		}
-		Runnable flush = () -> safely("petNotification", () -> flushPetNotification(pet));
-		if (later(flush, PET_NAME_WINDOW_MS) == null) flush.run();
+		later(() -> {
+			synchronized (petLock) { if (pendingPet == pet) pendingPet = null; }
+		}, PET_NAME_WINDOW_MS);
 	}
 
-	/**
-	 * Post the pet, with whatever the wait turned up.
-	 *
-	 * <p>Every field here is omitted rather than guessed when it isn't known: a skilling pet fires no
-	 * loot event, so it has no source, no KC and no drop rate, and inventing any of those for a clan
-	 * channel would be worse than a shorter post.
-	 */
-	void flushPetNotification(PendingPet pet) {
-		synchronized (petLock) {
-			if (pendingPet == pet) pendingPet = null;
-		}
-		// The wait may have been for the site feed alone (drops channel off) — the name has been
-		// filled in by now either way, and there is nothing here to post.
-		if (!pet.announce) return;
-		// Where it ACTUALLY came from, settled in claimPetName the moment the name arrived (the feed
-		// took the same answer). A pet that never got named, or one nothing can place, falls back to
-		// the observed loot source — which is all this ever had.
-		var petName = pet.name;
-		var f = new NotifyFacts("pet", pet.rsn).put("name", petName).flag("duplicate", pet.duplicate);
-		synchronized (petLock) {
-			f.put("source", petName == null ? pet.source : pet.resolvedSource)
-					.put("kc", petName == null ? pet.killCount : pet.resolvedKc);
-		}
-		if (petName != null) {
-			// The site prices its rarity off the same tables the rare-drop posts use (lib/notifyDrops).
-			f.put("itemId", pet.itemId).put("sourceKind", pet.sourceKind);
-			// A skilling pet has no monster; its skill is the only true thing to say about where from.
-			var entry = DropSource.petEntry(dropFacts(), petName);
-			if (entry != null) f.put("skill", entry.skill);
-		}
-		postWithScreenshot("pets", f, "soulrend-pet.png");
-	}
 
 	/**
 	 * Handles a parsed combat-task completion (run a tick after the chat line
@@ -5033,22 +4786,11 @@ public class SoulrendPlugin extends Plugin {
 	 * task pushed total points across a tier threshold.
 	 */
 	void handleCombatAchievements(List<PendingCaTask> batch) {
-		// Off in the dropdown silences every CA post, tier clears too; tile credit happened upstream.
-		var me = me();
-		List<String> tiers = me == null ? emptyList() : me.ca;
-
 		int total = client.getVarbitValue(VarbitID.CA_POINTS);
 		// Points before this batch — only used to detect a tier-threshold crossing. With no baseline
 		// yet, fall back to the current total so we never post a phantom tier clear.
 		int before = caPointsInitialized ? lastCaPoints : total;
 
-		// Tier clear: did the cumulative total cross any tier threshold across this batch?
-		CombatAchievementTier cleared = null;
-		for (var t : CombatAchievementTier.values()) {
-			int threshold = client.getVarbitValue(t.getThresholdVarbitId());
-			if (threshold > 0 && before < threshold && threshold <= total) cleared = t; // values() ascend, so the last match is the highest tier crossed
-		}
-		if (cleared != null && !tiers.isEmpty()) postCaTierClear(cleared);
 		automaticEvidence.combatBatch(batch, caPointsInitialized, before, total);
 
 		// Individual tasks: post each FIRST-seen task at/above the configured floor, but only when
@@ -5068,34 +4810,11 @@ public class SoulrendPlugin extends Plugin {
 			// are worth showing — a tier floor belongs where the clan can change it without a
 			// plugin release. The chat announcement keeps its own local floor.
 			noteCombatTaskMoment(pending.tier, pending.task);
-			if (tiers.contains(pending.tier.name())) postCombatTask(pending.tier, pending.task, total);
 		}
 
 		lastCaPoints = total;
 	}
 
-	/**
-	 * Posts one completed combat task with what it was worth, the running total, and the next tier
-	 * unlock threshold — read from the same varbits the tier-clear check uses.
-	 *
-	 * Client thread (varbit reads happen here); the screenshot + send are deferred.
-	 */
-	void postCombatTask(CombatAchievementTier tier, String task, int totalPoints) {
-		// The next unlock is the lowest cumulative threshold still above the total; 0 once all are.
-		int next = 0;
-		for (var t : CombatAchievementTier.values()) {
-			int threshold = client.getVarbitValue(t.getThresholdVarbitId());
-			if (threshold > totalPoints && (next == 0 || threshold < next)) next = threshold;
-		}
-		postWithScreenshot("combatAchievements", facts("caTask").put("task", task)
-				.put("tier", tier.getDisplayName()).put("totalPoints", totalPoints).put("nextThreshold", next),
-				"soulrend-ca.png");
-	}
-
-	void postCaTierClear(CombatAchievementTier tier) {
-		postWithScreenshot("combatAchievements", facts("caTier").put("tier", tier.getDisplayName()),
-				"soulrend-ca-tier.png");
-	}
 
 	/**
 	 * Combat Achievement tiles: the task's name or "any &lt;tier&gt;". The site counts a task once per tile
@@ -5152,31 +4871,11 @@ public class SoulrendPlugin extends Plugin {
 	 */
 	void maybeNudgeLootNotifications() {
 		if (lootNotifyNudgeSent) return;
-		// TWO REASONS TO CARE, and only one of them used to be asked about. Clan rare-drop posts
-		// need the line, and so does a BOARD with drop or value tiles on it: the same corpse-boss
-		// loot that never posts also never credits (creditDropFromChat is what feeds both). Gating
-		// the reminder on the clan-post toggle meant a member who had turned posts off — or whose
-		// clan doesn't run them — played a bingo whose spill-loot tiles could not fire, and was
-		// never told why.
-		var me = me();
-		var forPosts = me != null && me.drops;
-		var forTiles = eventNeedsDropLines(pluginConfig, rules);
-		if (!forPosts && !forTiles) return;
+		if (!eventNeedsDropLines(pluginConfig, rules)) return;
 		whenLoggedIn(() -> {
-			var settingOn = client.getVarbitValue(VarbitID.OPTION_LOOTNOTIFICATION_ON) == 1;
-			// The plugin's own posting floor (enforced minimum 1m) — an in-game threshold above
-			// it would swallow lines for drops the clan channel wants to see.
-			long gameThreshold = client.getVarbitValue(VarbitID.OPTION_LOOTNOTIFICATION_VALUE);
-			// The threshold half is a CLAN-POST concern only: it is measured against the posting
-			// floor, and there is no equivalent number for a tile — a tile wants whatever the drop
-			// happens to be worth. So a board-driven reminder ends at "the setting is off".
-			if (settingOn && (!forPosts || gameThreshold <= me.dropMin)) return; // configured fine — the attribution line will fire for qualifying drops
+			if (client.getVarbitValue(VarbitID.OPTION_LOOTNOTIFICATION_ON) == 1) return;
 			lootNotifyNudgeSent = true;
-			sendChatMessage(!settingOn ? "Enable Settings > Chat > \"Loot drop notifications\" — " + (forTiles
-					? "this board has drop tiles, and bosses that spill their loot (Maggot King, Araxxor) only announce it on that line."
-					: "clan rare-drop posts for corpse-boss loot (Maggot King uniques) rely on that chat line.")
-					: "Your in-game loot notification threshold is above the clan rare-drop floor — lower it"
-					+ " (Settings > Chat > Loot drop notifications) or drops like Maggot King uniques won't post.");
+			sendChatMessage("Enable Settings > Chat > \"Loot drop notifications\" for drop attribution.");
 		});
 	}
 
@@ -5200,7 +4899,6 @@ public class SoulrendPlugin extends Plugin {
 			var quest = parseQuestScroll(plain);
 			if (quest == null || quest.contains("partial completion")) return; // unparseable, or Hazeel Cult's "kind of completed" — not a completion
 			if (!announcedQuests.add(quest.toLowerCase())) return; // widget re-loaded for a quest already posted this session
-			postQuestCompletion(quest);
 			// The clan's achievements (the panel's Feed) and the chat feed, whatever the Discord setting:
 			// the site keys it by quest name, so a re-read scroll never lands twice.
 			recordFeedMoment(new Moment("quest", null, quest, 1, null, null, null, null, now(),
@@ -5233,19 +4931,6 @@ public class SoulrendPlugin extends Plugin {
 		return quest;
 	}
 
-	/**
-	 * Posts a quest completion to the clan achievements channel when its difficulty (questTiers in
-	 * soulrend_text.json) clears the setting; an unlisted quest only posts on "All". Message-only.
-	 */
-	void postQuestCompletion(String questName) {
-		var me = me();
-		var difficulty = text.questTiers.get(questName.toLowerCase());
-		if (me == null || !me.quests.contains("*") && !me.quests.contains(difficulty)) return;
-		// Message-only, like a tier clear. Difficulty goes as its display form ("Experienced").
-		postWithScreenshot("quests", facts("quest")
-				.put("quest", questName).put("difficulty", difficulty == null ? null
-						: difficulty.charAt(0) + difficulty.substring(1).toLowerCase()), "soulrend-quest.png");
-	}
 
 	/**
 	 * True when the current world's stats aren't the player's real main-game progression, so level-up
@@ -5269,8 +4954,7 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Which level-ups the clan and the player's own webhooks want; the clan's dropped without a channel. */
 	LevelRules.Sets levelRules() {
-		var me = me();
-		return LevelRules.resolve(pluginConfig, me != null && me.levelsClan, modeThresholds());
+		return LevelRules.resolve(pluginConfig, false, modeThresholds());
 	}
 
 	/** The site's thresholds for this game-mode world, or null on the main game / an older site. */
@@ -5285,35 +4969,6 @@ public class SoulrendPlugin extends Plugin {
 		return WorldInfo.levelsPost(client.getWorldType(), m != null && m.levelRules != null);
 	}
 
-	void handleLevelMilestone(String skill, int prev, int level) {
-		// A 99 happens once per skill per account, so when one does not reach Discord there has to be
-		// something in the log saying which step dropped it. postNotification's own failure paths are
-		// log.debug — invisible at RuneLite's default level.
-		if (skill == null) return;
-		if (!levelsPost()) {
-			if (level >= 99 && prev < 99) log.info("99 {} not announced: world", skill);
-			return;
-		}
-		int at = LevelRules.skillMilestone(prev, level, levelRules());
-		if (at == 0) {
-			if (level >= 99 && prev < 99) log.info("99 {} not announced: no destination", skill);
-			return;
-		}
-		// Post a given skill's level once per session — the same level can arrive from StatChanged
-		// and the level-up chat line, and levels already held at login are pre-seeded.
-		var key = skill.toLowerCase();
-		if (at <= announcedLevel.getOrDefault(key, 0)) return;
-		announcedLevel.put(key, at);
-		log.info("Announcing {} {}.", skill, at);
-		// How far along they are. A level post is about skills rather than total, so it counts those —
-		// and a build not chasing max still gets it, because "12 of 23 skills at 99" is a fact about
-		// what they have done rather than a distance from somebody else's goal.
-		// Skill.OVERALL is a null tombstone, never in values().
-		int at99 = 0;
-		for (var sk : Skill.values()) at99 += client.getRealSkillLevel(sk) >= 99 ? 1 : 0;
-		postAchievement(facts("level").put("skill", skill)
-				.put("level", at).put("at99", at99).put("skills", Skill.values().length));
-	}
 
 	/**
 	 * Called on every skill level-up. Announces the highest round total this gain crossed that the
@@ -5336,18 +4991,13 @@ public class SoulrendPlugin extends Plugin {
 		int prev = lastTotalLevel;
 		lastTotalLevel = total;
 
-		var rules = levelRules();
 		int max = maxTotalLevel();
 		if (prev < max && max <= total) {
 			recordLevelMoment(null, total, "max");
-			if (LevelRules.wantsMax(rules)) postTotalMilestone(total, true);
-			return; // maxing is the headline — don't also post the round total it passed
+			return;
 		}
-		// The highlight feed keeps the fixed 1800, 1900, … whatever the Discord rules say.
 		int feed = LevelRules.totalMilestone(prev, total, new LevelRules.Sets(LevelRules.LEGACY_CLAN, null));
 		if (feed > 0) recordLevelMoment(null, feed, "total");
-		int milestone = LevelRules.totalMilestone(prev, total, rules);
-		if (milestone > 0) postTotalMilestone(milestone, false);
 	}
 
 	/**
@@ -5376,31 +5026,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	void postTotalMilestone(int total, boolean maxed) {
-		var f = facts("totalLevel").put("total", total).flag("maxed", maxed)
-				.put("milestone", maxed ? null : (Integer) total);
-		// Where this leaves them — from the LIVE total, not the milestone above: somebody who crossed
-		// 1800 on a level that took them to 1803 is 474 from max, not 477. Left out on a build not
-		// chasing max (the site also drops it on a max, where "0 to go" is noise).
-		if (!maxed && !buildIsNotChasingMax()) f.put("current", client.getTotalLevel()).put("max", maxTotalLevel());
-		postAchievement(f);
-	}
-
-	/** A post's facts about this character. */
-	NotifyFacts facts(String kind) {
-		return new NotifyFacts(kind, getLocalPlayerName());
-	}
-
-	/** A drop's facts, before its items. */
-	NotifyFacts dropPost(String source, String sourceKind, Integer kc) {
-		return facts("drop").put("source", source).put("sourceKind", sourceKind)
-				.put("kc", kc);
-	}
-
-	/** A drop post to the drops channel, with its screenshot. */
-	void postDrop(NotifyFacts f) {
-		postWithScreenshot("rareDrops", f, DROP_SHOT);
-	}
 
 	/**
 	 * Higher of GE price and high-alch value for a single item. Safe to call on
@@ -5420,81 +5045,6 @@ public class SoulrendPlugin extends Plugin {
 		return Math.max(ge, ha);
 	}
 
-	/**
-	 * What this person's posts do (lib/notifyPrefs, resolved by the site), or null before a config: nothing
-	 * posts. "Share clan posts" off silences the main game; seasonal worlds keep their own switch.
-	 */
-	/** Posts left this minute for watched lines, GE offers and other plugins' requests. */
-	int announceLeft;
-	long announceMinute;
-
-	synchronized boolean announceBudget() {
-		var m = now() / 60_000;
-		if (m != announceMinute) {
-			announceMinute = m;
-			announceLeft = 6;
-		}
-		return announceLeft-- > 0;
-	}
-
-	/** A game line one of the site's watches matches: the site parses, words and routes it. */
-	void watchLine(String line) {
-		var me = me();
-		if (me == null || me.watch == null) return;
-		for (var w : me.watch) {
-			var n = NotifyFacts.glob(w.g, line);
-			if (n < 0 || n < w.min || w.every > 0 && n % w.every != 0) continue;
-			if (announceBudget()) announce(facts("line").put("k", w.k).put("line", line), w.shot);
-			return;
-		}
-	}
-
-	void announce(NotifyFacts f, boolean shot) {
-		if (shot) postWithScreenshot("milestones", f, "soulrend-post.png");
-		else apiClient.postNotification("milestones", null, f, null, null);
-	}
-
-	Me me() {
-		var cfg = pluginConfig;
-		return cfg == null || !config.shareActivity() ? null : cfg.me;
-	}
-
-
-	// A stalled capture must not stall the notification: frames normally arrive within ~50ms,
-	// so a few seconds of grace is already generous before posting without the screenshot.
-	static final long FRAME_CAPTURE_TIMEOUT_MS = 4000;
-
-	/**
-	 * Captures the next rendered frame and hands the PNG bytes to
-	 * {@code consumer} OFF the client thread. The frame listener fires on the
-	 * client/AWT thread, so we immediately defer encoding to the executor; the
-	 * consumer then sends via OkHttp async. The game loop never waits on
-	 * either.
-	 *
-	 * <p>The consumer is guaranteed to run exactly once — with {@code null} when no frame
-	 * arrives in time (a minimized client can stop rendering, and the next-frame listener
-	 * then never fires) or the PNG encode fails. Callers post without the screenshot in
-	 * that case; before this guarantee, a stalled capture silently dropped the whole
-	 * notification (a Maggot King fang post vanished this way).
-	 */
-	void captureFrameAsync(Consumer<byte[]> consumer) {
-		if (BingoApiClient.productionMode()) return; // legacy notification endpoint is unavailable
-		var delivered = new AtomicBoolean(false);
-		onNextFrame(image -> {
-			byte[] png = null;
-			try {
-				png = png(image);
-			} catch (Exception e) {
-			}
-			if (delivered.compareAndSet(false, true)) consumer.accept(png);
-		}, null);
-		later(() -> {
-			if (delivered.compareAndSet(false, true)) {
-				log.info("No frame; posting without a screenshot");
-				consumer.accept(null);
-			}
-		}, FRAME_CAPTURE_TIMEOUT_MS);
-	}
 
 
 	/**
@@ -5588,32 +5138,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/** Post a 99 / total-level milestone with a screenshot, a beat after the moment. */
-	void postAchievement(NotifyFacts f) {
-		Runnable capture = () -> postWithScreenshot("levels", f, "soulrend-achievement.png");
-
-		// Let the room react before the shutter.
-		//
-		// The instant a 99 lands the screen holds the fireworks and nothing else; the congratulations
-		// that make the screenshot worth keeping are still being typed. A beat's pause catches the
-		// clan chat with the moment instead of an empty chatbox beneath it.
-		//
-		// Scheduled, never slept: a sleep here would park a shared RuneLite worker for a second and a
-		// half, and the hub rejects Thread.sleep on sight. Without a usable executor -- shutting down
-		// mid-level-up -- we capture now, because a slightly emptier screenshot beats none.
-		if (later(capture, ACHIEVEMENT_SHOT_DELAY_MS) == null) capture.run();
-	}
-
-	/** Pause between the achievement and its screenshot, long enough for clanmates' replies. */
-	static final long ACHIEVEMENT_SHOT_DELAY_MS = 1500;
-
-	/**
-	 * Capture, then post to {@code channel}; a failed capture posts without the image (the site only
-	 * references a screenshot that was actually attached).
-	 */
-	void postWithScreenshot(String channel, NotifyFacts f, String shotName) {
-		captureFrameAsync(png -> apiClient.postNotification(channel, null, f, png, shotName));
-	}
 
 	// Gold prefix flags the line as Soulrend; white body stays readable on any background (OSRS text
 	// has a built-in shadow). Both are the player's to change (Chat messages in the config).

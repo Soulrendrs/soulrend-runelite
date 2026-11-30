@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired account and Discord announcement transport": r"\b(?:postAccountAction|AccountActionResult|NotifyOutbox|NotifyFacts|postNotification|sendQueuedNotification|notifyBody|captureFrameAsync|postWithScreenshot|postAchievement|shareActivity|maybeNotifyRareDrop|postDrop|postNotable|watchLine|announceBudget|movesOpened|movesSettled|flushPetNotification)\b",
     "retired facts and dual-frame proof transport": r"\b(?:postFacts|postProof|uploadImage|queueFact|flushFactQueue|creditBurst|flushFactBurst|factsSending|factQueue|factBurst|CoopFingerprint|coopFingerprint|pendingCoop|processPendingSubmission|composeDualProof|proofLost|proofBackoff|onCleanFrame)\b",
     "retired config polling and disk cache": r"\b(?:ResponseDiskCache|loadSavedResponses|forgetSavedResponses|savedConfig|liveConfigAnswered|fetchConfig|fetchRules|refreshConfigLocked|refreshConfigForSidebar|fetchConfigAndUnlock|seedFromDisk|etagGet|etagGetOrNull|signedInWithoutClan|refreshVersionCaps|siteAdvertises)\b",
     "retired guest, admin and remote appearance": r"\b(?:sendHello|helloSent|HelloResponse|fetchIsAdmin|probeAdmin|reprobeAdminNow|maybeReprobeAdmin|forgetAdminAnswerOnClanChange|fetchBrief|sendBrief|refreshLook|adoptLook|postNotifyPrefs|moveNotifyPrefs|notifyPrefsMoved)\b",

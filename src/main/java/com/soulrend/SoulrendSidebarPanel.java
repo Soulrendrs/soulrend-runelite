@@ -498,6 +498,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	void showAccountMenu(Component anchor) {
 		var menu = new JPopupMenu();
+		if (shownAccountRow != null && shownAccountRow.state == AccountRow.State.TRACKING)
+			item(menu, "Pause tracking on this computer…", null, this::onAccountButton);
 		item(menu, "Sign out…", null, this::signOut);
 		menu.show(anchor, 0, anchor.getHeight());
 	}
@@ -601,15 +603,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				break;
 			case OTHER:
 				action = AccountRow.Action.DISPUTE;
-				question = "Ask Soulrend staff to move " + row.rsn + " to your Soulrend account?\n\n"
-					+ "It's linked to someone else right now. Staff will check and move it if it's yours.";
+				question = "Manage character ownership on the Soulrend website or contact staff.";
 				break;
 			default:
 				action = AccountRow.Action.NOT_MINE;
 				question = "Stop tracking " + row.rsn + " on this computer?\n\n"
-					+ "Use this if someone else plays it here — a sibling, a friend. It's unlinked from your "
-					+ "Soulrend account and nothing is sent while it's logged in. Your other accounts aren't affected, "
-					+ "and you can undo it from this panel.";
+					+ "Your website account links are unchanged. You can resume tracking from this panel.";
 				break;
 		}
 		if (question != null && showConfirmDialog(this, question, "Soulrend",

@@ -1,7 +1,6 @@
 package com.soulrend;
 
 import static java.util.Collections.*;
-import static com.soulrend.NotifyOutbox.Result.*;
 import lombok.*;
 import com.google.gson.*;
 import javax.inject.*;
@@ -55,22 +54,20 @@ public class BingoApiClient {
 	// notification so one resent later still says where it really happened. Null off a world.
 	volatile String worldTypes;
 	volatile String worldActivity;
-	// The logged-in character was marked "Not my account" on this install (AccountOptOut). While set,
-	// NOTHING carrying the Account Token leaves the client — isConfigured() says no, so every gated
-	// path stays quiet, and an interceptor refuses anything that slips past a gate. The one exception
-	// is the account action itself (tagged ACCOUNT_ACTION), which is how the choice reaches the site.
+	// A local character opt-out blocks authenticated tracking, except explicit device revocation.
 	@Setter @Getter volatile boolean accountPaused;
-
-	/** Request tag that lets an account action through while {@link #accountPaused} is set. */
-	static final class AccountAction {
-	}
 
 	okhttp3.Interceptor pauseGate() {
 		return chain -> {
 			var r = chain.request();
-			if (accountPaused && r.header("Authorization") != null && r.tag(AccountAction.class) == null) throw new IOException("Soulrend is off for this account on this computer (Not my account).");
+			if (accountPaused && r.header("Authorization") != null && !isDeviceRevocation(r)) throw new IOException("Soulrend is off for this account on this computer (Not my account).");
 			return chain.proceed(r);
 		};
+	}
+
+	static boolean isDeviceRevocation(Request r) {
+		return "POST".equals(r.method()) && allowedOrigin(r.url(), HttpUrl.parse(CANONICAL_SITE))
+			&& "/api/runelite/v1/session/revoke".equals(r.url().encodedPath()) && r.url().query() == null;
 	}
 
 	final OkHttpClient readClient;
@@ -867,150 +864,6 @@ public class BingoApiClient {
 		return !getApiUrl().isEmpty() && !needsSignIn();
 	}
 
-	/** Result of POST /api/plugin/account. */
-	static class AccountActionResult {
-		boolean ok;
-		String error, reason;
-		/** What to tell the player (e.g. the XP check that starts an ownership claim). */
-		String message;
-	}
-
-	/**
-	 * The side panel's account row: {@code release} ("Not my account"), {@code resume} (undo) or
-	 * {@code dispute} ("It's mine" on a character linked to somebody else). Runs on the caller's
-	 * thread — call it off the EDT. Allowed through while paused: it is how the choice gets there.
-	 * Never throws; a network failure comes back as {@code ok=false} with the reason.
-	 */
-	AccountActionResult postAccountAction(String action) {
-		var out = new AccountActionResult();
-		if (!isSignedIn() || currentRsn == null) {
-			out.error = "Sign in and log in to the account first.";
-			return out;
-		}
-		try {
-			return execute(httpClient, authedRequest(clanUrl("/api/plugin/account"))
-				.tag(AccountAction.class, new AccountAction()).post(json(obj("action", action))), (r, text) -> {
-				var parsed = text.isEmpty() ? null : gson.fromJson(text, AccountActionResult.class);
-				var res = parsed != null ? parsed : out;
-				res.ok = r.isSuccessful();
-				if (!res.ok && res.error == null) res.error = "The site said " + r.code() + ".";
-				return res;
-			});
-		} catch (IOException | JsonParseException e) {
-			out.error = "Couldn't reach Soulrend: " + e.getMessage();
-			return out;
-		}
-	}
-
-	/**
-	 * Fire-and-forget: POST a clan notification to our own site, which builds the Discord post (from
-	 * {@code facts}, see {@link NotifyFacts}) and forwards it to the channel configured server-side.
-	 * {@code content} (deaths, PvP kills) or {@code facts} may be null; so may {@code png}. The plugin
-	 * never holds a webhook URL (plugin-hub rule). Never blocks: OkHttp's async dispatcher.
-	 */
-	/** Kinds (or channels) the player posts without a screenshot (Me.noShot). Proofs never come through here. */
-	volatile Predicate<String> noShot = k -> false;
-
-	void postNotification(String channel, String content, NotifyFacts facts, byte[] image, String filename) {
-		if (!isConfigured() || channel == null || channel.isEmpty()) return;
-		var png = noShot.test(facts != null ? facts.kind : channel) ? null : image;
-		var payload = obj("channel", channel);
-		// Where it happened, frozen into the post itself: the site routes Deadman, Leagues, hardcore
-		// and any mode it learns later off this — the plugin reports only the world, the server decides.
-		addWorld(payload);
-		addText(payload, "content", content);
-		if (facts != null) {
-			payload.addProperty("kind", facts.kind);
-			payload.add("facts", facts.facts);
-		}
-
-		var url = clanUrl("/api/plugin/notify");
-		var payloadJson = payload.toString();
-		// Read once: a retry, should this attempt fail, says the same thing as the same character.
-		var rsn = currentRsn;
-		var hash = accountHash;
-		httpClient.newCall(authedRequest(url, rsn, rsnHint, hash).post(notifyBody(payloadJson, png, filename)).build()).enqueue(new Callback() {
-			// WARN, not debug. RuneLite logs at INFO, so both of these were invisible: a notification
-			// that the server rejected looked exactly like one that was never sent, and the only
-			// honest answer to "why didn't my 99 post" was that nobody could tell.
-			public void onFailure(Call call, IOException e) {
-				log.warn("{} notification failed: {}", channel, e.getMessage());
-				keepForRetry(url, channel, payloadJson, png, filename, rsn, hash);
-			}
-
-			public void onResponse(Call call, Response response) throws IOException {
-				try (var r = response) {
-					if (!r.isSuccessful()) {
-						log.warn("{} notification refused: HTTP {}", channel, r.code());
-						if (!RetryPolicy.isPermanent(r.code())) keepForRetry(url, channel, payloadJson, png, filename, rsn, hash);
-						return;
-					}
-					// A destination disappearing between config refresh and send used to answer 204,
-					// while a failed Discord fan-out answered {ok:false} with HTTP 200. Both looked
-					// exactly like a successful post in the only log a player can share with us.
-					if (r.code() == 204) {
-						log.warn("{} notification: no destination", channel);
-						return;
-					}
-					// A successful older site may return no JSON contract. Success is still success.
-					var ok = r.body() == null ? null : jsonString(jsonObject(r.body().string()), "ok");
-					if (ok != null && !Boolean.parseBoolean(ok)) log.warn("{} notification: Discord refused all", channel);
-				}
-			}
-		});
-	}
-
-	/** Notifications that failed for a reason that may clear wait here (NotifyOutbox); null = dropped as before. */
-	@Setter volatile NotifyOutbox notifyOutbox;
-
-	static RequestBody notifyBody(String payloadJson, byte[] png, String filename) {
-		return png != null && png.length > 0 ? new MultipartBody.Builder()
-			.setType(MultipartBody.FORM)
-			.addFormDataPart("payload_json", payloadJson)
-			.addFormDataPart("file", filename != null && !filename.isEmpty() ? filename : "image.png",
-				RequestBody.create(PNG, png))
-			.build() : RequestBody.create(JSON, payloadJson);
-	}
-
-	/** Runs on an OkHttp callback thread: hand the failed notification to the outbox. */
-	void keepForRetry(String url, String channel, String payloadJson, byte[] png, String filename,
-		String rsn, String hash) {
-		var outbox = notifyOutbox;
-		if (outbox == null) return;
-		var it = NotifyOutbox.newItem(System.currentTimeMillis());
-		it.url = url;
-		it.channel = channel;
-		it.payload = payloadJson;
-		it.filename = filename;
-		it.rsn = rsn;
-		it.accountHash = hash;
-		it.account = DiskFiles.fingerprint(playerToken);
-		outbox.enqueue(it, png);
-	}
-
-	/**
-	 * Resend one queued notification as the character it was first sent for. Blocking; the outbox
-	 * calls it on the OkHttp pool. Never throws.
-	 */
-	NotifyOutbox.Result sendQueuedNotification(NotifyOutbox.Item it, byte[] png) {
-		var base = getApiUrl();
-		if (!isConfigured() || base.isEmpty()) return RETRY; // paused, or between sign-ins: it can wait (or expire)
-		// Queued under another account's sign-in, or for another site: not this token's to send.
-		if (!DiskFiles.fingerprint(playerToken).equals(it.account) || it.url == null || !it.url.startsWith(base + "/")) return PERMANENT;
-		// No launcher hint: it names who is about to play NOW, not who the notification was for.
-		try {
-			return execute(httpClient, authedRequest(it.url, it.rsn, null, it.accountHash)
-				.post(notifyBody(it.payload, png, it.filename)), (r, body) -> {
-				if (r.isSuccessful()) {
-					log.info("Queued {} notification sent", it.channel);
-					return SENT;
-				}
-				return RetryPolicy.isPermanent(r.code()) ? PERMANENT : RETRY;
-			});
-		} catch (IOException | RuntimeException e) {
-			return RETRY;
-		}
-	}
 
 
 
@@ -1202,15 +1055,6 @@ public class BingoApiClient {
 		return e != null && e.isJsonPrimitive() ? e.getAsString() : null;
 	}
 
-	void addWorld(JsonObject payload) {
-		var types = worldTypes;
-		var activity = worldActivity;
-		if (types == null && activity == null) return;
-		var world = new JsonObject();
-		if (types != null) world.addProperty("types", types);
-		if (activity != null) world.addProperty("activity", activity);
-		payload.add("world", world);
-	}
 
 	/** {key, value, ...} as a JSON object, values as addProperty/add would store them. */
 	static JsonObject obj(Object... kv) {
