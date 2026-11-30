@@ -167,4 +167,42 @@ public class DiskFilesTest
         assertNull(store.readScreenshot(old));
         assertEquals(2, (int) store.readScreenshot(current)[0]);
     }
+    @Test
+    public void agedNativeOrphansAndCorruptMetadataExpireWithoutTouchingOtherFiles() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var dir = store.dir();
+        var proof = nativeProof(7);
+        String base = PendingSubmissionStore.captureBase(proof);
+        dir.joinSegment(base + ".jpg").write(new byte[]{1});
+        dir.joinSegment(base + ".json").write("{");
+        dir.joinSegment(base + ".png.tmp").write(new byte[]{2});
+        dir.joinSegment("manual.jpg").write(new byte[]{3});
+        var old = java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - PendingSubmissionStore.MAX_AGE_MS - 1000);
+        for (String name : List.of(base + ".jpg", base + ".json", base + ".png.tmp", "manual.jpg")) {
+            Files.setLastModifiedTime(tmp.resolve("pending").resolve(name), old);
+        }
+        var recent = PendingSubmissionStore.captureBase(nativeProof(8));
+        dir.joinSegment(recent + ".jpg").write(new byte[]{4});
+        assertTrue(store.loadAll().isEmpty());
+        assertTrue(!dir.joinSegment(base + ".jpg").exists());
+        assertTrue(!dir.joinSegment(base + ".json").exists());
+        assertTrue(!dir.joinSegment(base + ".png.tmp").exists());
+        assertTrue(dir.joinSegment("manual.jpg").exists());
+        assertTrue(dir.joinSegment(recent + ".jpg").exists());
+    }
+
+    @Test
+    public void oversizedQueueFilesAreNotReadOrSaved() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var proof = nativeProof(7);
+        assertNull(store.save(proof, new byte[PendingSubmissionStore.MAX_SCREENSHOT_BYTES + 1]));
+        String base = store.save(proof, new byte[]{1});
+        assertNotNull(base);
+        store.dir().joinSegment(proof.screenshotFile).write(new byte[PendingSubmissionStore.MAX_SCREENSHOT_BYTES + 1]);
+        assertNull(store.readScreenshot(proof));
+        store.dir().joinSegment(base + ".json").write(new byte[PendingSubmissionStore.MAX_METADATA_BYTES + 1]);
+        assertTrue(store.loadAll().isEmpty());
+    }
 }
