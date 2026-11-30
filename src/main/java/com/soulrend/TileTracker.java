@@ -214,6 +214,22 @@ public class TileTracker {
         synchronized (this) {
             snapshot = new ArrayList<>(pins.values());
         }
+        refreshWidgets(snapshot);
+    }
+
+    /** Refresh only affected pins after an evidence batch, one board read per event. */
+    void refreshTiles(Collection<Integer> tileIds) {
+        if (tileIds.isEmpty()) return;
+        List<Widget> snapshot = new ArrayList<>();
+        synchronized (this) {
+            for (var w : pins.values()) {
+                if (tileIds.contains(w.tileId)) snapshot.add(w);
+            }
+        }
+        refreshWidgets(snapshot);
+    }
+
+    private void refreshWidgets(List<Widget> snapshot) {
         Map<Integer, List<Widget>> events = new LinkedHashMap<>();
         for (var w : snapshot) {
             if (w.event <= 0) refresh(w.tileId); // resolve legacy pins through the existing path

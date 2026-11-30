@@ -51,3 +51,18 @@ latency; compare identical workloads against the base commit.
 
 No production deployment, real client execution or sound replacement is part
 of this change. Update the tested plugin JAR only after CI passes.
+
+
+## Continuation: immediate post-upload refresh
+
+PR #86 passed both configuration/source/license checks and Java compile/unit
+tests in [hosted CI](https://github.com/Soulrendrs/soulrend-runelite/actions/runs/46440955305);
+merged as `2502499`. That fix grouped scheduled/live pin polling, but
+`AutomaticEvidence.refreshAndRetry` still refreshed each changed pin after
+a proof upload batch. Reuse the same event grouping for a selected subset:
+three changed pins on one event previously required three board requests;
+now one. No refresh of unrelated pins, no persistent response cache, no
+change to the proof upload order, scope/consent checks or notification path.
+A deterministic interceptor regression covers the old request count,
+selected/duplicate/unknown tile IDs, empty batches and two events. New-head
+CI and real gameplay latency/CPU profiling remain required.

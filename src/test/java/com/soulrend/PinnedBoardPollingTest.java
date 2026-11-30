@@ -60,6 +60,35 @@ public class PinnedBoardPollingTest {
         assertTrue(requests.get(1).url().encodedPath().contains("/20/board"));
     }
 
+    @Test public void uploadBatchRefreshesOnlyAffectedPinsOncePerEvent() {
+        var api = api();
+        var tracker = tracker(api);
+        tracker.refresh(1);
+        tracker.refresh(2);
+        tracker.refresh(3);
+        assertEquals(3, requests.size());
+
+        requests.clear();
+        tracker = tracker(api);
+        tracker.refreshTiles(List.of(1, 2, 1, 999));
+        assertEquals(1, requests.size());
+        assertEquals(1, tracker.pin(1).progress.tileId);
+        assertEquals(2, tracker.pin(2).progress.tileId);
+        assertNull(tracker.pin(3).progress);
+
+        requests.clear();
+        tracker.refreshTiles(List.of());
+        tracker.refreshTiles(List.of(999));
+        assertTrue(requests.isEmpty());
+
+        tracker.pin(3).event = 20;
+        tracker.refreshTiles(List.of(1, 2, 3));
+        assertEquals(2, requests.size());
+        assertTrue(requests.get(0).url().encodedPath().contains("/10/board"));
+        assertTrue(requests.get(1).url().encodedPath().contains("/20/board"));
+        assertEquals(3, tracker.pin(3).progress.tileId);
+    }
+
     @Test public void errorsAndRevocationsPreserveTheExistingFailureSemantics() {
         var api = api();
         for (int code : new int[]{401, 403, 404}) {
