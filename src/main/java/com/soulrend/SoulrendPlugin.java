@@ -125,6 +125,7 @@ public class SoulrendPlugin extends Plugin {
 	final BingoStartReminder bingoStartReminder = new BingoStartReminder();
 	final AutomaticEvidence automaticEvidence = new AutomaticEvidence(this);
 	final NpcKillEvidenceSignals npcKillEvidenceSignals = new NpcKillEvidenceSignals();
+	final NpcItemEvidenceSignals npcItemEvidenceSignals = new NpcItemEvidenceSignals();
 	final InstallationIdentity installationIdentity = new InstallationIdentity();
 
 	@Inject
@@ -639,15 +640,7 @@ public class SoulrendPlugin extends Plugin {
 	// straight from the source count; anything out of storage is a move.
 	volatile int lastStorageMoveTick = -10;
 
-	// ---- Deathless-raid tiles --------------------------------------------------------------
-	// Player deaths (anyone — raid instances are private, so any player is a party member)
-	// observed since the local player last entered an instance. Consulted when a raid
-	// completion line correlates to a deathless tile; reset on every instance entry.
-	int instancePlayerDeaths;
 	boolean wasInInstance;
-	// Distinct players seen in the current instance (party size for tiles that require one).
-	// Raid teams share the entry room, so everyone renders at least once.
-	final Set<String> instancePlayersSeen = new HashSet<>();
 	// Our overlays sit out the frame a proof is captured from (the site stamps the facts instead).
 	static volatile boolean capturing;
 
@@ -870,6 +863,7 @@ public class SoulrendPlugin extends Plugin {
 		bingoCompletions.clear();
 		automaticEvidence.clear();
 		npcKillEvidenceSignals.clear();
+		npcItemEvidenceSignals.clear();
 		sessionGains.reset();
 		overlayManager.remove(overlay);
 		overlayManager.remove(clogBanner);
@@ -1068,6 +1062,10 @@ public class SoulrendPlugin extends Plugin {
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
+		if ("playerToken".equals(key) || "automaticEvidence".equals(key) || EvidenceConsent.KEY.equals(key)) {
+            npcItemEvidenceSignals.clear();
+            automaticEvidence.clear();
+        }
 		if ("playerToken".equals(key)) {
             sessionGains.reset();
             if (pushSocket != null) pushSocket.scope(null);
@@ -1142,12 +1140,7 @@ public class SoulrendPlugin extends Plugin {
 		apiClient.setWorld(WorldInfo.types(client.getWorldType()), WorldInfo.activity(w == null ? null : w.getActivity()));
 	}
 
-	// Raids expose the real party roster in client varbits, which we read for party-size tile gates.
-	// The scene headcount (instancePlayersSeen) is unreliable inside raids: raiders split across
-	// separate rooms — and even when the whole team is co-located (e.g. the CoX Olm room),
-	// client.getPlayers() may not return them — so it reads solo even in a group. ToA and ToB track
-	// each occupied party slot in a run of per-slot varbits (count the non-empty ones); CoX exposes
-	// the count directly.
+	// Read aggregate party size only; never collect player names.
 	static final int[] TOA_PARTY_SLOTS = {
 			VarbitID.TOA_CLIENT_P0, VarbitID.TOA_CLIENT_P1, VarbitID.TOA_CLIENT_P2, VarbitID.TOA_CLIENT_P3,
 			VarbitID.TOA_CLIENT_P4, VarbitID.TOA_CLIENT_P5, VarbitID.TOA_CLIENT_P6, VarbitID.TOA_CLIENT_P7,
@@ -1156,9 +1149,7 @@ public class SoulrendPlugin extends Plugin {
 			VarbitID.TOB_CLIENT_P0, VarbitID.TOB_CLIENT_P1, VarbitID.TOB_CLIENT_P2,
 			VarbitID.TOB_CLIENT_P3, VarbitID.TOB_CLIENT_P4,
 	};
-	// Captured on the client thread (onGameTick) so the party-size tile gates — which can run off the
-	// client thread — read it safely. 0 = not in a recognised raid (gates then fall back to the scene
-	// count, which still covers instanced content without a party varbit).
+	// Aggregate party size; zero means unknown.
 	volatile int lastRaidPartySize;
 	// ToA raid level, last non-zero reading this instance — the fallback if the varbit has already
 	// cleared when the completion line lands. Client thread only.
@@ -1185,6 +1176,7 @@ public class SoulrendPlugin extends Plugin {
 		lastWornItemIds = wornItemIds();
 		// Fallback only when RuneLite did not supply the canonical server NPC-loot event.
 		for (int npcId : npcKillEvidenceSignals.expire(client.getTickCount())) automaticEvidence.npcKill(npcId);
+		for (Runnable fallback : npcItemEvidenceSignals.expire(client.getTickCount())) fallback.run();
 		maybeSettleStats();
 		maybeStampIdentityOnTick();
 		resolveDuplicateScroll();
@@ -1192,23 +1184,14 @@ public class SoulrendPlugin extends Plugin {
 			nameCheckCountdown = NAME_CHECK_TICKS;
 			restampIfRenamed();
 		}
-		// Deathless raids: reset the party-death counter + roster on every instance entry
-		// (CoX/ToB/ToA runs are instanced; each attempt is a fresh entry). While inside,
-		// collect the distinct players seen — that's the party size for tiles that pin one.
-		// Seeded once on entry from who is already loaded; onPlayerSpawned adds the rest.
 		var topView = client.getTopLevelWorldView();
 		var inInstance = topView != null && topView.isInstance();
 		int toaLevel = client.getVarbitValue(VarbitID.TOA_CLIENT_RAID_LEVEL);
 		if (inInstance && !wasInInstance) {
-			instancePlayerDeaths = 0;
-			instancePlayersSeen.clear();
 			// A run still waiting on its level is judged on the one it showed before this instance.
 			if (toaLevel <= 0) {
 				judgeHeldToaRuns(lastToaRaidLevel);
 				lastToaRaidLevel = 0;
-			}
-			if (!BingoApiClient.productionMode()) {
-				for (var p : client.getPlayers()) noteInstancePlayer(p);
 			}
 		}
 		wasInInstance = inInstance;
@@ -1264,16 +1247,6 @@ public class SoulrendPlugin extends Plugin {
 		submit(() -> safely("push", this::syncPush));
 	}
 
-	@Subscribe
-	void onPlayerSpawned(PlayerSpawned event) {
-		if (BingoApiClient.productionMode()) return; // inherited functionality is not part of Soulrend bingo
-		if (wasInInstance) noteInstancePlayer(event.getPlayer());
-	}
-
-	void noteInstancePlayer(Player p) {
-		if (p != null && p.getName() != null) instancePlayersSeen.add(p.getName().toLowerCase());
-	}
-
 	/** How many of a raid's per-slot party varbits are filled. */
 	int occupied(int[] slots) {
 		int n = 0;
@@ -1306,6 +1279,7 @@ public class SoulrendPlugin extends Plugin {
 			automaticEvidence.clearSkillObservations();
 			automaticEvidence.clearActivityObservations();
 			npcKillEvidenceSignals.clear();
+			npcItemEvidenceSignals.clear();
 			sessionGains.reset();
 		}
 		// Refresh the in-game tracker only on a real login, not on loading zones or hops.
@@ -1581,6 +1555,7 @@ public class SoulrendPlugin extends Plugin {
 			case NOT_MINE:
 				apiClient.setAccountPaused(true);
 				automaticEvidence.clear();
+				npcItemEvidenceSignals.clear();
 				sessionGains.reset();
 				optedOutAccounts = optedOutAccounts.with(hash, rsn);
 				cfgSet(CFG_OPTED_OUT_ACCOUNTS, optedOutAccounts.serialize());
@@ -1723,7 +1698,9 @@ public class SoulrendPlugin extends Plugin {
 		boolean firstWasClientFallback = firstServerLoot && name != null
 			&& name.equalsIgnoreCase(fallbackKillName)
 			&& client.getTickCount() - fallbackKillTick <= 2;
-		npcLoot(name, event.getItems(), !firstWasClientFallback);
+		if (npcItemEvidenceSignals.server(event.getComposition().getId(), client.getTickCount()))
+			automaticEvidence.drop(event.getItems(), "npc");
+		npcLoot(name, event.getItems());
 		// Count kills + value off the SERVER event — it fires once per real kill, so a barraged clump of
 		// same-tick deaths is counted in full (NpcLootReceived under-fires those). See serverNpcLootSeen.
 		// This server event is authoritative, but client-only events must still count
@@ -1736,10 +1713,7 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 	/** A kill's loot: drop tiles for whatever no chat line already credited. */
-	void npcLoot(String name, Collection<ItemStack> items, boolean creditAutomaticEvidence) {
-		// ServerNpcLoot owns the canonical count; client-side NpcLootReceived
-		// can also fire for the same kill and must not double the totals.
-		if (creditAutomaticEvidence) automaticEvidence.drop(items, "npc");
+	void npcLoot(String name, Collection<ItemStack> items) {
 		processLoot(name, chatCredits.unclaimed(items, now()), "npc");
 	}
 
@@ -1749,7 +1723,9 @@ public class SoulrendPlugin extends Plugin {
 		// Queue a client-only NPC kill; a matching server event cancels this fallback.
 		// Do not use serverNpcLootSeen: that flag describes the whole session, not this kill.
 		npcKillEvidenceSignals.client(event.getNpc().getId(), client.getTickCount());
-		npcLoot(name, event.getItems(), !serverNpcLootSeen);
+		npcItemEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(),
+			automaticEvidence.deferredNpcDrop(event.getItems()));
+		npcLoot(name, event.getItems());
 		// Kill + value counting is owned by ServerNpcLoot when the client emits it (accurate under
 		// clumps); fall back to this client-side event only when it doesn't, so the two never
 		// double-count a kill. Everything above runs either way — those are per-DROP, not per-kill,
@@ -2663,9 +2639,9 @@ public class SoulrendPlugin extends Plugin {
 
 
 	/* ----------------------------- Timed-clear tiles ----------------------------- */
-	/** Raid party size from the varbits, else the distinct players seen in this instance. */
+	/** Aggregate raid party size; zero means unknown. */
 	int partySize() {
-		return lastRaidPartySize > 0 ? lastRaidPartySize : instancePlayersSeen.size();
+		return lastRaidPartySize;
 	}
 
 	/** The ToA raid level as it stands now (0 outside ToA). Client thread. */
@@ -2702,9 +2678,7 @@ public class SoulrendPlugin extends Plugin {
 	 * onChatMessage).
 	 */
 	void handleTimedChat(String plain) {
-		// Deathless tiles piggyback on the same correlation: a raid's completion is announced
-		// by the very duration + identity lines the timed machinery already pairs up.
-		if (!rules.has("timed") && !rules.has("deathless") || !live()) return;
+		if (!rules.has("timed") || !live()) return;
 		var now = now();
 		var lower = plain.toLowerCase();
 
@@ -2721,7 +2695,6 @@ public class SoulrendPlugin extends Plugin {
 			for (var m : recentTimedMessages) {
 				if (now - m.ts <= TIMED_CORRELATION_MS) {
 					submitted |= submitTimedForMessage(m.lower, seconds, now);
-					submitted |= submitDeathlessForMessage(m.lower, now);
 				}
 			}
 			// Table-free fallback: attribute to the boss we just killed.
@@ -2735,31 +2708,8 @@ public class SoulrendPlugin extends Plugin {
 			}
 		} else if (pendingTimedSeconds != null && now - pendingTimedAt <= TIMED_CORRELATION_MS) {
 			// No duration here, but a duration is waiting — does THIS line identify the activity?
-			if (submitTimedForMessage(lower, pendingTimedSeconds, now) | submitDeathlessForMessage(lower, now)) pendingTimedSeconds = null;
+			if (submitTimedForMessage(lower, pendingTimedSeconds, now)) pendingTimedSeconds = null;
 		}
-	}
-
-	/**
-	 * Credits deathless tiles this line identifies. Reaching here means a raid completion is
-	 * being announced (a duration line is part of the correlation), so the run counts when no
-	 * player died in the instance since we entered — and, when the tile pins a party size,
-	 * when exactly that many distinct players were seen inside.
-	 */
-	boolean submitDeathlessForMessage(String lowerMessage, long now) {
-		int deaths = instancePlayerDeaths;
-		int party = partySize();
-		var no = new ArrayList<String>();
-		// Attempts are claimed too — several nearby identity lines would otherwise repeat the verdict.
-		var hit = rules.match("deathless", r -> timedHit(lowerMessage, r.key()), deaths,
-				deaths + (deaths == 1 ? " death" : " deaths"), party,
-				"team-only party verification requires a reviewed server-side contract",
-				t -> claim(lastTimedSubmittedAt, t, now, TIMED_DEDUP_WINDOW_MS), no);
-		no.forEach(m -> sendChatMessage(WARN, m));
-		for (var r : hit) {
-			creditAtRaidLevel(r.key(), r.lvl, "Deathless run", r.label,
-					level -> emit(rules.credit(new RuleEngine.Out(), r, 1, null, "party", party, "lvl", toaLevel(r, level))));
-		}
-		return !hit.isEmpty();
 	}
 
 	/** The ToA raid level for a fact, only on a ToA tile. */
@@ -3475,9 +3425,6 @@ public class SoulrendPlugin extends Plugin {
 			lastNpcDeathAt = now();
 		}
 
-		// Deathless raids: any player dying while we're inside an instance counts against the
-		// current run (raid instances are private, so any player here is a party member).
-		if (actor instanceof Player && wasInInstance) instancePlayerDeaths++;
 
 
 	}
