@@ -31,6 +31,7 @@ public class PendingSubmissionStore {
     static class PendingSubmission {
         String runeliteCaptureId;
         String runeliteSession;
+        String consentMarker;
         String evidenceKind;
         JsonObject itemBatch;
         JsonObject activityEvidence;
@@ -172,6 +173,16 @@ public class PendingSubmissionStore {
         DiskFiles.deleteQuietly(dir.joinSegment(base + ".jpg"));
         DiskFiles.deleteQuietly(dir.joinSegment(base + ".png"));
         DiskFiles.deleteQuietly(dir.joinSegment(base + ".json"));
+    }
+
+    /** Discard only automatic evidence scoped to the revoked device session. */
+    synchronized void discardUnauthorized(String session, String retainedMarker) {
+        if (session == null || session.isEmpty()) return;
+        for (var proof : loadAll()) {
+            if (session.equals(proof.runeliteSession)
+                && !EvidenceConsent.permitsPending(session, retainedMarker, proof.consentMarker))
+                remove(proof);
+        }
     }
 
     synchronized byte[] readScreenshot(PendingSubmission sub) {
