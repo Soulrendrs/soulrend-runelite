@@ -285,6 +285,59 @@ public class DiskFilesTest
     }
 
     @Test
+    public void periodicCleanupScansOnceAndPreservesScopeEvenWithoutCurrentToken() {
+        class CountingStore extends PendingSubmissionStore {
+            int scans;
+            CountingStore() { super(new Gson()); }
+            @Override synchronized List<PendingSubmission> loadAll() {
+                scans++;
+                return super.loadAll();
+            }
+        }
+        var store = new CountingStore();
+        store.setRoot(root.joinSegment("pending"));
+        var current = nativeProof(11);
+        current.consentMarker = EvidenceConsent.freshMarker("test-token");
+        var other = nativeProof(12);
+        other.runeliteSession = DiskFiles.fingerprint("other-token");
+        other.consentMarker = EvidenceConsent.freshMarker("other-token");
+        var expired = nativeProof(13);
+        expired.timestamp -= PendingSubmissionStore.MAX_AGE_MS + 1000;
+        assertNotNull(store.save(current, new byte[]{1}));
+        assertNotNull(store.save(other, new byte[]{2}));
+        assertNotNull(store.save(expired, new byte[]{3}));
+        var plugin = new SoulrendPlugin() {
+            @Override String cfgGet(String key) { return current.consentMarker; }
+        };
+        plugin.pendingSubmissionStore = store;
+        plugin.config = new SoulrendConfig() {
+            @Override public String playerToken() { return ""; }
+        };
+        plugin.pruneCurrentEvidence("", true);
+        assertEquals(1, store.scans);
+        assertNull(store.readScreenshot(expired));
+        assertNotNull(store.readScreenshot(current));
+        // A stale event from an earlier credential must not remove either device.
+        plugin.config = new SoulrendConfig() {
+            @Override public String playerToken() { return "test-token"; }
+            @Override public boolean automaticEvidence() { return true; }
+        };
+        plugin.pruneCurrentEvidence(other.runeliteSession, true);
+        assertEquals(2, store.scans);
+        assertNotNull(store.readScreenshot(other));
+        plugin.pruneCurrentEvidence(current.runeliteSession, true);
+        assertEquals(3, store.scans);
+        assertNotNull(store.readScreenshot(current));
+        plugin.config = new SoulrendConfig() {
+            @Override public String playerToken() { return "test-token"; }
+        };
+        plugin.pruneCurrentEvidence(current.runeliteSession, true);
+        assertEquals(4, store.scans);
+        assertNull(store.readScreenshot(current));
+        assertNotNull(store.readScreenshot(other));
+    }
+
+    @Test
     public void characterOptOutOnlyDiscardsMatchingDeviceAndCharacter() {
         var store = new PendingSubmissionStore(new Gson());
         store.setRoot(root.joinSegment("pending"));
