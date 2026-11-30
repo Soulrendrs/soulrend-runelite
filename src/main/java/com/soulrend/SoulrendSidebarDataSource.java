@@ -103,52 +103,6 @@ public class SoulrendSidebarDataSource {
 		return p == null ? java.util.Map.of() : p.sessionGains.snapshot(rsn, token);
 	}
 
-	// ── The clan switcher's data ────────────────────────────────────────────────────────────────
-	//
-	// One Soulrend serves every clan, so the Site URL names none of them and a person may hold seats in
-	// several. Straight off the config this source already reads, so offering the dropdown costs no
-	// request.
-
-	/**
-	 * Re-read the config if it's stale (always, on a clicked Refresh — often someone was just made a
-	 * clan admin, so ask about that now too). Blocking; the panel calls it off the EDT.
-	 */
-
-	/**
-	 * Is the place the site answered for a creator space (a streamer's events, no in-game clan)? The
-	 * site sends {@code activeClan.kind = "creator"} for one; older sites send nothing, which reads as a clan.
-	 */
-	boolean activeIsSpace() {
-		var cfg = config.get();
-		return cfg != null && cfg.activeClan != null && "creator".equals(cfg.activeClan.kind);
-	}
-
-	/** Every clan the signed-in person holds a seat in. Empty on an older site, or before the first poll. */
-	List<PluginConfigResponse.ClanRef> clans() {
-		var cfg = config.get();
-		return cfg == null ? Collections.emptyList() : cfg.switchableClans();
-	}
-
-	/** The member's explicit pick, or "" when they are on Auto and the site is deciding. */
-	String chosenClan() {
-		return fromPlugin(SoulrendPlugin::getChosenClan, "");
-	}
-
-	/**
-	 * The clan slug this plugin is actually addressing — a pick if there is one, else whatever the
-	 * site resolved. "" before the first answer.
-	 */
-	String activeClan() {
-		return apiClient.getActiveClan();
-	}
-
-	/** The member picked a clan (or "" for Auto): persist it and refetch, without waiting. EDT-safe. */
-	void chooseClan(String slug) {
-		withPlugin(p -> p.setChosenClan(slug));
-	}
-
-	// ---- Weekly competitions (SOTW/BOTW) as sidebar events ----------------------------------------
-
 	// ── The logged-in character: whose it's tracked as, and the way out ──────────────────────────
 	//
 	// The Account Token names whoever set this RuneLite up, not whoever is playing. Every character

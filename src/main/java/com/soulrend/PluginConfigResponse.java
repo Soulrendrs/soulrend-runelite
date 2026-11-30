@@ -19,92 +19,10 @@ public class PluginConfigResponse {
 		return server != null && server.capabilities != null && server.capabilities.contains(capability);
 	}
 
-	// ── WHICH CLAN, AND WHICH OTHERS ──────────────────────────────────────────────────────────
-	//
-	// One Soulrend serves every clan, so the site address names none of them and the server picks
-	// one from the token: a live event first, then the latest-started of several, then the newest
-	// seat. That guess is nearly always right and completely invisible, which is the problem — a
-	// member on two boards had no way to see which one their drops were filing into.
-	//
-	// So the server says which clan it answered for, and lists the rest. The plugin addresses the one
-	// it means with a /c/<slug> prefix from then on, and offers the list as a dropdown.
-	//
-	// Null on a site that predates this (see the `clan-switch` capability): then there is one clan,
-	// the address names it, and there was never a choice to make.
-
-	/** The clan THIS response is about — whatever named it: a path, a host, or the token. */
-	ClanRef activeClan;
-
-	/** Every clan the token's owner holds a seat in. Empty/null on an older site. */
-	List<ClanRef> clans;
-
-	static class ClanRef {
-		/** gameName: the verified in-game clan-channel name; may differ from the site's display name. */
-		String slug, name, gameName;
-		/** 'member' or 'guest' — a dropdown says which of these is your home. Null on activeClan. */
-		String kind;
-		/** The most relevant thing running here, or null. */
-		ClanBoard live;
-		/**
-		 * How many things are running here in total — boards plus the competition.
-		 *
-		 * {@link #live} is one line in a dropdown, so it names ONE. Without this a clan running five
-		 * boards reads exactly like a clan running one, and the named board is an arbitrary pick
-		 * presented as the whole answer. Zero on a site too old to send it, which is indistinguishable
-		 * from "nothing running" — and on such a site there is no count to show anyway.
-		 */
-		int liveCount;
-		/**
-		 * A creator space, not a clan. One person can be in several of each, so every dropdown row
-		 * says which it is. False on an older site.
-		 */
-		boolean space;
-	}
-
-	/**
-	 * A live board in one of the person's clans.
-	 *
-	 * A {@link HomeBoard} plus its kind. The event id is load-bearing: a co-hosted event belongs to
-	 * every host, so the same board arrives listed under each of them and the id is the only thing
-	 * that says so.
-	 */
-	static class ClanBoard extends HomeBoard {
-		/**
-		 * "bingo" or "weekly" — and half of this thing's identity.
-		 *
-		 * A board id and a competition id come out of different tables and collide freely, so anything
-		 * deduping across clans has to key on the PAIR. Null on a site that predates the field, where
-		 * only boards were ever reported.
-		 */
-		String kind;
-		// tilesComplete is zero on a weekly: a competition has a leaderboard, not a board to fill.
-
-		/** True for a SOTW/BOTW — no board to fill, so no progress bar and no tile tally. */
-		boolean isWeekly() {
-			return "weekly".equals(kind);
-		}
-	}
-
-	/**
-	 * The clans worth offering in a switcher, home first.
-	 *
-	 * A single clan is not a choice, so it is not a dropdown — the panel hides the control entirely
-	 * rather than showing one option that does nothing.
-	 */
-	List<ClanRef> switchableClans() {
-		return clans == null ? Collections.emptyList() : clans;
-	}
-
-	/** The slug this response was resolved for, or null on a site that does not say. */
-	String activeClanSlug() {
-		return activeClan == null || activeClan.slug == null || activeClan.slug.isEmpty() ? null : activeClan.slug;
-	}
 
 	EventInfo event;
 	TeamInfo team;
 	PlayerInfo player;
-	/** The clan's display name (sidebar clan-filter label + logged-out home card). Null on older sites. */
-	String clanName;
 	/**
 	 * Server-resolved board summary keyed to the token's USER (linked member → live enrollment) —
 	 * lets the sidebar show the home board at the login screen, before an in-game account resolves.
@@ -113,13 +31,7 @@ public class PluginConfigResponse {
 	HomeBoard homeBoard;
 
 	static class HomeBoard extends BoardTally {
-		/**
-		 * WHICH board this is. Zero on a site that predates the field.
-		 *
-		 * <p>Load-bearing for the same reason {@link ClanBoard#eventId} is: a co-hosted board is
-		 * reported by every host, so the panel has to be able to say that the summary it is
-		 * rendering and a row under "Also live" are one event rather than two.</p>
-		 */
+		/** Event identity for the local board projection. */
 		int eventId;
 		String eventName;
 	}

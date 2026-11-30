@@ -12,7 +12,6 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.regex.Pattern;
 import java.util.function.*;
 import javax.swing.*;
 
@@ -148,89 +147,6 @@ public class BingoApiClient {
 	/** The site base URL in use, or "" while signed out (see {@link #configure}). */
 	String getApiUrl() {
 		return apiUrl == null ? "" : apiUrl;
-	}
-
-	// ── WHICH CLAN THIS CLIENT IS TALKING TO ────────────────────────────────────────────────
-	//
-	// The site is one Soulrend, and one Soulrend serves every clan. On the canonical
-	// address it therefore names no clan at all, and the server picks one from the token — live event
-	// first, then latest start, then newest seat.
-	//
-	// Good defaults, but a guess re-made on every request. Once we have been TOLD which clan we are
-	// dealing with — either because the member chose one in the sidebar, or because /config answered
-	// and said which one it answered for — we say so outright, by addressing `/c/<slug>` instead of
-	// the bare root. Same canonical path a browser uses, and the site has resolved it since the day
-	// clans stopped being subdomains.
-	//
-	// Two things fall out of it that are worth having on purpose. A member in two live boards stops
-	// being at the mercy of "latest start wins". And the handful of routes outside /api/plugin that
-	// still resolve a clan from the ADDRESS rather than the token — filing a submission or uploading its image.
-
-	/** A clan slug as the site accepts one; anything else is treated as naming no clan. */
-	static final Pattern CLAN_SLUG = Pattern.compile("[a-z0-9-]{2,32}");
-
-	// TWO SLUGS, and the difference between them is the whole design.
-	//
-	// `chosen` is the member's pick in the sidebar. Empty means "Auto" — they have not chosen, and
-	// the server should keep deciding.
-	//
-	// `resolved` is what the server last told us it answered for. In Auto we adopt it for every call
-	// EXCEPT the config poll itself, which stays unaddressed so the server keeps re-deciding: a member
-	// whose live board moves to their other clan should follow it without touching a dropdown. Adopting
-	// it everywhere else makes submissions and image uploads land in the right clan.
-
-	/** The member's explicit pick, or "" for Auto. Survives restarts (SoulrendPlugin persists it). */
-	@Getter volatile String chosenClan = "";
-
-	/** The clan the site last said it answered for. In-memory: it is the server's judgement, not a setting. */
-	volatile String resolvedClan = "";
-
-	/** The member picked a clan in the sidebar, or picked Auto (null/blank). */
-	void setChosenClan(String slug) {
-		chosenClan = cleanSlug(slug);
-	}
-
-	/** The site answered, and named the clan it answered for. */
-	void setResolvedClan(String slug) {
-		resolvedClan = cleanSlug(slug);
-	}
-
-	/** The clan this client is actually addressing right now — a pick beats the server's guess. */
-	String getActiveClan() {
-		return !chosenClan.isEmpty() ? chosenClan : resolvedClan;
-	}
-
-	/**
-	 * Validated rather than trusted: a slug arrives over the wire and is about to be pasted into every
-	 * URL this client builds. Anything that is not a slug names no clan — which is the behaviour we
-	 * already had, and so cannot break anything.
-	 */
-	static String cleanSlug(String slug) {
-		var clean = slug == null ? "" : slug.trim().toLowerCase();
-		return !clean.isEmpty() && CLAN_SLUG.matcher(clean).matches() ? clean : "";
-	}
-
-	/**
-	 * A clan-scoped URL: the base, the clan we are addressing, then the path.
-	 *
-	 * Everything the plugin calls is clan-scoped except signing in, which is about a person and happens
-	 * before any clan is known ({@link #rootUrl}), and the config poll in Auto ({@link #configUrl}).
-	 */
-	String clanUrl(String path) {
-		var slug = getActiveClan();
-		return apiUrl + (slug.isEmpty() ? "" : "/c/" + slug) + path;
-	}
-
-	/**
-	 * Where to ask for the config.
-	 *
-	 * An explicit pick is addressed like everything else. On Auto this stays deliberately unaddressed,
-	 * so every poll is a fresh question — the answer names the clan, and the answer is allowed to
-	 * change when the member's live board does.
-	 */
-	String configUrl(String path) {
-		var slug = chosenClan;
-		return apiUrl + (slug.isEmpty() ? "" : "/c/" + slug) + path;
 	}
 
 	/** A URL that must NOT carry a clan. */
