@@ -273,7 +273,8 @@ final class AutomaticEvidence {
                 break; // Leave stable capture IDs on disk for the next retry pass.
             }
         }
-        if (sameConsent(session, character, consent, generation)) for (int tileId : changedPins) plugin.tileTracker.refresh(tileId);
+        if (!changedPins.isEmpty() && sameConsent(session, character, consent, generation))
+            plugin.tileTracker.refreshTiles(changedPins);
         if (progressUploaded && plugin.bingoCompletions.enabled()) {
             plugin.bingoCompletions.poll(events, token, session, character);
         }
