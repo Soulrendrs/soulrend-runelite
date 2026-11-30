@@ -108,3 +108,21 @@ The later upload scan remains separate because network refresh can race with
 new captures and consent changes. No change to scheduling cadence, evidence
 retention, screenshot privacy or retry behavior. Regression covers signed-out,
 stale-session, authorized and revoked consent states and one scan per pass.
+
+
+## Sidebar refresh latency
+
+The visible sidebar had a 15-second timer but a successful read delayed the
+next read by 30 seconds from completion (potentially 45 seconds between
+starts). Live socket invalidations also waited behind automatic evidence
+sync and pin polling on the single scheduled executor. Dispatch sidebar
+invalidations independently to its existing interactive HTTP executor,
+coalesce push/accepted-upload signals in a scoped 250ms EDT timer, and
+retain the existing one-in-flight read and trailing invalidation handling.
+Successful upload receipts now request a refresh even without live transport
+or notification banners. The HTTP response, not the receipt, determines
+confirmed progress. Use 15s healthy fallback and 30s live polling from
+request start; preserve exponential failure cooldown and scope checks.
+No background sidebar reads while closed, no new thread pool, no changes
+to scoring, evidence capture, or server endpoints. Tests exercise scope,
+coalescing, closing and cadence; real gameplay latency is unmeasured.

@@ -213,6 +213,44 @@ public class BingoSidebarLayoutTest {
         });
     }
 
+    @Test
+    public void liveAndFallbackReadIntervalsAreExplicit() {
+        assertEquals(15_000, SoulrendSidebarPanel.healthyReadInterval(false));
+        assertEquals(30_000, SoulrendSidebarPanel.healthyReadInterval(true));
+    }
+
+    @Test
+    public void scopedInvalidationsCoalesceAndRejectOldCredentials() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var api = new BingoApiClient(new com.google.gson.Gson(), new okhttp3.OkHttpClient());
+            api.playerToken = "test-token";
+            var data = new SoulrendSidebarDataSource(api) {
+                @Override String myRsn() { return "Player"; }
+            };
+            var reads = new int[1];
+            var sidebar = new SoulrendSidebarPanel(data, api, null, null, null, null, null) {
+                @Override void readBingos(boolean manual) { reads[0]++; }
+            };
+            sidebar.onScreen = true;
+            sidebar.queueScopedBingoRefresh("test-token", "Player");
+            sidebar.queueScopedBingoRefresh("test-token", "Player");
+            assertTrue(sidebar.scopedRefreshTimer.isRunning());
+            assertEquals(0, reads[0]);
+            sidebar.runScopedRefresh();
+            assertEquals(1, reads[0]);
+            sidebar.queueScopedBingoRefresh("test-token", "Player");
+            api.playerToken = "new-token";
+            sidebar.runScopedRefresh();
+            assertEquals(1, reads[0]);
+            sidebar.queueScopedBingoRefresh("new-token", "Other");
+            assertTrue(!sidebar.scopedRefreshTimer.isRunning());
+            sidebar.queueScopedBingoRefresh("new-token", "Player");
+            sidebar.onDeactivate();
+            sidebar.runScopedRefresh();
+            assertEquals(1, reads[0]);
+        });
+    }
+
     private static void layout(Container container) {
         container.doLayout();
         for (var child : container.getComponents()) {

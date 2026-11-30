@@ -1892,11 +1892,25 @@ public class SoulrendPlugin extends Plugin {
     // Coalesce native invalidations. The normal HTTP reads revalidate identity.
     private final java.util.concurrent.atomic.AtomicBoolean liveRefreshQueued = new java.util.concurrent.atomic.AtomicBoolean();
 
+    /** Sidebar reads use their existing interactive HTTP executor, not the
+     * evidence scheduler. The panel rechecks scope at both dispatch and paint. */
+    void requestSidebarProgressRefresh(String token, String character) {
+        var panel = sidebarPanel;
+        var ex = executor;
+        if (panel == null || ex == null || ex.isShutdown()) return;
+        invokeLater(() -> {
+            if (executor == ex && !ex.isShutdown() && sidebarPanel == panel)
+                panel.queueScopedBingoRefresh(token, character);
+        });
+    }
+
 	void onPush(JsonObject m) {
         if (BingoApiClient.productionMode()) {
-            if (!execLive() || !liveRefreshQueued.compareAndSet(false, true)) return;
-            var ex = executor;
+            if (!execLive()) return;
             String token = apiClient.playerToken, character = apiClient.getCurrentRsn();
+            requestSidebarProgressRefresh(token, character);
+            if (!liveRefreshQueued.compareAndSet(false, true)) return;
+            var ex = executor;
             if (ex == null) {
                 liveRefreshQueued.set(false);
                 return;
@@ -1911,8 +1925,6 @@ public class SoulrendPlugin extends Plugin {
                             || statsAreArtificial()) return;
                         automaticEvidence.sync();
                         if (tileTracker != null) tileTracker.poll();
-                        var panel = sidebarPanel;
-                        if (panel != null) invokeLater(panel::liveBingoRefresh);
                     });
                 }, 250, TimeUnit.MILLISECONDS);
             } catch (java.util.concurrent.RejectedExecutionException e) {

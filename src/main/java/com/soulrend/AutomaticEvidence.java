@@ -256,6 +256,9 @@ final class AutomaticEvidence {
                         message = "Bingo objective completed automatically.";
                     }
                     if (message != null) plugin.sendChatMessage(ChatPalette.Tone.DONE, message);
+                    // An acknowledged upload may change progress or review state
+                    // even without WebSockets, enabled popups, or pinned tiles.
+                    plugin.requestSidebarProgressRefresh(token, character);
                 }
                 if ((status >= 200 && status < 300) || status == 400 || status == 404 || status == 413) {
                     plugin.pendingSubmissionStore.remove(proof);
