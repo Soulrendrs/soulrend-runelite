@@ -9,8 +9,6 @@ import java.util.function.*;
  */
 @RequiredArgsConstructor
 public class SoulrendSidebarDataSource {
-	final Supplier<PluginConfigResponse> config;
-
 	final BingoApiClient apiClient;
 
 	/** The plugin behind the panel's buttons, bound after construction. */
@@ -56,22 +54,7 @@ public class SoulrendSidebarDataSource {
     }
 
 	boolean canTrackTiles(int eventId, boolean preStart) {
-		if (BingoApiClient.productionMode()) return eventId > 0 && !preStart
-			&& fromPlugin(p -> p.supportsTileTracker() && p.inGame(), false);
-		var cfg = config.get();
-		return eventId > 0 && (preStart || cfg != null && cfg.live(eventId))
-			&& fromPlugin(p -> p.supportsTileTracker() && p.inGame(), false);
-	}
-
-	/** The live board's event id, or 0 with none. */
-	int activeEventId() {
-		var cfg = config.get();
-		return cfg != null && cfg.event != null ? cfg.event.id : 0;
-	}
-
-	/** This client's newest count for a tile, or -1 (SoulrendPlugin.tileCount). */
-	long tileCount(int tileId) {
-		return fromPlugin(p -> p.tileCount(tileId), -1L);
+		return eventId > 0 && !preStart && fromPlugin(SoulrendPlugin::supportsTileTracker, false);
 	}
 
 	/** The tiles pinned over the game on {@code eventId}. */

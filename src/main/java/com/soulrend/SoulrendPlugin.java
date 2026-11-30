@@ -10,7 +10,6 @@ import static javax.swing.SwingUtilities.invokeLater;
 import com.soulrend.ChatPalette.Tone;
 import lombok.*;
 import com.soulrend.BingoApiClient.*;
-import com.soulrend.PluginConfigResponse.*;
 import com.soulrend.SoulrendSidebarDataSource.AccountRow;
 import com.google.gson.*;
 import com.google.inject.Provides;
@@ -49,7 +48,6 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.*;
 import java.util.regex.*;
-import java.util.concurrent.locks.ReentrantLock;
 
 @Slf4j
 @PluginDescriptor(
@@ -145,35 +143,12 @@ public class SoulrendPlugin extends Plugin {
 	// Debounce config refresh — prevents spam when multiple config keys change at once
 	// REFRESH_DEBOUNCE_MS = 1000, inlined at its one use.
 
-	@Getter
-	volatile PluginConfigResponse pluginConfig;
 
 	/** Set while the client is coming back from the login screen, so a hop can't be mistaken for it. */
 	volatile boolean freshLoginPending;
 
-	static final long CLOG_LOOT_DEDUP_MS = 5 * 60_000;
-
-	// Kill/clear count per source, scraped from "Your <X> kill count is: N" (and the raid
-	// "Your completed <X> count is: N") chat lines, so a rare-drop post can show the KC it
-	// landed on. Chat + loot events both run on the client thread, so no synchronisation needed.
-	final Map<String, Integer> killCounts = new HashMap<>();
 	final SessionGains sessionGains = new SessionGains();
 
-	/**
-	 * The most recent "Your X kill count is: N" line, and when it landed.
-	 *
-	 * A collection-log unlock names the ITEM and nothing else, so on its own the server can't say
-	 * which kill produced it — and it was left inferring the count from the hiscores snapshot, which
-	 * only flushes on logout. That is how an Ancestral bottom taken on the 80th Chambers landed in
-	 * the log as "at 79 KC" while the Discord post, reading this map, said 80.
-	 *
-	 * The kill line always precedes the loot, so the last one seen is the kill the unlock came from.
-	 */
-	String lastKcName;
-	int lastKcValue;
-	long lastKcAtMs;
-	/** How recent that line has to be for an unlock to be attributed to it. */
-	static final long KC_ATTRIBUTION_WINDOW_MS = 60_000L;
 	// The counter word varies by activity ("kill", "completion" for the Gauntlet, "chest" for
 	// Barrows, "success" for Zalcano, "harvest" for Herbiboar, "lap" for agility courses, and
 	// "Total Ticket" for the Brimhaven Agility Arena) and Wintertodt prefixes "subdued" — all must
@@ -250,7 +225,7 @@ public class SoulrendPlugin extends Plugin {
 	// tally is deliberately NOT read, so a golem counts once.
 	static final String SUNSTONE_GOLEMS = "Sunstone golems crafted";
 	// No trailing "(...)" in any counter name: the kill index drops a trailing parenthetical as a wiki
-	// qualifier (DropSource.inGameNpcName).
+	// qualifier.
 
 	/** Client tick of the last "You pick the X's pocket" line; ServerNpcLoot in that tick is a pocket. */
 	int pickpocketTick = -1;
@@ -267,7 +242,7 @@ public class SoulrendPlugin extends Plugin {
 	// same tick: "Biggie OG has a funny feeling like he's being followed: Dom at 519 levels from Doom
 	// of Mokhaiotl." Also the duplicate ("would have been followed") and backpack variants, and the
 	// Unsired's ("feels like she's acquired something special: Abyssal orphan"). Only the
-	// name is taken: where it came from is the pet catalogue's to answer (DropSource.resolvePetSource).
+	// name is taken: where it came from is the pet catalogue's to answer (explicit local pet observation).
 	// Package-private for the pattern test.
 	static final Pattern CLAN_PET_BROADCAST_PATTERN = Pattern.compile(
 			"^(.{1,20}?) (?:has a funny feeling like (?:he's|she's|they're|he|she|they) (?:being|would have been) followed"
@@ -392,11 +367,6 @@ public class SoulrendPlugin extends Plugin {
 	// completion" message) by NAME — which also lets multiple completions in one tick all post,
 	// unlike the old points-delta guard that saw a single rise per tick and dropped the rest.
 	final Set<String> notifiedCaTasks = new LinkedHashSet<>();
-	// Slots announced moments ago, so the personal line and the clan broadcast — which can both
-	// arrive for the same unlock — post it once. Item names, lowercased, to when; cleared per account.
-	// A window, not the session: several slots share a name (Decorative armour in each colour).
-	final Map<String, Long> recentClogUnlocks = new HashMap<>();
-	// CLOG_UNLOCK_SAME_MS = 15_000, inlined at its one use.
 	// One nudge per session about the in-game "Repeat completion" CA setting.
 	boolean caRepeatNudgeSent;
 	// One nudge per session about the in-game loot drop notifications (rare-drop post dependency).
@@ -480,16 +450,6 @@ public class SoulrendPlugin extends Plugin {
         return optimistic.queuedCount(DiskFiles.fingerprint(apiClient.playerToken), apiClient.getCurrentRsn(),
             event, tile, System.currentTimeMillis());
     }
-	// Item ids (by lowercased name) and the source from the last loot event, so a collection-log
-	// unlock line — which carries only text — can still draw the right sprite and name where it came
-	// from. Expired against CLOG_LOOT_DEDUP_MS; guarded by its own monitor.
-	final Map<String, RecentItem> recentLootIds = new HashMap<>();
-	String lastLootSource;
-	// Which rarity table the last loot came from ("npc" / "pickpocket" / …). Kept alongside the
-	// source name so a pet post can price its own drop rate — Rocky is a pickpocketing roll and a
-	// Baby mole an NPC one, and asking the wrong service returns nothing rather than a wrong number.
-	String lastLootSourceKind;
-	long lastLootSourceAt;
 
 
 	/** How many times a never-configured install has been told where to sign in. See SetupNudge. */
@@ -497,13 +457,10 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Characters marked "Not my account" on this install (AccountOptOut digests). */
 	static final String CFG_OPTED_OUT_ACCOUNTS = "optedOutAccounts";
-	/** Characters this install has already said "tracking X for your Soulrend account" about, once. */
-	static final String CFG_ANNOUNCED_ACCOUNTS = "announcedAccounts";
 
 	// The Account Token names whoever set this RuneLite up, not whoever is playing. Every character
 	// links by default; these two are the way out for a sibling or a visitor (see AccountOptOut).
 	volatile AccountOptOut optedOutAccounts = AccountOptOut.EMPTY;
-	volatile AccountOptOut announcedAccounts = AccountOptOut.EMPTY;
 	/** One account action at a time from the panel; a double click is one request. */
 	volatile boolean accountActionRunning;
 
@@ -582,18 +539,8 @@ public class SoulrendPlugin extends Plugin {
 		// learn it, and what it doesn't know it mistakes for a level-up that already happened.
 		seedSkillLevels();
 		overlayManager.add(clogBanner);
-		// A count the site lowered (a deleted submission): the panel asks for its views again now,
-		// not at the 15s catch-up, so the old number doesn't sit on screen.
-		optimistic.onDrop(this::boardChanged);
-		tileTracker.setShownProgress(this::shownProgress);
-		tileTracker.setNotes(this::tileNotes);
 		tileTracker.setQueued(this::queuedEvidenceCount);
-		tileTracker.setBoards(() -> {
-			var c = pluginConfig;
-			var ids = new ArrayList<Integer>();
-			if (c != null && c.boards != null) c.boards.forEach(b -> ids.add(b.eventId));
-			return ids;
-		}, this::sendChatMessage);
+		tileTracker.setBoards(Collections::emptyList, this::sendChatMessage);
 		// A finished pin shows "Done" for the linger, then comes down — and the panel's pin list follows.
 		tileTracker.setDoneHooks(
 			id -> later(() -> safely("tileTracker", () -> tileTracker.refresh(id)), TileTracker.DONE_LINGER_MS + 1_000),
@@ -615,7 +562,6 @@ public class SoulrendPlugin extends Plugin {
 		pushSocket = new PushSocket(apiClient, executor, gson, this::onPush);
 		configureApiClient();
 		optedOutAccounts = AccountOptOut.parse(cfgGet(CFG_OPTED_OUT_ACCOUNTS));
-		announcedAccounts = AccountOptOut.parse(cfgGet(CFG_ANNOUNCED_ACCOUNTS));
 		// Off the Jagex Launcher, the character about to log in is known before Play: requests made at
 		// the login screen carry it as a read-only hint, so the panel loads that character's board
 		// instead of nothing. Fixed for the life of the client — the launcher starts one character.
@@ -747,7 +693,7 @@ public class SoulrendPlugin extends Plugin {
 			executor.shutdownNow();
 			executor = null;
 		}
-		pluginConfig = null;
+		pendingPet = null;
 		forgetHeldItems();
 		optimistic.reset();
 	}
@@ -854,9 +800,6 @@ public class SoulrendPlugin extends Plugin {
 			if (!statsUnsettled && loggedIn() && config != null && config.automaticEvidence()) {
 				automaticEvidence.observeSkill(skill.getName(), client.getTickCount());
 			}
-			// What a duplicate skilling pet came from: the game's line names nothing (DuplicateInference).
-			lastXpSkill = name;
-			lastXpAt = now();
 		}
 
 		if (statsUnsettled) statsSettleTicks = 0;
@@ -888,14 +831,13 @@ public class SoulrendPlugin extends Plugin {
 		// method references bind lazily and are only invoked at fetch time. The executor is RuneLite's
 		// shared client-lifetime scheduler (NOT this.executor, which only exists between startUp/shutDown).
 		// Kept in the signature because the sidebar's device sign-in still paces its poll on it.
-		var delegate = new SoulrendSidebarDataSource(this::sidebarConfig, apiClient);
+		var delegate = new SoulrendSidebarDataSource(apiClient);
 		// Bind the plugin after construction; sidebar actions run after injection.
 		delegate.setPlugin(this);
 		return delegate;
 	}
 
-	static final Set<String> INTERNAL_STATE_KEYS = Set.of(
-			CFG_FIRST_RUN_NUDGES, CFG_ANNOUNCED_ACCOUNTS);
+	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES);
 	// Per-RSN state keys are stored as "<prefix>:<rsn>".
 	static final List<String> INTERNAL_STATE_PREFIXES = List.of(
 			"vestigeRolls:", "pbSyncState:", "pbImportedFromRuneLite:");
@@ -912,6 +854,8 @@ public class SoulrendPlugin extends Plugin {
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
 		if ("playerToken".equals(key) || "automaticEvidence".equals(key) || EvidenceConsent.KEY.equals(key)) {
+            pendingPet = null;
+            npcKillEvidenceSignals.clear();
             npcItemEvidenceSignals.clear();
             automaticEvidence.clear();
         }
@@ -1046,7 +990,6 @@ public class SoulrendPlugin extends Plugin {
 		for (Runnable fallback : npcItemEvidenceSignals.expire(client.getTickCount())) fallback.run();
 		maybeSettleStats();
 		maybeStampIdentityOnTick();
-		resolveDuplicateScroll();
 		if (--nameCheckCountdown <= 0) {
 			nameCheckCountdown = NAME_CHECK_TICKS;
 			restampIfRenamed();
@@ -1134,6 +1077,7 @@ public class SoulrendPlugin extends Plugin {
 		if (gs == GameState.LOADING) {
 			automaticEvidence.clearActivityObservations();
 		} else if (off || hop || gs == GameState.CONNECTION_LOST) {
+			pendingPet = null;
 			automaticEvidence.clear();
 			automaticEvidence.clearSkillObservations();
 			automaticEvidence.clearActivityObservations();
@@ -1180,7 +1124,6 @@ public class SoulrendPlugin extends Plugin {
 			// this one's — so the diff starts from nothing again.
 			// Next login gets its one line back: "it ran and agreed with the site" is worth saying
 			// once per session, and only once.
-			recentClogUnlocks.clear();
 			// "Already announced" is per account: an alt's first of the same task or quest is news.
 			notifiedCaTasks.clear();
 			announcedQuests.clear();
@@ -1311,7 +1254,7 @@ public class SoulrendPlugin extends Plugin {
 			if (identityReady(rsn, accountHash) && optedOutAccounts.contains(accountHash, rsn))
 				pendingSubmissionStore.discardCharacter(DiskFiles.fingerprint(apiClient.playerToken), rsn);
 			log.info("Character tracking paused by local account preference");
-			dropConfigForPausedAccount();
+			clearPausedAccountState();
 			repaintSidebar();
 			return;
 		}
@@ -1329,37 +1272,15 @@ public class SoulrendPlugin extends Plugin {
 		identityStamped = true;
 		repaintSidebar();
 		checkSetup();
-		announceAccountOnce(rsn, accountHash);
 		repaintSidebar();
 	}
 
-	/**
-	 * Say once per character, per install, whose Soulrend account it's being tracked for — so a sibling
-	 * or a visitor on this PC finds out, and knows where the way out is. After the config refresh,
-	 * which is what says whether the character is someone else's.
-	 */
-	void announceAccountOnce(String rsn, long accountHash) {
-		if (!apiClient.isConfigured() || announcedAccounts.contains(accountHash, rsn)) return;
-		var cfg = pluginConfig;
-		var standing = cfg == null ? null : cfg.accountStanding;
-		// Older site, or the refresh failed — nothing reliable to say yet; try at the next login.
-		if (standing == null) return;
-		announcedAccounts = announcedAccounts.with(accountHash, rsn);
-		cfgSet(CFG_ANNOUNCED_ACCOUNTS, announcedAccounts.serialize());
-		if ("other".equals(standing)) {
-			sendChatMessage(WARN, rsn + " is linked to another Soulrend account, so nothing is tracked here. "
-					+ "If it's yours, open the Soulrend side panel and press \"It's mine\".");
-		} else if (!"ignored".equals(standing)) {
-			sendChatMessage("Tracking " + rsn + " for your Soulrend account. Not yours? "
-					+ "Open the Soulrend side panel and press \"Not my account\".");
-		}
-	}
 
 	/** Forget the previous character's event state so nothing of it lingers while this one is paused. */
-	void dropConfigForPausedAccount() {
+	void clearPausedAccountState() {
         if (pushSocket != null) pushSocket.scope(null);
         bingoCompletions.clear();
-		pluginConfig = null;
+		pendingPet = null;
 	}
 
 
@@ -1369,9 +1290,7 @@ public class SoulrendPlugin extends Plugin {
 	AccountRow accountRow() {
 		var rsn = apiClient.getCurrentRsn();
 		if (rsn == null || !apiClient.isSignedIn()) return null;
-		var cfg = pluginConfig;
-		return new AccountRow(rsn, apiClient.isAccountPaused() ? AccountRow.State.PAUSED
-				: cfg != null && "other".equals(cfg.accountStanding) ? AccountRow.State.OTHER : AccountRow.State.TRACKING);
+		return new AccountRow(rsn, apiClient.isAccountPaused() ? AccountRow.State.PAUSED : AccountRow.State.TRACKING);
 	}
 
 	/**
@@ -1403,12 +1322,13 @@ public class SoulrendPlugin extends Plugin {
 			case NOT_MINE:
 				apiClient.setAccountPaused(true);
 				automaticEvidence.clear();
+				npcKillEvidenceSignals.clear();
 				npcItemEvidenceSignals.clear();
 				sessionGains.reset();
 				optedOutAccounts = optedOutAccounts.with(hash, rsn);
 				cfgSet(CFG_OPTED_OUT_ACCOUNTS, optedOutAccounts.serialize());
 				pendingSubmissionStore.discardCharacter(DiskFiles.fingerprint(apiClient.playerToken), rsn);
-				dropConfigForPausedAccount();
+				clearPausedAccountState();
 				return "Tracking paused here. Manage account links on the website.";
 			case TRACK_AGAIN:
 				optedOutAccounts = optedOutAccounts.without(hash, rsn);
@@ -1636,33 +1556,10 @@ public class SoulrendPlugin extends Plugin {
 			var stripped = MARKUP_TAG.matcher(msg).replaceAll("");
 			if (ChatPatterns.full("pickpocket", stripped) != null) pickpocketTick = client.getTickCount();
 
-			// THE CLAN'S COPY OF A COLLECTION-LOG UNLOCK, and it has to be read UP HERE.
-			//
-			// Same shape as the drop broadcast above and for the same reason: the personal line
-			// depends on an in-game setting the player may never have turned on, the clan's copy
-			// depends on the clan's settings instead. It also has to be read before the type gate
-			// below, which accepts only GAMEMESSAGE/SPAM/MESBOX/FRIENDSCHATNOTIFICATION — a clan
-			// broadcast is none of those, so a check placed with the personal line would compile,
-			// read correctly, and never once run.
-			//
-			// Only ever acted on for the LOCAL player: a clanmate's unlock is their own client's to
-			// report, and posting it from here would file their slot under this account.
-			if (msg.contains("funny feeling like") || msg.contains("sneaking into")
-					|| msg.contains("acquired something special")) {
-				var petBroadcast = CLAN_PET_BROADCAST_PATTERN.matcher(plain);
-				if (petBroadcast.matches() && Rsn.same(petBroadcast.group(1), getLocalPlayerName())) {
-					var pet = claimPetName(petBroadcast.group(2).trim());
-					// "Orion at 80 completions": a pet with no loot source to count (an activity, not a
-					// kill) takes its count from the broadcast.
-					if (pet != null && petBroadcast.group(3) != null) synchronized (petLock) {
-						if (pet.resolvedKc == null) pet.resolvedKc = Integer.valueOf(petBroadcast.group(3).replace(",", ""));
-					}
-				}
-			}
-			if (ChatPatterns.mayMatch("clog.clan_broadcast", msg)) {
-				var clogBroadcast = ChatPatterns.full("clog.clan_broadcast", plain);
-				if (clogBroadcast != null && Rsn.same(clogBroadcast.group("rsn"), getLocalPlayerName())) handleClogUnlock(clogBroadcast.group("item").trim());
-			}
+			// Only explicit server-generated acquisition lines for the local character.
+			var petBroadcast = CLAN_PET_BROADCAST_PATTERN.matcher(plain);
+			if (petBroadcast.matches() && Rsn.same(petBroadcast.group(1), getLocalPlayerName()))
+				claimPetName(petBroadcast.group(2).trim());
 		}
 
 		// FRIENDSCHATNOTIFICATION carries the ToA/ToB raid completion-TIME summary lines
@@ -1671,49 +1568,24 @@ public class SoulrendPlugin extends Plugin {
 		// per-room duration instead. This mirrors RuneLite's own ChatCommandsPlugin, which
 		// allows the same type for exactly this reason.
 		if (!PARSED_CHAT.contains(ct)) return;
-		// Collection-log unlocks — the reliable signal for awarded prestige items (Infernal cape,
-		// Dizana's quiver, …) that don't fire a loot event. Strip any styling first — both forms,
-		// or an @ach_comp@ ends up part of a task name (see CHAT_TAG) — `plain` above.
-		// Track boss/raid kill counts so a rare-drop post can show the KC the drop landed on.
-		// The Jagex kill-count line is also the reliable kill signal for bosses whose loot comes
-		// from corpse interaction rather than a normal on-death drop (Maggot King, Araxxor, …),
-		// where NpcLootReceived may never fire — so it drives kill-count tiles for those bosses.
+		// Absolute boss count observations are local session statistics; WOM is authoritative.
 		var kcMatcher = find("kc.count", plain);
 		if (kcMatcher != null) {
 			try {
 				var kcName = kcMatcher.group("name").trim();
-				var kcKey = kcName.toLowerCase();
 				int kc = Integer.parseInt(kcMatcher.group("count").replace(",", ""));
-				killCounts.put(kcKey, kc);
-				lastKcName = kcName;
-				lastKcValue = kc;
-				lastKcAtMs = now();
 				observeBossCount(kcName, kc);
 			} catch (NumberFormatException ignored) {
 			}
 		}
-		// Doom: push the deep-delve count as its boss KC. Deliberately NOT through the kill-line path
-		// above: that would put Doom in killCounts, and the loot path would then stop crediting the
-		// delve 1-8 kills that Doom kill tiles count today.
 		var delveMatcher = find("kc.deep_delves", plain);
 		if (delveMatcher != null) {
 			try {
 				int kc = Integer.parseInt(delveMatcher.group("count").replace(",", ""));
-				lastKcName = DOOM_BOSS_NAME;
-				lastKcValue = kc;
-				lastKcAtMs = now();
 				observeBossCount(DOOM_BOSS_NAME, kc);
 			} catch (NumberFormatException ignored) {
 			}
 		}
-		var clogLine = find("clog.unlock", plain);
-		if (clogLine != null) {
-			var item = clogLine.group("item").trim();
-			if (item.endsWith(".")) item = item.substring(0, item.length() - 1).trim();
-			handleClogUnlock(item);
-		}
-		// (Drop-attribution lines are handled ABOVE the type gate — they parse from any
-		// non-player-authored channel, not just the three types this section accepts.)
 		// Combat achievement task completion. Credits CA bingo tiles first (independent of the
 		// notification toggle), then — when announcements are on — stashes the parse to finish
 		// on the next game tick (the points varbit hasn't settled yet; it's read there to detect
@@ -1728,120 +1600,12 @@ public class SoulrendPlugin extends Plugin {
 				pendingCaTasks.add(new PendingCaTask(caTier, caTask));
 			}
 		}
-		// Passive local pet acquisition observation; never synthesize an NPC drop.
+		// Passive local pet acquisition observation. No source guessing, upload, or automatic credit.
 		var duplicatePet = find("pet.duplicate", msg) != null;
-		if (duplicatePet || find("pet.drop", msg) != null) {
-			handlePetDrop(duplicatePet);
-			var inferredPet = duplicatePet ? inferDuplicatePet() : null;
-			if (inferredPet != null) claimPetName(inferredPet);
-		}
-		// Champion's scroll — when a challenge is already complete the game shows only "…funny feeling
-		// that you would have received a Champion's scroll…" with NO item and no loot event, so a
-		// real-drop tile would never see it. The line names no specific champion, so (like pets) we
-		// capture a proof for manual submission rather than auto-credit.
-		// The kill's loot can land a tick after this line, so name it on the next ticks
-		// (resolveDuplicateScroll) from whatever was just killed.
-		if (find("scroll.champion_duplicate", msg) != null && hasEvent()) {
-			dupScrollLineAt = now();
-			dupScrollTick = client.getTickCount();
-		}
+		if (duplicatePet || find("pet.drop", msg) != null) handlePetDrop(duplicatePet);
 	}
 
 
-	/**
-	 * One new collection-log slot, however we heard about it.
-	 *
-	 * <p>Two lines say the same thing: the personal "New item added to your collection log: X",
-	 * which only prints when the player's in-game notification setting is on, and the clan
-	 * broadcast, which depends on the clan's settings instead. Either can be the only one that
-	 * arrives, so both route here and a short memory of recent names keeps a slot from being
-	 * announced twice when both do.</p>
-	 */
-	void handleClogUnlock(String item) {
-		if (item == null || item.isEmpty()) return;
-		var t = now();
-		recentClogUnlocks.values().removeIf(at -> t - at > 15_000 /* CLOG_UNLOCK_SAME_MS */);
-		if (recentClogUnlocks.putIfAbsent(item.toLowerCase(ROOT), t) != null) return; // the other line for this unlock got here first
-		// A local unlock line may identify an item or an already-observed pet acquisition.
-		// Never publish the slot, its collection count, or a standalone collection-log event.
-		claimPetName(item);
-	}
-
-	/**
-	 * Exact-name lookup against the GE item list (tradeables only); null when not found. The search
-	 * walks the whole item list, so a found id is remembered: a name maps to the same item for the
-	 * whole session. A miss isn't, since the price list may simply not have loaded yet.
-	 */
-	Integer findTradeableItemId(String name) {
-		var key = name.toLowerCase(ROOT);
-		synchronized (itemIdByName) {
-			var known = itemIdByName.get(key);
-			if (known != null) return known;
-		}
-		try {
-			for (var p : itemManager.search(name)) {
-				if (p != null && name.equalsIgnoreCase(p.getName())) {
-					synchronized (itemIdByName) {
-						itemIdByName.put(key, p.getId());
-					}
-					return p.getId();
-				}
-			}
-		} catch (Exception ignored) {
-		}
-		return null;
-	}
-
-	/** findTradeableItemId's answers, oldest dropped past 512 names. */
-	final Map<String, Integer> itemIdByName = capped(512, true);
-
-	// ---- Duplicates the game doesn't name (DuplicateInference) ----------------------------------
-	String lastXpSkill;
-	long lastXpAt;
-	long dupScrollLineAt;
-	int dupScrollTick = -1;
-	// INFER_SKILL_WINDOW_MS = 10_000, inlined at its one use.
-	// DUP_SCROLL_WAIT_TICKS = 3, inlined at its one use.
-
-	/** The last loot source, if it landed recently enough to be what this chat line is about. */
-	String freshLootSource() {
-		synchronized (recentLootIds) {
-			return lastLootSource != null && now() - lastLootSourceAt <= CLOG_LOOT_DEDUP_MS
-					? lastLootSource : null;
-		}
-	}
-
-	/** Which pet a duplicate line was: from the fresh kill/loot, else from the skill just trained. */
-	String inferDuplicatePet() {
-		var pet = DuplicateInference.petForSource(dropFacts(), freshLootSource());
-		if (pet == null && lastXpSkill != null && now() - lastXpAt <= 10_000 /* INFER_SKILL_WINDOW_MS */) pet = DuplicateInference.petForSkill(dropFacts(), lastXpSkill);
-		// Drop facts key pets lowercased; the game writes them in sentence case ("Rock golem").
-		return pet == null || pet.isEmpty() ? null : Character.toUpperCase(pet.charAt(0)) + pet.substring(1);
-	}
-
-	/**
-	 * Name the champion's scroll from what was just killed, a few ticks after the line so a kill whose
-	 * loot lands late still counts. Nothing nameable means a manual proof, as before.
-	 */
-	void resolveDuplicateScroll() {
-		if (dupScrollTick < 0) return;
-		String source;
-		synchronized (recentLootIds) {
-			source = lastLootSource != null && lastLootSourceAt >= dupScrollLineAt - CLOG_LOOT_DEDUP_MS
-					? lastLootSource : null;
-		}
-		var scroll = DuplicateInference.championScrollFor(source);
-		if (scroll == null && client.getTickCount() - dupScrollTick < 3 /* DUP_SCROLL_WAIT_TICKS */) return; // the kill's loot may still be on its way
-		dupScrollTick = -1;
-		if (!hasEvent()) return;
-		askForManualSubmission("Duplicate Champion's scroll");
-	}
-
-	/** The site's config names an event. */
-	boolean hasEvent() {
-		var c = pluginConfig;
-		return c != null && c.event != null;
-	}
 
 	void boardChanged() {
 		var panel = sidebarPanel;
@@ -1971,14 +1735,6 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-	/**
-	 * The game said something was found but not WHICH (a duplicate pet or champion's scroll with
-	 * nothing to infer it from), so nothing was credited. Say so, rather than leave a tile waiting.
-	 */
-	void askForManualSubmission(String label) {
-		sendChatMessage(WARN, label + " — the game didn't say which, so it wasn't counted. "
-				+ "If a tile needs it, submit it on the Soulrend site with a screenshot.");
-	}
 
 
     /** Resolve the current consent at execution time, not a potentially stale config event. */
@@ -1998,33 +1754,16 @@ public class SoulrendPlugin extends Plugin {
 		automaticEvidence.sync();
 	}
 
-	/**
-	 * Fetch config immediately (cancelling any debounced refresh) and repaint the sidebar once it
-	 * lands. For credential changes only — everything else can wait for the debounce.
-	 */
+	/** Drop the credential-scoped sidebar view immediately; native HTTP refresh is authoritative. */
 	synchronized void refreshNowAndRepaint() {
-		// The panel is currently showing a clan reached with the OLD credentials. Drop it before
-		// anything else: on a wrong URL or a bad token nothing ever arrives to replace it, and a
-		// member who just changed their settings would sit looking at the clan they left.
-		invokeLater(sidebarPanel::clearForCredentialChange);
+		if (sidebarPanel != null) invokeLater(sidebarPanel::clearForCredentialChange);
 		if (!execLive()) return;
 		if (!apiClient.isConfigured()) {
-			// SIGNING OUT HAS TO CLEAR WHAT SIGNING IN PUT THERE. The panel wipes its own view above,
-			// then rebuilds it from these fields — so leaving them set repaints the clan that was
-			// just disconnected: its board list, "You: #36" in a competition the client can no
-			// longer identify anyone in, and the admin-only roster-sync button. Nothing leaves the
-			// machine, and it still asserts a session that no longer exists.
-			pluginConfig = null;
-
 			identityStamped = false;
-			// Half-configured (URL but no token, or vice versa): nothing to fetch, but the panel
-			// still needs to re-evaluate its sign-in row against the new state.
 			repaintSidebar();
 			return;
 		}
-		submit(() -> {
-			repaintSidebar();
-		});
+		submit(this::repaintSidebar);
 	}
 
 
@@ -2047,9 +1786,9 @@ public class SoulrendPlugin extends Plugin {
 		return client != null && loggedIn();
 	}
 
-	/** Whether there is a config to serve per-tile progress for the pinned in-game tracker. */
+	/** Only an authenticated, non-paused in-game character can pin a native objective. */
 	boolean supportsTileTracker() {
-		return BingoApiClient.productionMode() ? apiClient.isConfigured() && !apiClient.isAccountPaused() && inGame() : pluginConfig != null;
+		return apiClient != null && apiClient.isConfigured() && !apiClient.isAccountPaused() && inGame();
 	}
 
 	TileTracker tileTracker() {
@@ -2058,18 +1797,9 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Pin or unpin a tile's in-game widget, fetching a fresh pin straight away. */
 	void setTrackedTile(int eventId, int tileId, boolean on) {
-		if (!TileNotes.pinnable(tileId)) return; // a cap counter's virtual entry is never pinned
-		// A combo's part pins its combo, whose pin lists every part.
-		int pin;
-		if (BingoApiClient.productionMode()) {
-			if (!supportsTileTracker()) return;
-			pin = tileId;
-		} else {
-			indexNotes(pluginConfig);
-			pin = partCombo.getOrDefault(tileId, tileId);
-		}
-		tileTracker.set(eventId, pin, on);
-		submit(() -> safely("tileTracker", () -> tileTracker.refresh(pin)));
+		if (eventId <= 0 || tileId <= 0 || !supportsTileTracker()) return;
+		tileTracker.set(eventId, tileId, on);
+		submit(() -> safely("tileTracker", () -> tileTracker.refresh(tileId)));
 	}
 
 
@@ -2077,9 +1807,6 @@ public class SoulrendPlugin extends Plugin {
 		apiClient.configure(config.playerToken());
 	}
 
-	PluginConfigResponse sidebarConfig() {
-		return pluginConfig;
-	}
 
 
 
@@ -2097,22 +1824,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/**
-	 * Note the live boards in {@code seeded}, forgetting ended ones (coming back seeds again), and return
-	 * those seen for the first time: their completions are absorbed silently.
-	 */
-	static Set<Integer> freshBoards(Set<Integer> seeded, PluginConfigResponse cfg) {
-		Set<Integer> live = new HashSet<>(), fresh = new HashSet<>();
-		cfg.boards.forEach(b -> live.add(b.eventId));
-		seeded.retainAll(live);
-		for (int b : live) if (seeded.add(b)) fresh.add(b);
-		return fresh;
-	}
-
-	/** The board a completion is on: its tag, else the addressed board's. */
-	static int boardOf(PluginConfigResponse cfg, CompletedTile t) {
-		return t.board != null ? t.board.eventId : cfg.event != null ? cfg.event.id : 0;
-	}
 
 
 	/** A chat line Soulrend wrote itself: "[Soulrend] …", after any timestamp (no player can write a non-sender line). */
@@ -2140,8 +1851,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	// Retained only for the legacy completion bookkeeping until that engine is removed.
-	final ReentrantLock configFetchLock = new ReentrantLock();
 
 
 	boolean opaqueChatbox() {
@@ -2200,37 +1909,6 @@ public class SoulrendPlugin extends Plugin {
         }
 	}
 
-	static boolean sameTeam(PluginConfigResponse a, PluginConfigResponse b) {
-		return a != null && b != null && a.event != null && b.event != null && a.event.id == b.event.id
-				&& (a.team == null ? 0 : a.team.id) == (b.team == null ? 0 : b.team.id);
-	}
-
-	/**
-	 * A newer config takes over tracking, fetched or pushed. Counts we've seen move but the site
-	 * hasn't yet live on as optimistic floors (gains and multi-run timed tiles build on them).
-	 */
-	void adoptTracking(PluginConfigResponse fresh) {
-		// Another team's (or event's) counts are no floor for this one: a team move, or an alt on the
-		// other side, would otherwise build on the old team's numbers.
-		if (!sameTeam(pluginConfig, fresh)) optimistic.reset();
-		pluginConfig = fresh;
-
-		liveCountsMoved();
-	}
-
-
-
-
-	static boolean eventIsOver(EventInfo ev) {
-		if (ev == null) return false;
-		if (!empty(ev.forceEndedAt)) return true;
-		if (empty(ev.endDate)) return false;
-		try {
-			return Instant.parse(ev.endDate).isBefore(Instant.now());
-		} catch (Exception ignored) {
-			return false;
-		}
-	}
 
 
 
@@ -2247,87 +1925,6 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-	/** Per-config lookups for counts, the tracker's extra lines and part labels (see TileNotes). */
-	volatile PluginConfigResponse notesFor;
-	volatile Map<Integer, TrackedCombo> combos = emptyMap();
-	volatile Map<Integer, Integer> partCombo = emptyMap();
-	/** tileId → its count off the config ({@code tiles}). */
-	volatile Map<Integer, TileCount> tileRows = emptyMap();
-
-	void indexNotes(PluginConfigResponse cfg) {
-		if (cfg == notesFor) return;
-		Map<Integer, TrackedCombo> comboById = new HashMap<>();
-		Map<Integer, TileCount> rows = new HashMap<>();
-		if (cfg != null) {
-			if (cfg.trackedCombos != null) for (var c : cfg.trackedCombos) if (c != null) comboById.put(c.tileId, c);
-			if (cfg.tiles != null) for (var r : cfg.tiles) if (r != null) rows.put(r.t, r);
-		}
-		combos = comboById;
-		partCombo = TileNotes.partCombos(cfg == null ? null : cfg.trackedCombos);
-		tileRows = rows;
-		notesFor = cfg;
-	}
-
-	/**
-	 * A pinned tile's extra lines: "3/5 runs" on a multi-run timed tile, and a combo's parts ("1 of 2
-	 * done", then each part at this client's newest count). Empty for everything else. Read every frame
-	 * by the tracker, so it only looks up maps built once per config.
-	 */
-	List<String> tileNotes(int tileId) {
-		var cfg = pluginConfig;
-		if (cfg == null) return emptyList();
-		indexNotes(cfg);
-		var combo = combos.get(tileId);
-		if (combo != null && !combo.completed) {
-			Map<Integer, long[]> counts = new HashMap<>();
-			if (combo.parts != null) for (var p : combo.parts) {
-				var g = p == null ? null : tileRows.get(p.tileId);
-				if (g != null) counts.put(p.tileId, new long[]{shownProgress(p.tileId, g.have), g.of});
-			}
-			return TileNotes.comboLines(combo, counts);
-		}
-		return emptyList();
-	}
-
-	/**
-	 * The newest count this client has for a tile: the held config's, or its own unconfirmed one when
-	 * higher; -1 when it tracks no such tile. Used by legacy objective projection.
-	 */
-	long tileCount(int tileId) {
-		indexNotes(pluginConfig);
-		var r = tileRows.get(tileId);
-		// A set or collection tile counts pieces, but the panel shows the best set (10 pieces vs
-		// "2 / 4"): not the same number, so it doesn't move live.
-		if (r != null && r.set) return -1;
-		if (r != null) optimistic.seen(tileId, r.have);
-		var floor = optimistic.floor(tileId, now());
-		return r == null ? (floor > 0 ? floor : -1) : Math.max(r.have, floor);
-	}
-
-	/** Counts moved here (own progress, a pushed or fetched config): the panel redraws its live ones. */
-	void liveCountsMoved() {
-		var panel = sidebarPanel;
-		if (panel != null) panel.liveCountsMoved();
-	}
-
-	/** This client's unconfirmed count for a tile (0 when none) — read-only, see OptimisticProgress.floor. */
-	long optimisticFloor(int tileId) {
-		return optimistic.floor(tileId, now());
-	}
-
-	/** What to show for a tile the site last put at {@code siteCurrent}: that, or this client's newer count. */
-	long shownProgress(int tileId, long siteCurrent) {
-		return optimistic.apply(tileId, siteCurrent, now());
-	}
-
-	/**
-	 * THIS account just progressed {@code tileId} — any tile kind. A pinned tile then shows it a few
-	 * seconds later rather than on the next 30s poll — long enough for the push that carries it to land
-	 * on the site first.
-	 */
-	void noteLocalProgress(int tileId) {
-		if (tileId > 0 && tileTracker.tracks(tileId)) later(() -> safely("tileTracker", () -> tileTracker.refresh(tileId)), 4_000);
-	}
 
 
 
@@ -2344,12 +1941,6 @@ public class SoulrendPlugin extends Plugin {
 	void observeBossCount(String bossName, int kc) {
 		if (!statsUnsettled && loggedIn() && !statsAreArtificial() && apiClient != null && !apiClient.isAccountPaused())
 			sessionGains.boss(getLocalPlayerName(), apiClient.playerToken, bossName, kc);
-	}
-	/** {source, kind} of the last loot event when it is within the clog window of {@code now}, else {null, null}. */
-	String[] lootSourceAt(long now) {
-		synchronized (recentLootIds) {
-			return lastLootSource != null && now - lastLootSourceAt <= CLOG_LOOT_DEDUP_MS ? new String[]{lastLootSource, lastLootSourceKind} : new String[2];
-		}
 	}
 
 
@@ -2381,11 +1972,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/** Is any board this character is on live? (Every one of them is tracked.) */
-	boolean live() {
-		var cfg = pluginConfig;
-		return cfg != null && cfg.live();
-	}
 
 
 	/**
@@ -2402,91 +1988,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/**
-	 * Item id for a name we only know as text (the collection-log line gives no id). Prefers ids seen
-	 * in a recent loot event — that covers untradeables the GE search will never return — and falls
-	 * back to an exact-name GE lookup. Null when neither knows it; the post simply loses its sprite.
-	 */
-	Integer resolveItemIdByName(String name) {
-		var key = name.toLowerCase(ROOT);
-		var now = now();
-		synchronized (recentLootIds) {
-			pruneLoot(now);
-			var hit = recentLootIds.get(key);
-			if (hit != null) return hit.itemId;
-		}
-		return findTradeableItemId(name);
-	}
-
-	/**
-	 * What this specific item fell out of.
-	 *
-	 * THE BUG THIS FIXES. The source used to be "whatever loot event happened most recently", which
-	 * is right for a drop announced the instant it lands and wrong for anything that arrives on its
-	 * own schedule. A clue reward is the clean example: kill a Saradomin wizard, open the casket it
-	 * eventually led to, and the collection-log line for Enchanted top was stamped `Saradomin
-	 * wizard` — the thing the player last hit, not the thing the item came out of.
-	 *
-	 * The per-item memory was already being kept for the sprite lookup; it simply did not record
-	 * where each item came from. Now it does, so the answer is about the item rather than the clock.
-	 */
-	String sourceForLootedItem(String itemName) {
-		if (empty(itemName)) return null;
-		var now = now();
-		synchronized (recentLootIds) {
-			pruneLoot(now);
-			return sourceOf(recentLootIds, itemName, now, CLOG_LOOT_DEDUP_MS);
-		}
-	}
-
-	/** The lookup itself, free of plugin state so the attribution can be tested directly. */
-	static String sourceOf(
-			Map<String, RecentItem> seen, String itemName, long now, long windowMs) {
-		if (empty(itemName)) return null;
-		var hit = seen.get(itemName.toLowerCase(ROOT));
-		if (hit == null || now - hit.at > windowMs) return null;
-		return !empty(hit.source) ? hit.source : null;
-	}
-
-	/**
-	 * Remember the items (and where they came from) in a loot event, so a collection-log line landing
-	 * moments later can name the source and draw the right sprite. Bounded by the same window the
-	 * clog/loot dedup already uses; entries expire rather than accumulating.
-	 */
-	void rememberLootForClog(String source, String sourceKind, Collection<ItemStack> items) {
-		if (empty(items)) return;
-		var now = now();
-		synchronized (recentLootIds) {
-			pruneLoot(now);
-			for (var it : items) {
-				if (it == null || it.getId() <= 0) continue;
-				var name = itemName(it.getId());
-				if (!empty(name)) recentLootIds.put(
-						name.toLowerCase(ROOT),
-						new RecentItem(it.getId(), now, source));
-			}
-			if (!empty(source)) {
-				lastLootSource = source;
-				lastLootSourceKind = sourceKind;
-				lastLootSourceAt = now;
-			}
-		}
-	}
-
-	/** Under the recentLootIds lock: forget loot older than the clog window. */
-	void pruneLoot(long now) {
-		recentLootIds.values().removeIf(e -> now - e.at > CLOG_LOOT_DEDUP_MS);
-	}
-
-	/** An item id seen in a recent loot event, with the time it landed and what it fell out of. */
-	@RequiredArgsConstructor
-	static final class RecentItem {
-
-		final int itemId;
-		final long at;
-		/** The loot event this item was actually in — not merely the latest one. */
-		final String source;
-	}
 
 	/**
 	 * True when this loot event is an opened loot key ("Loot Chest"), not a
@@ -2506,18 +2007,6 @@ public class SoulrendPlugin extends Plugin {
 		return name != null && name.toLowerCase().contains("loot key");
 	}
 
-	/**
-	 * Item display name, or "Item {id}" as a fallback. Safe on the client
-	 * thread.
-	 */
-	String itemName(int itemId) {
-		try {
-			var comp = itemManager.getItemComposition(itemId);
-			if (comp != null && comp.getName() != null) return comp.getName();
-		} catch (Exception ignored) {
-		}
-		return "Item " + itemId;
-	}
 
 	/**
 	 * The raid modes the game appends to a base name. A CLOSED SET, deliberately.
@@ -2547,191 +2036,53 @@ public class SoulrendPlugin extends Plugin {
 		return seen.startsWith(want + " ") && RAID_MODE_SUFFIXES.contains(seen.substring(want.length() + 1));
 	}
 
-	/**
-	 * The server's drop knowledge, or null before a config. Read through a method rather than the
-	 * field so every caller sees the same null-safety.
-	 */
-	DropFacts dropFacts() {
-		var cfg = pluginConfig;
-		return cfg != null ? cfg.dropFacts : null;
-	}
-
-	/**
-	 * The kill count to stamp on a drop from {@code source}.
-	 *
-	 * A RAID REPORTS ITS LOOT UNDER THE BASE NAME. RuneLite's loot event says "Tombs of Amascut"
-	 * whichever mode you ran, while the game's kill-count line names the mode — "Your completed Tombs
-	 * of Amascut: Expert Mode count is: 220". Those are different keys, so looking the base name up
-	 * answered with whatever the NORMAL-mode count happened to be, and an Expert drop at 220 was
-	 * posted to Discord as "KC 54". Same shape for CoX Challenge Mode and ToB Hard Mode.
-	 *
-	 * The kill line always precedes the loot, so a recent line naming this source — or any mode of it
-	 * — is the one this drop belongs to. Outside that window nothing recent is claimed and the
-	 * per-name map answers as before, which is what a drop with no kill line (a clue casket, an
-	 * impling) still wants.
-	 */
-	Integer killCountFor(String source) {
-		var cfg = pluginConfig;
-		if (cfg != null && !cfg.showKillCount || source == null) return null;
-		if (lastKcName != null
-				&& now() - lastKcAtMs <= KC_ATTRIBUTION_WINDOW_MS
-				&& kcLineBelongsTo(source, lastKcName)) return lastKcValue;
-		return killCounts.get(source.toLowerCase());
-	}
-
-	/**
-	 * A pet drop waiting on its name before it posts.
-	 *
-	 * <p>The chat line that announces a pet doesn't say WHICH pet — it's the same sentence for a
-	 * Baby mole and a Tangleroot. The only line that names it is the collection-log unlock, which
-	 * follows a tick or two later, so the post waits for it rather than going out as "a pet".
-	 *
-	 * <p>This assumes the pet line lands FIRST, which is the order the game sends them. If it ever
-	 * arrived second the pet would post unnamed and the unlock would post separately — the same two
-	 * posts this code replaces, so the failure mode is the old behaviour rather than a broken one.
-	 */
-	@RequiredArgsConstructor
-	static final class PendingPet {
-
-		final boolean duplicate;
-		/** When the pet line landed — the name is only looked for inside {@link #PET_NAME_WINDOW_MS}. */
-		final long at = now();
-		/** Captured on the client thread when the pet line arrives. */
-		final String rsn;
-		final String source;
-		final String sourceKind;
-		final Integer killCount;
-		String name;
-		/**
-		 * Where it really came from, and the count there — resolvable only once the name is known
-		 * (see DropSource.resolvePetSource). Null until then, and null afterwards for a pet nothing
-		 * can place, which is what makes the post fall back to {@link #source}.
-		 */
-		String resolvedSource;
-		Integer resolvedKc;
-		/** Resolved on the client thread with the collection-log name. */
-		Integer itemId;
-	}
-
-	final Object petLock = new Object();
-	PendingPet pendingPet;
-	/**
-	 * How long the pet post waits for its collection-log line. Long enough to cover the unlock
-	 * landing a tick or two later, short enough that the post still reads as immediate — and short
-	 * enough that it can't swallow an unrelated unlock from the next kill.
-	 *
-	 * <p>Six seconds, not two: with the player's own collection-log line switched off, the clan's copy is
-	 * the one that names it, and it can land a few ticks after the pet line — after a two-second wait
-	 * the pet had already posted as just "pet" and the name went out as a separate unlock.
-	 */
+	/** A short-lived passive observation, never submitted as evidence or used to infer loot source. */
 	static final long PET_NAME_WINDOW_MS = 6_000;
-	/** How long a named pet still claims a line repeating its name (see claimPetName). */
-	static final long PET_RECLAIM_MS = 60_000;
-	PendingPet lastNamedPet;
+	static final class PendingPet {
+		final boolean duplicate;
+		final String rsn;
+		final long at;
+		final int followerBefore;
+		String name;
 
-	// ---- Naming a pet with no chat line to say which ------------------------------------------
-	// The game also shows WHICH pet the moment it lands: a new follower ("being followed"), or a new
-	// pet item in the pack ("sneaking into your backpack"). What was there BEFORE the line is noted, so
-	// a pet already out or already in the bag is never taken for the new one. With a pet out AND a full
-	// pack the new one goes to Probita instead — nothing appears, and the name has to come from a line.
-	int petFollowerBefore = -1;
-	Set<Integer> petPackBefore = emptySet();
-
-	/** Client thread, at the pet line. */
-	void notePetSurroundings() {
-		var follower = client.getFollower();
-		petFollowerBefore = follower == null ? -1 : follower.getIndex();
-		Set<Integer> pack = new HashSet<>();
-		var inv = client.getItemContainer(InventoryID.INV);
-		if (inv != null) for (var it : inv.getItems()) if (it != null && it.getId() > 0) pack.add(it.getId());
-		petPackBefore = pack;
-	}
-
-	/** Client thread, each tick while a pet waits unnamed: name it off a new follower or a new pet item. */
-	void namePetFromSurroundings() {
-		PendingPet pet;
-		synchronized (petLock) {
-			pet = pendingPet;
-		}
-		if (pet == null || pet.name != null || now() - pet.at > PET_NAME_WINDOW_MS) return;
-		var follower = client.getFollower();
-		if (follower != null && follower.getIndex() != petFollowerBefore && follower.getName() != null) {
-			claimPetName(follower.getName());
-			return;
-		}
-		var inv = client.getItemContainer(InventoryID.INV);
-		if (inv == null) return;
-		for (var it : inv.getItems()) {
-			if (it == null || it.getId() <= 0 || petPackBefore.contains(it.getId())) continue;
-			var name = itemManager.getItemComposition(it.getId()).getName();
-			// The pack takes all sorts mid-fight; only a name the pet catalogue knows is the pet.
-			if (name != null && DropSource.petEntry(dropFacts(), name) != null) {
-				claimPetName(name);
-				return;
-			}
+		PendingPet(boolean duplicate, String rsn, long at, int followerBefore) {
+			this.duplicate = duplicate;
+			this.rsn = rsn;
+			this.at = at;
+			this.followerBefore = followerBefore;
 		}
 	}
+	volatile PendingPet pendingPet;
 
-	/**
-	 * Claim a collection-log unlock as the name of the pet we just noticed.
-	 *
-	 * <p>Returns the pet when this line was its name — which tells the caller two different things
-	 * it must not confuse: the unlock is already accounted for (so it is not ALSO a drop), and, if
-	 * that pet is going to be posted, the ordinary collection-log posts should stand down or the
-	 * same pet lands twice, once as 🐾 and once as 📕. A member who only wanted the site feed still
-	 * gets their normal clog post, because for them nothing else is going to mention it.
-	 */
-	PendingPet claimPetName(String itemName) {
-		if (empty(itemName)) return null;
-		PendingPet pet;
-		synchronized (petLock) {
-			// Already named — by the clan's broadcast, a follower, or the other copy of the log line —
-			// or posted a moment ago: a later line naming the SAME pet is that pet, not a new unlock
-			// to post again (the "Pet drop!" + separate "Dom" pair this used to produce).
-			var named = pendingPet != null && pendingPet.name != null ? pendingPet : lastNamedPet;
-			if (named != null && itemName.equalsIgnoreCase(named.name)
-					&& now() - named.at <= PET_RECLAIM_MS) return named;
-			if (pendingPet == null || pendingPet.name != null) return null;
-			pendingPet.name = itemName;
-			pet = pendingPet;
-			lastNamedPet = pet;
-		}
-		// Naming it is also what makes its SOURCE knowable: until now the only candidate was the
-		// last loot the client saw. Resolve once, here, so the clan feed and the Discord post can
-		// never disagree about which boss it came from.
-		var resolved = DropSource.resolvePetSource(dropFacts(), itemName, pet.source, killCounts);
-		synchronized (petLock) {
-			pet.resolvedSource = resolved;
-			pet.resolvedKc = resolved == null ? null
-					: (resolved.equalsIgnoreCase(pet.source) ? pet.killCount : killCountFor(resolved));
-			// ItemManager reads game/cache state: resolve it here, on the chat-event client thread,
-			// rather than two seconds later on our executor.
-			pet.itemId = resolveItemIdByName(itemName);
+	void handlePetDrop(boolean duplicate) {
+		if (!loggedIn() || apiClient == null || !apiClient.isConfigured() || apiClient.isAccountPaused()) return;
+		String rsn = getLocalPlayerName();
+		if (placeholderName(rsn)) return;
+		var follower = client.getFollower();
+		pendingPet = new PendingPet(duplicate, rsn, now(), follower == null ? -1 : follower.getIndex());
+	}
+
+	private PendingPet currentPet() {
+		var pet = pendingPet;
+		if (pet == null) return null;
+		if (!loggedIn() || apiClient == null || !apiClient.isConfigured() || apiClient.isAccountPaused()
+			|| !Rsn.same(pet.rsn, getLocalPlayerName()) || now() - pet.at > PET_NAME_WINDOW_MS) {
+			pendingPet = null;
+			return null;
 		}
 		return pet;
 	}
 
-	/**
-	 * Note a pet drop. The source and kill count are captured NOW — by the time anything is sent the
-	 * player may have moved on, and "from Callisto at 1,204 KC" is the whole story of the drop.
-	 *
-	 * <p>The clan's feed is recorded unconditionally; only the Discord post is gated. They are
-	 * different things: switching off the drops channel is a statement about a channel, not about
-	 * whether the pet happened.
-	 */
-	void handlePetDrop(boolean duplicate) {
-		var src = lootSourceAt(now());
-		var source = src[0];
-		var kc = killCountFor(source);
-		if (!loggedIn() || apiClient == null || !apiClient.isConfigured()) return;
-		var pet = new PendingPet(duplicate, getLocalPlayerName(), source, src[1], kc);
-		notePetSurroundings();
-		synchronized (petLock) {
-			pendingPet = pet;
-		}
-		later(() -> {
-			synchronized (petLock) { if (pendingPet == pet) pendingPet = null; }
-		}, PET_NAME_WINDOW_MS);
+	void claimPetName(String name) {
+		var pet = currentPet();
+		if (pet != null && pet.name == null && name != null && !name.isBlank()) pet.name = name;
+	}
+
+	void namePetFromSurroundings() {
+		var pet = currentPet();
+		if (pet == null || pet.name != null || pet.duplicate) return;
+		var follower = client.getFollower();
+		if (follower != null && follower.getIndex() != pet.followerBefore) claimPetName(follower.getName());
 	}
 
 

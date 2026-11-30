@@ -1,75 +1,28 @@
 package com.soulrend;
 
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 
-/**
- * Several live boards at once, for one character: one rule table carries every board's rules (tile ids
- * are unique across boards), one game event sends one fact the site fans out, completion memory is per
- * board, and pins from different boards sit side by side.
- */
-public class MultiBoardTest
-{
-	private static PluginConfigResponse.HomeBoard board(int eventId)
-	{
-		PluginConfigResponse.HomeBoard b = new PluginConfigResponse.HomeBoard();
-		b.eventId = eventId;
-		return b;
-	}
-
-	@Test
-	public void completionMemoryIsPerBoard()
-	{
-		Set<Integer> seeded = new HashSet<>();
-		PluginConfigResponse cfg = new PluginConfigResponse();
-		cfg.boards = Collections.singletonList(board(1));
-		assertEquals("first look: board 1 absorbed silently", Collections.singleton(1), SoulrendPlugin.freshBoards(seeded, cfg));
-		cfg.boards = Arrays.asList(board(1), board(2));
-		assertEquals("joining board 2 seeds only board 2: board 1 keeps announcing", Collections.singleton(2), SoulrendPlugin.freshBoards(seeded, cfg));
-		assertTrue(SoulrendPlugin.freshBoards(seeded, cfg).isEmpty());
-		cfg.boards = Collections.singletonList(board(2));
-		assertTrue(SoulrendPlugin.freshBoards(seeded, cfg).isEmpty());
-		cfg.boards = Arrays.asList(board(1), board(2));
-		assertEquals("a board that dropped out and came back seeds again", Collections.singleton(1), SoulrendPlugin.freshBoards(seeded, cfg));
-
-		// Which board a completion is on: its tag, else the addressed board.
-		cfg.event = new PluginConfigResponse.EventInfo();
-		cfg.event.id = 1;
-		PluginConfigResponse.CompletedTile mine = new PluginConfigResponse.CompletedTile();
-		PluginConfigResponse.CompletedTile other = new PluginConfigResponse.CompletedTile();
-		other.board = board(2);
-		assertEquals(1, SoulrendPlugin.boardOf(cfg, mine));
-		assertEquals(2, SoulrendPlugin.boardOf(cfg, other));
-		assertTrue(cfg.live(2));
-		assertFalse(cfg.live(3));
-	}
-
-	@Test
-	public void pinsFromTwoBoardsSitSideBySide()
-	{
-		TileTracker.Widget a = new TileTracker.Widget(0, 11, (id, site) -> site);
-		a.event = 1;
-		TileTracker.Widget b = new TileTracker.Widget(1, 22, (id, site) -> site);
-		b.event = 2;
-		String saved = TileTracker.format(Arrays.asList(a, b));
-		assertEquals("1:11;2:22", saved);
-		Map<Integer, Integer> back = new LinkedHashMap<>();
-		back.put(11, 1);
-		back.put(22, 2);
-		assertEquals(back, TileTracker.parse(saved));
-		// One board's pins as they used to be saved still restore.
-		Map<Integer, Integer> old = new LinkedHashMap<>();
-		old.put(3, 5);
-		old.put(4, 5);
-		assertEquals(old, TileTracker.parse("5:3,4"));
-	}
-
+/** Native pins from distinct events are stored independently. */
+public class MultiBoardTest {
+    @Test
+    public void pinsFromTwoBoardsSitSideBySide() {
+        TileTracker.Widget a = new TileTracker.Widget(0, 11, (id, site) -> site);
+        a.event = 1;
+        TileTracker.Widget b = new TileTracker.Widget(1, 22, (id, site) -> site);
+        b.event = 2;
+        String saved = TileTracker.format(Arrays.asList(a, b));
+        assertEquals("1:11;2:22", saved);
+        Map<Integer, Integer> back = new LinkedHashMap<>();
+        back.put(11, 1);
+        back.put(22, 2);
+        assertEquals(back, TileTracker.parse(saved));
+        Map<Integer, Integer> old = new LinkedHashMap<>();
+        old.put(3, 5);
+        old.put(4, 5);
+        assertEquals(old, TileTracker.parse("5:3,4"));
+    }
 }

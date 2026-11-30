@@ -71,7 +71,7 @@ public class InjectionSmokeTest
 
 		// A resolved native data source has no active event or pins before sign-in.
 		var sidebar = (SoulrendSidebarDataSource) sds;
-		assertTrue(sidebar.activeEventId() == 0);
+		assertTrue(!sidebar.canTrackTiles(1, false));
 		assertTrue(sidebar.pinnedTiles(0).isEmpty());
 	}
 }

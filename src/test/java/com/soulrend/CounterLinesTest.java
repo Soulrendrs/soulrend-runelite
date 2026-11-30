@@ -56,14 +56,4 @@ public class CounterLinesTest
 		assertFalse(p.matcher("You have crafted 12 golems on Wyrmscraig.").find());
 	}
 
-	@Test
-	public void counterNamesSurviveTheKillIndex()
-	{
-		// The kill index drops a trailing "(...)" (wiki qualifier); a counter name with one would never match.
-		for (String n : new String[]{SoulrendPlugin.GOTR_SEARCHES, SoulrendPlugin.GOTR_ELEMENTAL, SoulrendPlugin.GOTR_CATALYTIC,
-			SoulrendPlugin.GOTR_ENERGY_TOTAL, SoulrendPlugin.VALE_RESEARCH, SoulrendPlugin.SUNSTONE_GOLEMS})
-		{
-			assertEquals(n, DropSource.inGameNpcName(n));
-		}
-	}
 }

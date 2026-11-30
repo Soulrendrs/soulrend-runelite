@@ -194,7 +194,7 @@ public class TileTracker {
 
 	/** Pin or unpin. */
 	synchronized void toggle(int eventId, int tileId) {
-		if (!TileNotes.pinnable(tileId)) return; // a cap counter's virtual entry is never pinned
+		if (tileId <= 0) return; // only actual objective IDs are pinnable
 		if (isPinned(eventId, tileId)) hide(removePin(tileId));
 		else {
 			if (pins.size() >= MAX_PINS) {
