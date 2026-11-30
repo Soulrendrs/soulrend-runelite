@@ -279,6 +279,7 @@ public class BingoApiClient {
     static final class EventSummary {
         int id;
         long start_at_epoch;
+        Long board_release_at_epoch;
         Long prize_pool_gp;
         String name, status, team, buy_in_amount;
         boolean allow_outside_clan;
@@ -311,7 +312,10 @@ public class BingoApiClient {
     }
     static final class PrestartTile {
         int id, number;
-        public String toString() { return "Board position #" + number; }
+        String name;
+        public String toString() {
+            return name == null || name.isBlank() ? "Board position #" + number : "#" + number + " · " + Ui.plainText(name);
+        }
     }
     static final class TeamBoard {
         long start_at_epoch;
@@ -1106,7 +1110,8 @@ public class BingoApiClient {
                 p.canonical = true;
                 p.phase = "upcoming";
                 p.tileId = tile.id;
-                p.label = "Board position #" + tile.number;
+                p.label = tile.toString();
+                p.planningReleased = tile.name != null && !tile.name.isBlank();
                 p.startsAt = java.time.Instant.ofEpochSecond(board.start_at_epoch).toString();
                 return p;
             }

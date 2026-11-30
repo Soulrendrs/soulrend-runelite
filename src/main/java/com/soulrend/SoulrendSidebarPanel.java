@@ -889,6 +889,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                 eventCountdown = left(small("", BINGO_GOLD));
                                 updateEventCountdown();
                                 hero.add(eventCountdown);
+                                if (e.board_release_at_epoch != null && e.board_release_at_epoch > 0) {
+                                    String releaseTime = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
+                                        .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(e.board_release_at_epoch));
+                                    hero.add(boardText("Board release: " + releaseTime, SMALL, BINGO_TEXT));
+                                }
                             }
                             if (e.prize_pool_gp != null) hero.add(boardText("Prize pool: "
                                 + java.text.NumberFormat.getIntegerInstance().format(e.prize_pool_gp) + " GP", SMALL, BINGO_GOLD));
@@ -945,7 +950,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     && !board.prestart_tiles.isEmpty() && data.canTrackTiles(event.id, true)) {
                                 var prestart = bingoCard(BINGO_GOLD);
                                 prestart.add(boardText("Pin a board position", BOLD, WHITE));
-                                prestart.add(boardText("Objective names remain hidden. Pins update when the position becomes playable.", SMALL, BINGO_TEXT));
+                                boolean released = board.prestart_tiles.stream().anyMatch(tile -> tile != null && tile.name != null && !tile.name.isBlank());
+                                prestart.add(boardText(released ? "Released objectives can be pinned for planning. No credit before start."
+                                    : "Objective names remain hidden until the board is released.", SMALL, BINGO_TEXT));
                                 var positions = new JComboBox<BingoApiClient.PrestartTile>(
                                     board.prestart_tiles.toArray(new BingoApiClient.PrestartTile[0]));
                                 prestart.add(left(capH(positions)));

@@ -68,4 +68,24 @@ public class SoulrendTrackerProjectionTest {
         assertSame(TileTracker.Progress.GONE, BingoApiClient.trackerProjection(board, 10));
         assertNull(BingoApiClient.trackerProjection(null, 9));
     }
+
+    @Test public void releasedPrestartPinShowsNameButNoProgress() {
+        var board = new BingoApiClient.TeamBoard();
+        board.tiles = java.util.List.of();
+        board.start_at_epoch = 1800000000L;
+        var tile = new BingoApiClient.PrestartTile();
+        tile.id = 41;
+        tile.number = 2;
+        board.prestart_tiles = java.util.List.of(tile);
+        var hidden = BingoApiClient.trackerProjection(board, 41);
+        assertEquals("Board position #2", hidden.label);
+        assertFalse(hidden.planningReleased);
+        tile.name = "Vorkath kills";
+        var released = BingoApiClient.trackerProjection(board, 41);
+        assertEquals("#2 · Vorkath kills", released.label);
+        assertEquals("upcoming", released.phase);
+        assertTrue(released.planningReleased);
+        assertNull(released.teams);
+        assertEquals(0L, released.goal);
+    }
 }
