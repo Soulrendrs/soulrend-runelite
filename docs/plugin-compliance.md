@@ -280,3 +280,18 @@ Evidence snapshots and in-flight callbacks now also carry an in-memory invalidat
 ### Wave 5C — retire the local Anvil scoring engine
 
 Removed the unreachable RuleEngine, its synthetic acquisition credits, parallel kill/value/gain/CA/timed projections, legacy completion notification path, and the unused chest/bag reconciliation path. The native AutomaticEvidence rules and per-NPC correlation are unchanged; local session XP/KC/activity observations and native completion/pin notifications remain. Passive pet name observation and acquisition parser fixtures remain; chat-only drops, guaranteed award items, inferred duplicates and unverified chest gains are manual-proof cases, not synthetic NPC loot. Deleted tests specific to the retired wire facts and rule engine; native objective, multi-event, evidence, completion and transport tests remain. This is not a new detector or automatic-coverage claim.
+
+
+### Wave 5C — remove legacy configuration and finalize native boundaries
+
+The old config projection, legacy sidebar and tracker adapters, inferred drop-source and duplicate classifiers, local level rules and unused activity/chat/PB/raid/clipboard helpers have been removed. Passive local pet acquisition observation remains scoped to the logged-in character with a six-second expiry; it does not submit evidence. No historical synthetic acquisition credit is restored. The native evidence and authenticated board contracts remain authoritative. Both delayed NPC item and kill observations retain their original authorized snapshot and capture time; a changed snapshot drops the fallback. The per-signal correlation lists are bounded. Source and packaged class guards reject the retired classes.
+
+### Release acceptance checklist (supersedes earlier outstanding cleanup notes)
+
+- Project CI: verify the exact final commit's Java 11 compile, unit tests, source isolation, license, packaged bytecode and exact resource checks. Keep all four owner-authorized WAVs and upstream license.
+- Supported native observations: NPC loot and kills, supported reward-window items, capability-gated gathering/CA/combat, with website XP/KC verification. Unsupported or ambiguous acquisitions, deathless and unverified activity uploads remain manual. No additional detector is enabled by this cleanup.
+- Real RuneLite: verify device pairing, opt-in and disabled evidence, logout/hop, character and token changes, pause, consent withdrawal, normal/resizable/scaled chat and private-message redaction, server/client NPC correlation, completion sound settings, multiple event boards and reconnection/polling fallback. Inspect actual stored and received screenshots and timestamps.
+- Website/proxy: complete the linked Wave 5B acceptance checklist, including authenticated WebSocket, cache isolation, TLS and request/log configuration. Confirm server proof and historical local-file retention policy; do not infer secure erasure from local deletion.
+- Official review: consult the current [Plugin Hub instructions](https://github.com/runelite/plugin-hub) and [rejected feature list](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). Run the official packager/verifier, address any findings and submit the exact reviewed immutable revision only with owner authorization. Project guard results are not official RuneLite or Jagex approval.
+
+No production deployment or Hub submission is part of this integration.
