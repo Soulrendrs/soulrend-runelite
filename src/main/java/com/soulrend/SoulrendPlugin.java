@@ -141,12 +141,6 @@ public class SoulrendPlugin extends Plugin {
 	// ── OUTAGE RESILIENCE ─────────────────────────────────────────────────────────────────────
 	/** The last config poll failed to reach the site (down, slow, 5xx) — the next success is a recovery. */
 
-	// The last thing we landed a hit on, and when.
-	volatile String lastCombatTarget;
-	volatile long lastCombatTargetAt;
-	// Who is attacking US, which is a different question from what we are attacking and the only one
-	// a death should be answered with. See DeathAttribution.
-	final DeathAttribution deathAttribution = new DeathAttribution();
 
 	ScheduledExecutorService executor;
 	// The startup retries and the 30s loop, cancelled explicitly on shutdown.
@@ -1417,9 +1411,6 @@ public class SoulrendPlugin extends Plugin {
 			// Next login gets its one line back: "it ran and agreed with the site" is worth saying
 			// once per session, and only once.
 			recentClogUnlocks.clear();
-			// Nothing is attacking a logged-out player, and whatever was is not attacking the next
-			// account either.
-			deathAttribution.clear();
 			// "Already announced" is per account: an alt's first of the same task or quest is news.
 			notifiedCaTasks.clear();
 			announcedQuests.clear();
@@ -1934,67 +1925,6 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-	/**
-	 * Something acquired or dropped us as its target.
-	 *
-	 * <p>The only attribution the client offers for incoming damage: a hitsplat says how much and
-	 * what type, never who. Keeping the set of things currently on us is what lets a death name the
-	 * thing that killed it rather than the thing it was killing (DeathAttribution).
-	 */
-	@Subscribe
-	void onInteractingChanged(InteractingChanged event) {
-		if (BingoApiClient.productionMode()) return; // inherited functionality is not part of Soulrend bingo
-		var source = event.getSource();
-		if (source == null || source == client.getLocalPlayer()) return; // our own target changing is the other question entirely
-		var name = source.getName();
-		if (name == null || name.isEmpty()) return;
-		// A follower targets its owner to follow them. That is not an attack, but without this
-		// distinction the pet can become the newest candidate and be named after unrelated damage.
-		if (source == client.getFollower()) {
-			deathAttribution.stoppedTargetingUs(name);
-			return;
-		}
-		if (event.getTarget() == client.getLocalPlayer()) deathAttribution.targetedUs(name, source instanceof Player, now());
-		else deathAttribution.stoppedTargetingUs(name);
-	}
-
-	/** An NPC that despawns while on us never "stops targeting" us: drop it, or a Kephri scarab is blamed at Zebak. */
-	@Subscribe
-	void onNpcDespawned(NpcDespawned event) {
-		if (BingoApiClient.productionMode()) return; // inherited functionality is not part of Soulrend bingo
-		var npc = event.getNpc();
-		if (npc.getInteracting() == client.getLocalPlayer()) deathAttribution.stoppedTargetingUs(npc.getName());
-	}
-
-	@Subscribe
-	void onHitsplatApplied(HitsplatApplied event) {
-		if (BingoApiClient.productionMode()) return; // inherited functionality is not part of Soulrend bingo
-		var ourHit = event.getHitsplat();
-		var actor = event.getActor();
-		var self = client.getLocalPlayer();
-		// Damage TAKEN — the clock a death is attributed against. ANY hit landing on us counts: the
-		// game draws damage we take with the "me" hitsplats and poison / venom / disease with their
-		// own, so testing isOthers() (damage by another player) missed nearly every hit and every
-		// poison tick, and deaths went out with no killer ("Died" to a Hydra that poisoned us). A
-		// mechanic with nobody behind it counts too: the point is when we were last hurt, and whether
-		// anything had us targeted at the time is decided at death. Heals aren't damage.
-		if (ourHit != null && ourHit.getAmount() > 0 && ourHit.getHitsplatType() != HitsplatID.HEAL
-				&& actor == self) deathAttribution.tookDamage(now());
-		// Biggest hit of the event — a recap superlative, so it counts every hit we land on anything,
-		// NPC, without retaining an opponent name.
-		if (ourHit != null && ourHit.isMine() && ourHit.getAmount() > 0) {
-			// Remember WHAT we're fighting, which a death is later attributed against. One field
-			// write per landed hit.
-			if (actor instanceof NPC && actor != self) {
-				var tname = actor.getName();
-				if (tname != null && !tname.isEmpty()) {
-					lastCombatTarget = tname;
-					lastCombatTargetAt = now();
-				}
-			}
-		}
-
-	}
 
 	/** Legacy mission notices use the fixed local cue, never imported files or game sound APIs. */
 	void playMissionSound(boolean claimed) {
@@ -3612,49 +3542,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/**
-	 * Note a death, and what killed us.
-	 *
-	 * <p>The killer is inferred from what had us TARGETED when we last took damage, not from what we
-	 * were hitting — see DeathAttribution for why the client cannot simply be asked, and for what
-	 * the difference looked like in the feed ("died to Jug"). What we were fighting is still used,
-	 * but only to break a tie between several things attacking us at once.
-	 *
-	 * <p>Null when nothing had us targeted, which is a mechanic or a fall, and the feed then says
-	 * only that someone died. A death with no killer is a smaller story than one with the wrong.
-	 */
-	@RequiredArgsConstructor
-	static final class AttributedDeath {
-		final String source;
-		final String sourceKind;
-		/** Players that had us targeted (the death post's pile-on). */
-		final int pile;
-	}
-
-	/** Resolve one death once, so the Feed and Discord cannot disagree about what killed us. */
-	AttributedDeath resolveDeathSource() {
-		var now = now();
-		var fighting = lastCombatTarget != null && now - lastCombatTargetAt <= DEATH_ATTRIBUTION_MS ? lastCombatTarget : null;
-		var killer = deathAttribution.killer(fighting, now);
-		// Breadcrumb so client.log can explain an attribution that looks odd: how many things had us
-		// and which one we picked, next to what we were hitting.
-		log.info("Death: {} ({} attackers, fighting {})",
-				killer, deathAttribution.attackerCount(), fighting);
-		// Nothing had us targeted, yet we were mid-fight: some bosses never show as targeting you
-		// (Alchemical Hydra), and a mechanic has nobody behind it. Send what we were fighting, marked as
-		// a guess; the site keeps it only when it's a boss, so "died to Jug" can't come back.
-		var sourceKind = deathAttribution.isPlayer(killer) ? "player" : "npc";
-		if (killer == null && fighting != null) {
-			killer = fighting;
-			sourceKind = "fought";
-		}
-		int pile = deathAttribution.players(now);
-		// The fight is over: whatever had us targeted has no claim on the next one. Cleared here
-		// rather than waiting for each attacker to drop us, which an instance tear-down never
-		// reports — a stale attacker would otherwise be the prime suspect for the next death.
-		deathAttribution.clear();
-		return new AttributedDeath(killer, sourceKind, pile);
-	}
 
 
 
