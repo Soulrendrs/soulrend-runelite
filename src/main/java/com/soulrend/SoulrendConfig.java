@@ -40,17 +40,6 @@ public interface SoulrendConfig extends Config {
 	// ---- Bingo ----
 
 	@ConfigItem(
-		keyName = "showOverlay",
-		name = "Show Overlay",
-		description = "Show the date verification overlay on screen.",
-		position = 2,
-		section = "bingoSection"
-	)
-	default boolean showOverlay() {
-		return true;
-	}
-
-	@ConfigItem(
 		keyName = "teamCompletionBanner",
 		name = "Team completion popups",
 		description = "Show a popup when a teammate progresses or completes a tile.",

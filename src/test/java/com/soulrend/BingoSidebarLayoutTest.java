@@ -41,7 +41,7 @@ public class BingoSidebarLayoutTest {
     @Test
     public void lastObjectiveScrollsIntoViewInTheWrappedSidebar() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            var data = new SoulrendSidebarDataSource(() -> null, null);
+            var data = new SoulrendSidebarDataSource(null);
             var sidebar = new SoulrendSidebarPanel(data, null, null, null, null, null, null);
             var list = Ui.column();
             JButton last = null;

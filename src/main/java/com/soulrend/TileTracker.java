@@ -194,7 +194,7 @@ public class TileTracker {
 
 	/** Pin or unpin. */
 	synchronized void toggle(int eventId, int tileId) {
-		if (!TileNotes.pinnable(tileId)) return; // a cap counter's virtual entry is never pinned
+		if (tileId <= 0) return; // only actual objective IDs are pinnable
 		if (isPinned(eventId, tileId)) hide(removePin(tileId));
 		else {
 			if (pins.size() >= MAX_PINS) {
@@ -437,7 +437,6 @@ public class TileTracker {
 		}
 
 		public Dimension render(Graphics2D graphics) {
-			if (SoulrendPlugin.capturing) return null;
 			var shown = drawn; // no lock on the frame path
 			for (int i = 0; i < shown.size(); i++) {
 				if (i > 0) panelComponent.getChildren().add(GAP);
@@ -555,7 +554,6 @@ public class TileTracker {
 		}
 
 		public Dimension render(Graphics2D graphics) {
-			if (SoulrendPlugin.capturing) return null;
 			drawInto(panelComponent, false);
 			return super.render(graphics);
 		}

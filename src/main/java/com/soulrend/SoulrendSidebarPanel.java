@@ -417,7 +417,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		if (token == null || token.isBlank()
 			|| !token.equals(configManager.getConfiguration("soulrendbingo", "playerToken"))) return;
 		configManager.setConfiguration("soulrendbingo", "automaticEvidence", false);
-		configManager.setConfiguration("soulrendbingo", EvidenceConsent.KEY, EvidenceConsent.marker(token));
+		configManager.setConfiguration("soulrendbingo", EvidenceConsent.KEY, EvidenceConsent.freshMarker(token));
 		if (enable && EvidenceConsent.reviewed(token, configManager.getConfiguration("soulrendbingo", EvidenceConsent.KEY)))
 			configManager.setConfiguration("soulrendbingo", "automaticEvidence", true);
 	}

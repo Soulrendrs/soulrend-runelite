@@ -167,4 +167,97 @@ public class DiskFilesTest
         assertNull(store.readScreenshot(old));
         assertEquals(2, (int) store.readScreenshot(current)[0]);
     }
+    @Test
+    public void agedNativeOrphansAndCorruptMetadataExpireWithoutTouchingOtherFiles() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var dir = store.dir();
+        var proof = nativeProof(7);
+        String base = PendingSubmissionStore.captureBase(proof);
+        dir.joinSegment(base + ".jpg").write(new byte[]{1});
+        dir.joinSegment(base + ".json").write("{");
+        dir.joinSegment(base + ".png.tmp").write(new byte[]{2});
+        dir.joinSegment("manual.jpg").write(new byte[]{3});
+        var old = java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - PendingSubmissionStore.MAX_AGE_MS - 1000);
+        for (String name : List.of(base + ".jpg", base + ".json", base + ".png.tmp", "manual.jpg")) {
+            Files.setLastModifiedTime(tmp.resolve("pending").resolve(name), old);
+        }
+        var recent = PendingSubmissionStore.captureBase(nativeProof(8));
+        dir.joinSegment(recent + ".jpg").write(new byte[]{4});
+        assertTrue(store.loadAll().isEmpty());
+        assertTrue(!dir.joinSegment(base + ".jpg").exists());
+        assertTrue(!dir.joinSegment(base + ".json").exists());
+        assertTrue(!dir.joinSegment(base + ".png.tmp").exists());
+        assertTrue(dir.joinSegment("manual.jpg").exists());
+        assertTrue(dir.joinSegment(recent + ".jpg").exists());
+    }
+
+    @Test
+    public void oversizedQueueFilesAreNotReadOrSaved() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var proof = nativeProof(7);
+        assertNull(store.save(proof, new byte[PendingSubmissionStore.MAX_SCREENSHOT_BYTES + 1]));
+        String base = store.save(proof, new byte[]{1});
+        assertNotNull(base);
+        store.dir().joinSegment(proof.screenshotFile).write(new byte[PendingSubmissionStore.MAX_SCREENSHOT_BYTES + 1]);
+        assertNull(store.readScreenshot(proof));
+        store.dir().joinSegment(base + ".json").write(new byte[PendingSubmissionStore.MAX_METADATA_BYTES + 1]);
+        assertTrue(store.loadAll().isEmpty());
+    }
+
+    @Test
+    public void fullQueueRejectsNewCaptureWithoutEvictingExistingFiles() throws Exception {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var first = nativeProof(7);
+        assertNotNull(store.save(first, new byte[]{1}));
+        var dir = store.dir();
+        for (int i = 2; i < PendingSubmissionStore.MAX_NATIVE_FILES; i++) {
+            String base = PendingSubmissionStore.captureBase(nativeProof(i + 10));
+            dir.joinSegment(base + ".jpg").write(new byte[]{2});
+        }
+        assertNull(store.save(nativeProof(8), new byte[]{3}));
+        assertNotNull(store.readScreenshot(first));
+    }
+
+    @Test
+    public void withdrawalRemovesOnlyMatchingSessionAndObsoleteConsent() {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var old = nativeProof(7);
+        old.consentMarker = EvidenceConsent.freshMarker("test-token");
+        var current = nativeProof(8);
+        current.consentMarker = EvidenceConsent.freshMarker("test-token");
+        var other = nativeProof(9);
+        other.runeliteSession = DiskFiles.fingerprint("other-token");
+        other.consentMarker = EvidenceConsent.freshMarker("other-token");
+        assertNotNull(store.save(old, new byte[]{1}));
+        assertNotNull(store.save(current, new byte[]{2}));
+        assertNotNull(store.save(other, new byte[]{3}));
+        store.discardUnauthorized(current.runeliteSession, current.consentMarker);
+        assertNull(store.readScreenshot(old));
+        assertNotNull(store.readScreenshot(current));
+        assertNotNull(store.readScreenshot(other));
+        store.discardUnauthorized(current.runeliteSession, null);
+        assertNull(store.readScreenshot(current));
+        assertNotNull(store.readScreenshot(other));
+    }
+    @Test
+    public void characterOptOutOnlyDiscardsMatchingDeviceAndCharacter() {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var optedOut = nativeProof(7);
+        var otherCharacter = nativeProof(8);
+        otherCharacter.capturedRsn = "Other";
+        var otherDevice = nativeProof(9);
+        otherDevice.runeliteSession = DiskFiles.fingerprint("other-token");
+        assertNotNull(store.save(optedOut, new byte[]{1}));
+        assertNotNull(store.save(otherCharacter, new byte[]{2}));
+        assertNotNull(store.save(otherDevice, new byte[]{3}));
+        store.discardCharacter(optedOut.runeliteSession, optedOut.capturedRsn);
+        assertNull(store.readScreenshot(optedOut));
+        assertNotNull(store.readScreenshot(otherCharacter));
+        assertNotNull(store.readScreenshot(otherDevice));
+    }
 }

@@ -16,14 +16,18 @@ import java.util.List;
  */
 final class NpcKillEvidenceSignals {
     private static final int PAIR_WINDOW_TICKS = 2;
+    private static final int MAX_SIGNALS = 256;
 
     private static final class Signal {
         final int id;
         final int tick;
 
-        Signal(int id, int tick) {
+        final Runnable fallback;
+
+        Signal(int id, int tick, Runnable fallback) {
             this.id = id;
             this.tick = tick;
+            this.fallback = fallback;
         }
     }
 
@@ -35,33 +39,33 @@ final class NpcKillEvidenceSignals {
      * @return whether this server kill still needs credit; false when the exact
      * same NPC was already credited through a delayed client fallback.
      */
-    boolean server(int npcId, int tick) {
+    synchronized boolean server(int npcId, int tick) {
         if (npcId <= 0) return false;
         if (take(creditedClients, npcId, tick)) return false;
         if (!take(pendingClients, npcId, tick)) {
-            unmatchedServers.add(new Signal(npcId, tick));
+            add(unmatchedServers, new Signal(npcId, tick, null));
         }
         return true;
     }
 
-    void client(int npcId, int tick) {
+    synchronized void client(int npcId, int tick, Runnable fallback) {
         if (npcId <= 0) return;
-        if (!take(unmatchedServers, npcId, tick)) {
-            pendingClients.add(new Signal(npcId, tick));
+        if (!take(unmatchedServers, npcId, tick) && fallback != null) {
+            add(pendingClients, new Signal(npcId, tick, fallback));
         }
     }
 
     /** Credit only client loot events for which a server counterpart never arrived. */
-    List<Integer> expire(int tick) {
-        List<Integer> fallback = new ArrayList<>();
+    synchronized List<Runnable> expire(int tick) {
+        List<Runnable> fallback = new ArrayList<>();
         Iterator<Signal> it = pendingClients.iterator();
         while (it.hasNext()) {
             Signal signal = it.next();
             if (tick < signal.tick) {
                 it.remove(); // new game session / reset game clock
             } else if (tick - signal.tick >= PAIR_WINDOW_TICKS) {
-                fallback.add(signal.id);
-                creditedClients.add(new Signal(signal.id, tick));
+                fallback.add(signal.fallback);
+                add(creditedClients, new Signal(signal.id, tick, null));
                 it.remove();
             }
         }
@@ -72,16 +76,21 @@ final class NpcKillEvidenceSignals {
         return fallback;
     }
 
-    void clear() {
+    synchronized void clear() {
         pendingClients.clear();
         unmatchedServers.clear();
         creditedClients.clear();
     }
 
+    private static void add(List<Signal> signals, Signal signal) {
+        if (signals.size() >= MAX_SIGNALS) signals.remove(0);
+        signals.add(signal);
+    }
+
     private static boolean take(List<Signal> signals, int npcId, int tick) {
         for (int i = 0; i < signals.size(); i++) {
             Signal signal = signals.get(i);
-            if (signal.id == npcId && Math.abs((long) tick - signal.tick) <= PAIR_WINDOW_TICKS) {
+            if (signal.id == npcId && tick >= signal.tick && (long) tick - signal.tick <= PAIR_WINDOW_TICKS) {
                 signals.remove(i);
                 return true;
             }

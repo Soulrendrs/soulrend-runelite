@@ -73,6 +73,8 @@ public class PushSocketTest
         FakeSocket first = api.opened.get(0);
         push.onMessage(first, "{\"t\":\"invalidate\"}");
         assertTrue(heard.isEmpty());
+        push.onMessage(first, " ".repeat(PushSocket.MAX_MESSAGE_CHARS) + "{\"t\":\"hello\"}");
+        assertFalse(push.live());
         push.onMessage(first, "{\"t\":\"hello\"}");
         push.onMessage(first, "{\"t\":\"feed\"}");
         push.onMessage(first, "{\"t\":\"invalidate\",\"team\":99}");

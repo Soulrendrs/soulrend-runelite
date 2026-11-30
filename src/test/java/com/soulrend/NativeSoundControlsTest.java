@@ -12,7 +12,7 @@ public class NativeSoundControlsTest {
     @Test public void allFourBundledCuesRemainAvailable() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             SoulrendSidebarPanel panel = new SoulrendSidebarPanel(
-                new SoulrendSidebarDataSource(() -> null, null), null, null, null, null, null, null);
+                new SoulrendSidebarDataSource(null), null, null, null, null, null, null);
             JPanel controls = panel.buildBingoSoundControls();
             for (String cue : new String[]{"My progress", "Teammate progress", "BINGOOOOO!", "Team bingo complete"})
                 assertTrue(cue, hasButton(controls, "Preview: " + cue));

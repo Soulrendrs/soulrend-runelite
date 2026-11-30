@@ -20,7 +20,8 @@ final class EvidenceFramePrivacy {
             double sx = frame.getWidth() / (double) canvasWidth;
             double sy = frame.getHeight() / (double) canvasHeight;
             for (Rectangle r : masks) {
-                if (r.width <= 0 || r.height <= 0) return null;
+                if (r.width <= 0 || r.height <= 0 || r.x >= canvasWidth || r.y >= canvasHeight
+                    || (long) r.x + r.width <= 0 || (long) r.y + r.height <= 0) return null;
                 int x = (int) Math.floor(r.x * sx), y = (int) Math.floor(r.y * sy);
                 int right = (int) Math.ceil((r.x + (double) r.width) * sx);
                 int bottom = (int) Math.ceil((r.y + (double) r.height) * sy);

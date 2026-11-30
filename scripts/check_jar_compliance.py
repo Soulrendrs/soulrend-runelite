@@ -8,6 +8,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "com/soulrend/"
+RETIRED = {"RuleEngine", "PluginConfigResponse", "LevelRules", "TileNotes", "DropSource", "DuplicateInference", "ActivityStats", "ChatCredits", "Clipboards", "PersonalBestParser", "PersonalBests", "RaidGates"}
 REQUIRED = {
     "META-INF/LICENSE-Anvil.txt",
     PACKAGE + "SoulrendPlugin.class",
@@ -16,6 +17,12 @@ REQUIRED = {
     *(PACKAGE + "sounds/" + name for name in (
         "soulrend-teammate-progress.wav", "soulrend-personal-progress.wav",
         "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav")),
+}
+# Every shipped non-class entry must be explicitly reviewed, and match source bytes.
+RESOURCES = (REQUIRED - {PACKAGE + "SoulrendPlugin.class"}) | {
+    PACKAGE + "chat-patterns.json",
+    PACKAGE + "clog_banner.png",
+    PACKAGE + "sounds/README.md",
 }
 # Match resolved constant-pool member references, including lambda method handles.
 # Byte arrays, in-memory streams and IOException are not filesystem access.
@@ -47,11 +54,25 @@ def main(path):
             errors.append("Missing packaged resource: " + missing)
         if "META-INF/LICENSE-Anvil.txt" in names and jar.read("META-INF/LICENSE-Anvil.txt") != (ROOT / "LICENSE").read_bytes():
             errors.append("Packaged upstream license differs from repository LICENSE")
+        packaged_resources = {
+            name for name in names
+            if not name.endswith(("/", ".class")) and name != "META-INF/MANIFEST.MF"
+        }
+        for name in sorted(packaged_resources - RESOURCES):
+            errors.append("Unexpected packaged resource: " + name)
+        for name in sorted(RESOURCES):
+            source = ROOT / "src/main/resources" / name
+            if name not in packaged_resources or not source.is_file():
+                errors.append("Missing reviewed resource: " + name)
+            elif jar.read(name) != source.read_bytes():
+                errors.append("Packaged resource differs from reviewed source: " + name)
         classes = []
         for name in names:
             if name.endswith(".class"):
                 if not name.startswith(PACKAGE) or name.startswith(PACKAGE + "scenario/"):
                     errors.append("Unexpected bundled class: " + name)
+                if name.startswith(PACKAGE) and name[len(PACKAGE):-6].split("$", 1)[0] in RETIRED:
+                    errors.append("Retired class packaged: " + name)
                 classes.append(name[:-6].replace("/", "."))
                 header = jar.read(name)[:8]
                 if len(header) != 8 or header[:4] != b"\xca\xfe\xba\xbe" or int.from_bytes(header[6:8], "big") > 55:
@@ -83,7 +104,7 @@ def main(path):
     if errors:
         print("\n".join(sorted(set(errors))), file=sys.stderr)
         return 1
-    print(f"PASS: {len(classes)} compiled classes; Java 11, targeted forbidden references, package isolation and required resources")
+    print(f"PASS: {len(classes)} compiled classes; Java 11, targeted forbidden references, package isolation and exact reviewed resource bytes")
     return 0
 
 if __name__ == "__main__":

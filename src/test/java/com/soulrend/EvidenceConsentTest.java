@@ -20,4 +20,20 @@ public class EvidenceConsentTest {
         assertFalse(EvidenceConsent.enabled(true, null, null));
         assertNotEquals("token-a", marker);
     }
+
+    @Test public void withdrawnConsentCannotReviveEarlierQueueOnReenable() {
+        String token = "token-a";
+        String session = EvidenceConsent.marker(token);
+        String first = EvidenceConsent.freshMarker(token);
+        String next = EvidenceConsent.freshMarker(token);
+        assertNotEquals(first, next);
+        assertTrue(EvidenceConsent.enabled(true, token, first));
+        assertTrue(EvidenceConsent.enabled(true, token, next));
+        assertFalse(EvidenceConsent.enabled(true, "token-b", next));
+        assertTrue(EvidenceConsent.permitsPending(session, session, null));
+        assertTrue(EvidenceConsent.permitsPending(session, first, first));
+        assertFalse(EvidenceConsent.permitsPending(session, next, first));
+        assertFalse(EvidenceConsent.permitsPending(session, next, null));
+        assertFalse(EvidenceConsent.permitsPending(session, null, first));
+    }
 }

@@ -227,3 +227,71 @@ All four bundled WAVs remain in scope; the owner confirms redistribution rights.
 Removed the dormant player-spawn/scene roster and inferred party-death bookkeeping. Aggregate raid party-size reads remain local; automatic deathless completion is not authorized by the native contract. The native supported completion parser remains unchanged.
 
 Native NPC item observations now pair server and client signals one-for-one by NPC ID within two ticks instead of using the session-wide flag. Server observations win; independent same-tick server kills remain independent. Delayed client-only observations retain the original timestamp and rule snapshot and are dropped if the authorization snapshot changes. Queue resets cover character/logout/hop, token and evidence consent changes, and pause. Pairing by NPC ID is conservative: ambiguous same-NPC events can be suppressed, and delayed proof framing requires live acceptance. No new loot-source classification is introduced. Unsupported pet, guaranteed award and chat-only acquisitions still require a separately reviewed native contract or manual proof. No release approval implied.
+
+
+## Wave 5C — native evidence privacy (2026-11-30)
+
+Wave 5A #84 merged at 3d2168d; website Wave 5B #432/#435 merged at fa0db21.
+The [website handoff](https://github.com/Soulrendrs/soulrend-bingos/blob/main/docs/wave5b-security-privacy.md)
+remains the authority for backend and proxy verification. The official rejected-feature list
+was updated 2026-11-29; refer to its current revision and Plugin Hub review guidance.
+
+- Native automatic queue metadata and image reads/writes are individually bounded
+  (256 KiB and 16 MiB). Exact native capture filenames, including incomplete
+  temporary writes, expire after seven days by modification time, even when
+  automatic evidence is disabled. Recent partial writes are not deleted on
+  sight; recognizable expired historical pairs are still pruned. Unknown
+  historical/manual files are not deleted.
+- Consent now includes a random generation scoped to a device token fingerprint.
+  Explicit privacy choices and disabling evidence rotate this generation.
+  Old queue records cannot be retried after rotation, including after restart;
+  matching stale queue records are removed on the worker. Token changes schedule
+  scoped removal of the old session. An already-transmitted HTTP request may
+  complete; local deletion is best effort, not secure erasure, and server proofs
+  remain governed by the website.
+- Capture and retry check the current generation and character. A capture
+  finishing storage after consent changes is discarded. Upload responses
+  401/403/429 and server failures stop the batch and impose a one-minute upload
+  cooldown; I/O failures impose thirty seconds. Permanent 400/404/413 responses
+  retain the existing removal semantics.
+- All four owner-authorized WAV resources remain unchanged. No production
+  deployment or Hub submission is authorized by this work.
+
+Remaining before submission: actual Hub packager/checker output; live redaction,
+consent and device-switch tests; OS protection and aggregate disk quota; pending
+network cancellation/authorization race tests; remaining legacy rule/config
+projection and pet/guaranteed-award/chat-only acquisition coverage; proxy/cache
+verification and owner retention decisions. Unverified detectors remain manual.
+
+### Wave 5C — transport and diagnostic bounds
+
+Bound decompressed HTTP JSON responses to 16 MiB and reject WebSocket messages above 256 characters before JSON parsing (the transport itself may already have buffered a message). Ignore replaced sockets before parsing. Publish token and API URL changes across threads. Remove character names and exception message/stack detail from routine plugin diagnostics. These limits are defensive local guards, not server rate limits or proof of instantaneous cancellation.
+
+The global native pending queue is now bounded to 200 native files and 256 MiB; existing files are not evicted to admit new evidence. Owner decisions about server retention and OS-level storage protections remain separate.
+
+### Wave 5C — remove unused legacy presentation and capture paths
+
+Removed the inherited config-driven date/team verification overlay and its setting, dormant mission/ladder alerts and the unused legacy frame callback and overlay-hiding flag. Native movable objective overlays, queued evidence indicators, copy-only screenshot redaction, completion notifications and all four audio resources remain. No supported native evidence path used the removed callback.
+
+### Wave 5C — character boundaries and conservative screenshot failure
+
+Evidence snapshots and in-flight callbacks now also carry an in-memory invalidation generation, independent of durable consent. Logout, hopping, connection loss and explicit account pause invalidate old callbacks. Retry authorization requires a logged-in character. Local character opt-out prunes only native queue entries matching its device fingerprint and character, including when a previously opted-out character is recognized again. Already transmitted requests cannot be recalled, and local removal is best effort. Missing primary chat widget information and fully off-canvas redaction bounds now suppress automatic capture instead of treating an unrecognized layout as safe. Live client layout testing remains required; manual website proof remains available.
+
+### Wave 5C — retire the local Anvil scoring engine
+
+Removed the unreachable RuleEngine, its synthetic acquisition credits, parallel kill/value/gain/CA/timed projections, legacy completion notification path, and the unused chest/bag reconciliation path. The native AutomaticEvidence rules and per-NPC correlation are unchanged; local session XP/KC/activity observations and native completion/pin notifications remain. Passive pet name observation and acquisition parser fixtures remain; chat-only drops, guaranteed award items, inferred duplicates and unverified chest gains are manual-proof cases, not synthetic NPC loot. Deleted tests specific to the retired wire facts and rule engine; native objective, multi-event, evidence, completion and transport tests remain. This is not a new detector or automatic-coverage claim.
+
+
+### Wave 5C — remove legacy configuration and finalize native boundaries
+
+The old config projection, legacy sidebar and tracker adapters, inferred drop-source and duplicate classifiers, local level rules and unused activity/chat/PB/raid/clipboard helpers have been removed. Passive local pet acquisition observation remains scoped to the logged-in character with a six-second expiry; it does not submit evidence. No historical synthetic acquisition credit is restored. The native evidence and authenticated board contracts remain authoritative. Both delayed NPC item and kill observations retain their original authorized snapshot and capture time; a changed snapshot drops the fallback. The per-signal correlation lists are bounded. Source and packaged class guards reject the retired classes.
+
+### Release acceptance checklist (supersedes earlier outstanding cleanup notes)
+
+- Project CI: verify the exact final commit's Java 11 compile, unit tests, source isolation, license, packaged bytecode and exact resource checks. Keep all four owner-authorized WAVs and upstream license.
+- Supported native observations: NPC loot and kills, supported reward-window items, capability-gated gathering/CA/combat, with website XP/KC verification. Unsupported or ambiguous acquisitions, deathless and unverified activity uploads remain manual. No additional detector is enabled by this cleanup.
+- Real RuneLite: verify device pairing, opt-in and disabled evidence, logout/hop, character and token changes, pause, consent withdrawal, normal/resizable/scaled chat and private-message redaction, server/client NPC correlation, completion sound settings, multiple event boards and reconnection/polling fallback. Inspect actual stored and received screenshots and timestamps.
+- Website/proxy: complete the linked Wave 5B acceptance checklist, including authenticated WebSocket, cache isolation, TLS and request/log configuration. Confirm server proof and historical local-file retention policy; do not infer secure erasure from local deletion.
+- Official review: consult the current [Plugin Hub instructions](https://github.com/runelite/plugin-hub) and [rejected feature list](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). Run the official packager/verifier, address any findings and submit the exact reviewed immutable revision only with owner authorization. Project guard results are not official RuneLite or Jagex approval.
+
+No production deployment or Hub submission is part of this integration.
