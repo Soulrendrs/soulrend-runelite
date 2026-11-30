@@ -95,3 +95,16 @@ and evidence retries; 20s read and longer upload timeouts can delay other
 tasks. Fixed-rate catch-up and repeated pre-network directory cleanup need
 measured offline/slow-server scenarios before scheduler changes. No
 timeout, polling cadence, network target or privacy policy was changed.
+
+
+## Periodic maintenance follow-up
+
+PR #89 passed CI after integration with the screenshot privacy changes and
+merged as 523a6bf. Periodic pre-network maintenance still loaded the full
+queue before doing another consent scan. Reuse the existing combined scan
+for a valid session, and retain an expiry-only scan for missing or changed
+credentials. Configuration-triggered cleanup retains its scoped behavior.
+The later upload scan remains separate because network refresh can race with
+new captures and consent changes. No change to scheduling cadence, evidence
+retention, screenshot privacy or retry behavior. Regression covers signed-out,
+stale-session, authorized and revoked consent states and one scan per pass.
