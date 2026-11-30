@@ -151,29 +151,6 @@ public class SoulrendPlugin extends Plugin {
 	/** Set while the client is coming back from the login screen, so a hop can't be mistaken for it. */
 	volatile boolean freshLoginPending;
 
-	// Item ID → tracked drops lookup for O(1) loot matching
-	/** The site's rule table, run locally (RuleEngine); the site matches the facts. */
-	final RuleEngine rules = new RuleEngine();
-	{
-		rules.floor = this::optimisticFloor; // event rules build on our own unconfirmed counts
-	}
-
-
-	// Dedup window for NpcLootReceived + LootReceived firing on the same kill — track last
-	// event per (tileId, itemId) and ignore repeats within the window. Note this is
-	// separate from the coalesce window below: dedup catches duplicate fire events;
-	// coalesce batches genuine repeated drops within a short window into one upload.
-	final Map<String, Long> lastSubmittedAt = new HashMap<>();
-	static final long DEDUP_WINDOW_MS = 3_000;
-
-	// Item ids credited by a REAL loot event (raid chest / NPC drop), with the time last seen. The
-	// collection-log-unlock credit path (creditClogUnlock) skips these so a raid-chest item that
-	// already credited via its loot event can't ALSO credit when its "New item added to your
-	// collection log" line fires on pickup — same acquisition, but the two can land far more than the
-	// 3s loot dedup apart (open the chest, take the items later), which double-counted a CoX unique.
-	final Map<Integer, Long> recentLootItemIds = new HashMap<>();
-	// The reverse order: a chat line credited first (a raid's unique at raid end), the chest's loot later.
-	final ChatCredits chatCredits = new ChatCredits();
 	static final long CLOG_LOOT_DEDUP_MS = 5 * 60_000;
 
 	// Kill/clear count per source, scraped from "Your <X> kill count is: N" (and the raid
@@ -275,24 +252,6 @@ public class SoulrendPlugin extends Plugin {
 	// No trailing "(...)" in any counter name: the kill index drops a trailing parenthetical as a wiki
 	// qualifier (DropSource.inGameNpcName).
 
-	// Last time the loot path (NpcLootReceived) credited a kill for a given NPC name, so the chat
-	// handler can tell whether the very first KC message of the session is for a kill the loot path
-	// already counted (event ordering isn't guaranteed) and avoid double-counting that one kill.
-	final Map<String, Long> lastLootKillAt = new HashMap<>();
-	// KILL_DEDUP_MS = 6000, inlined at its one use.
-
-	// ServerNpcLoot is RuneLite's server-authoritative NPC-loot event: it fires once per ACTUAL kill, so it
-	// counts barraged/clumped kills correctly, where the client-side NpcLootReceived under-fires (several
-	// NPCs despawning the same tick get missed/merged by its ground-item inference) — e.g. a slayer task the
-	// game says was 200 but the tile logged fewer. Once we've seen ServerNpcLoot it's the source of truth for
-	// per-kill counting (kill + value tiles); NpcLootReceived stays a fallback for clients that never emit it.
-	volatile boolean serverNpcLootSeen;
-	// Before the first ServerNpcLoot of a session the fallback below counts the kill — and that first
-	// kill's own ServerNpcLoot can land a tick or two LATER, counting it again (one gorilla, two KC).
-	// The fallback remembers what it credited so the server event can recognise it as the same kill.
-	String fallbackKillName;
-	int fallbackKillTick = -1;
-	// FALLBACK_KILL_TICKS = 2, inlined at its one use.
 	/** Client tick of the last "You pick the X's pocket" line; ServerNpcLoot in that tick is a pocket. */
 	int pickpocketTick = -1;
 
@@ -573,54 +532,6 @@ public class SoulrendPlugin extends Plugin {
 		heldItemsDirty = false;
 	}
 
-	// LOOTING-BAG CHEST LOOT. RuneLite's loot tracker reads a Larran's chest by diffing the INVENTORY
-	// around the "You have opened Larran's … chest" line, so whatever the game puts straight into an
-	// open looting bag never reaches its LootReceived — and so never reached any tile. We keep the
-	// bag's last known contents and, around that same line, credit what the bag gained. Only ever
-	// the bag's part: the inventory part still comes through RuneLite, so nothing counts twice.
-	// → chat-patterns.json "chest.larran" (ChatPatterns).
-	static final int LOOTING_BAG_WATCH_TICKS = 5;
-	// THE CHEST'S OWN WORD FOR IT. The game only sends the looting bag's contents when the bag is
-	// looked at, so loot the chest drops into a CLOSED bag is invisible to the watch above — a
-	// Dagon'hai robe went uncounted that way. The game does name the item in the same tick ("X received
-	// a drop: Dagon'hai robe bottom", "Valuable drop: …"), so those lines are held, and once the
-	// inventory and bag paths have had their chance, anything neither of them saw is credited to the
-	// chest. Lines are the local player's own (recipient-checked) from server channels only.
-	// → chat-patterns.json "drop.plain" (ChatPatterns).
-	// → chat-patterns.json "drop.valuable" (ChatPatterns).
-	// CHEST_LINE_SETTLE_TICKS = LOOTING_BAG_WATCH_TICKS + 2, inlined at its one use.
-	@RequiredArgsConstructor
-	static final class DropLine {
-		final int tick;
-		final int qty;
-		final String name;
-	}
-
-	/** A held line tied to a chest open: credited at {@code dueTick} unless another path saw the item. */
-	@RequiredArgsConstructor
-	static final class ChestLineCredit {
-		final int dueTick;
-		final String source;
-		final DropLine line;
-		final long openedAtMs;
-	}
-
-	/** Item lines this tick and last, waiting to learn whether a chest opened. */
-	final List<DropLine> recentDropLines = new ArrayList<>();
-	final List<ChestLineCredit> chestLineCredits = new ArrayList<>();
-	// Contents before the most recent bag change, and after it; null = the client hasn't been told.
-	Map<Integer, Integer> lootingBagBefore;
-	Map<Integer, Integer> lootingBagNow;
-	int lootingBagChangedTick = -1;
-	// An armed watch: which chest, the bag as it stood at the chat line, and ticks left.
-	String lootingBagWatchSource;
-	Map<Integer, Integer> lootingBagWatchBase;
-	int lootingBagWatchTicks;
-	// Gathering is a slow trickle (a catch every few seconds): catches are held per tile and sent
-	// together this long after the first, one POST per fishing stint rather than one per catch (the
-	// facts route allows 240 a minute). Not reset by later catches, so a non-stop gather still syncs.
-	static final long GAIN_COALESCE_MS = 30_000;
-	ScheduledFuture<?> gainsFlush;
 	// Ground "Take" guard: picking your own drop back up looks like a gain. Skip crediting
 	// gains that land within a couple of ticks of a Take click.
 	volatile int lastGroundTakeTick = -10;
@@ -640,34 +551,6 @@ public class SoulrendPlugin extends Plugin {
 	boolean wasInInstance;
 	// Our overlays sit out the frame a proof is captured from (the site stamps the facts instead).
 
-	// ---- Timed-clear tiles ---------------------------------------------------------------
-	// Per-tile dedup so one clear isn't submitted twice (the duration + identity lines correlate,
-	// and some content repeats either line). Parsing/matching lives in TimedClearParser (tested).
-	final Map<Integer, Long> lastTimedSubmittedAt = new HashMap<>();
-	static final long TIMED_DEDUP_WINDOW_MS = 20_000;
-
-	// The duration line and the activity-identifying line are separate, adjacent chat messages,
-	// and the order varies (Inferno prints "Duration:" first; most others print the kill/completion
-	// count first). We buffer recent lines + a pending duration so either order resolves.
-	static final long TIMED_CORRELATION_MS = 8_000;
-
-	@RequiredArgsConstructor
-	static class TimedMsg {
-
-		final String lower;
-		final long ts;
-
-	}
-	final ArrayDeque<TimedMsg> recentTimedMessages = new ArrayDeque<>();
-	Integer pendingTimedSeconds;
-	long pendingTimedAt;
-
-	// Table-free attribution: the most recent NPC the player killed. When a "Duration:" line lands,
-	// the boss that just died names the activity, so a timed tile configured with that boss's name
-	// matches automatically — no per-boss string table needed (raids/friendly names also match via
-	// the activity name appearing in chat, plus the small optional alias set in TimedClearParser).
-	volatile String lastNpcDeathName;
-	volatile long lastNpcDeathAt;
 
 
 	/** Identity has been stamped for the current login; reset on logout or credential changes. */
@@ -727,7 +610,6 @@ public class SoulrendPlugin extends Plugin {
 				.build();
 		clientToolbar.addNavigation(sidebarNavButton);
 
-		resetCompletionBaseline();
 		executor = Executors.newSingleThreadScheduledExecutor();
         liveRefreshQueued.set(false);
 		pushSocket = new PushSocket(apiClient, executor, gson, this::onPush);
@@ -764,7 +646,6 @@ public class SoulrendPlugin extends Plugin {
 			safely("tileTracker", tileTracker::poll);
 			safely("retryPendingSubmissions", this::retryPendingSubmissions);
 
-			safely("pruneDedupMap", this::pruneDedupMap);
 		}, 30, 30, TimeUnit.SECONDS));
 	}
 
@@ -822,10 +703,6 @@ public class SoulrendPlugin extends Plugin {
 		loopTasks.clear();
 		synchronized (this) {
 		}
-		synchronized (rules) {
-			cancel(gainsFlush);
-			gainsFlush = null;
-		}
 	}
 
 	String cfgGet(String key) {
@@ -846,12 +723,6 @@ public class SoulrendPlugin extends Plugin {
 		return name + "_" + (account == null ? "" : account.replace(':', '_'));
 	}
 
-	void pruneDedupMap() {
-		var cutoff = now() - DEDUP_WINDOW_MS;
-		synchronized (lastSubmittedAt) {
-			lastSubmittedAt.entrySet().removeIf(e -> e.getValue() < cutoff);
-		}
-	}
 
 	protected void shutDown() {
 		bingoCompletions.clear();
@@ -877,12 +748,8 @@ public class SoulrendPlugin extends Plugin {
 			executor = null;
 		}
 		pluginConfig = null;
-		rules.set(null);
 		forgetHeldItems();
 		optimistic.reset();
-		recentTimedMessages.clear();
-		pendingTimedSeconds = null;
-		lastNpcDeathName = null;
 	}
 
 	/**
@@ -996,16 +863,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	void showBingoToast(int tileId, String label, long current, long required) {
-		// Opted out of popups for their own drops: the drop still counts, only the banner and its
-		// sound are skipped.
-		if (config.selfTileBanner() && clogBanner.show(label, (int) current, (int) required))
-			bannerSound.playBingoCue(current >= required ? BannerSoundService.BingoCue.COMPLETION : BannerSoundService.BingoCue.SELF_PROGRESS);
-		// Marked even when the popup is off — otherwise the TEAM banner would announce the same
-		// tile a poll later, which is the popup they just turned off arriving by another door.
-		// This drop completed the tile locally — suppress the duplicate team-completion banner.
-		if (current >= required) locallyShownTiles.add(tileId);
-	}
 
 	@Provides
 	SoulrendConfig provideConfig(ConfigManager configManager) {
@@ -1200,7 +1057,6 @@ public class SoulrendPlugin extends Plugin {
 		if (inInstance && !wasInInstance) {
 			// A run still waiting on its level is judged on the one it showed before this instance.
 			if (toaLevel <= 0) {
-				judgeHeldToaRuns(lastToaRaidLevel);
 				lastToaRaidLevel = 0;
 			}
 		}
@@ -1209,8 +1065,6 @@ public class SoulrendPlugin extends Plugin {
 		// raid" signal so a stale value from a prior raid can't bleed into another's gating, and we
 		// only ever read one raid's varbits at a time (you can't be in two raids at once).
 		int raidParty = 0;
-		// Left the raid without looting (or never did): judge on the last level it showed.
-		if (!heldToaRuns.isEmpty() && (toaLevel == 0 || now() - heldToaRunsSince > HELD_RUN_MAX_MS)) judgeHeldToaRuns(toaLevel > 0 ? toaLevel : lastToaRaidLevel);
 		if (toaLevel > 0) {
 			// ToA: scoped by a non-zero raid level. Count occupied party slots.
 			lastToaRaidLevel = toaLevel;
@@ -1243,13 +1097,7 @@ public class SoulrendPlugin extends Plugin {
 			heldItemsDirty = false;
 			updateHeldItemGains();
 		}
-		settleChestLineCredits();
 		namePetFromSurroundings();
-		if (lootingBagWatchSource != null && --lootingBagWatchTicks <= 0) {
-			// Nothing went to the bag this time — the loot all landed in the inventory.
-			lootingBagWatchSource = null;
-			lootingBagWatchBase = null;
-		}
 	}
 
 	/** Re-evaluate push scope from the executor. */
@@ -1308,21 +1156,8 @@ public class SoulrendPlugin extends Plugin {
 			identityStampPending = true;
 			identityWaitTicks = 0;
 		} else if (off || hop) {
-			// Send any catches still held before we tear down — a logout/hop mid-gather would
-			// otherwise lose them (they live only in memory). The executor is still alive here.
-			flushHeldGains();
-			// Gain tiles: drop the held-item baseline so the next snapshot after login/hop
-			// re-seeds instead of reading the whole inventory as a "gain". Deathless: leave
-			// the instance so re-entry re-arms the death counter.
 			forgetHeldItems();
 			wasInInstance = false;
-			// The bag's contents are per account and re-sent after login; forget them.
-			lootingBagBefore = null;
-			lootingBagNow = null;
-			lootingBagWatchSource = null;
-			lootingBagWatchBase = null;
-			recentDropLines.clear();
-			chestLineCredits.clear();
 			// The destination sends a fresh table. Until its burst settles, restoring the real
 			// account after PvP Arena must not look like dozens of level-ups.
 			if (hop) unsettleStats();
@@ -1370,7 +1205,6 @@ public class SoulrendPlugin extends Plugin {
 			// may finish tiles, and those shouldn't fire a completion banner when you come back —
 			// only tiles completed while you're actually online should. Clearing the baseline makes
 			// the first refresh after login silently absorb whatever's already done.
-			resetCompletionBaseline();
 			// Logged out: claims and roster sync need a character in game, so redraw now rather than
 			// leaving their buttons up until the panel's next 15s poll.
 			repaintSidebar();
@@ -1687,70 +1521,21 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/**
-	 * Server-authoritative NPC loot (the in-game loot tracker's clientscript). The loot
-	 * signal for corpse-looted bosses — Araxxor, Maggot King's stomach loot — where the
-	 * client-side despawn inference behind NpcLootReceived never fires. NOT sufficient on
-	 * its own: loot that bypasses the in-game tracker (Maggot King's spill-out uniques)
-	 * only surfaces in the drop-attribution chat line — see creditDropFromChat. For
-	 * regular NPCs it can double-fire alongside NpcLootReceived; the per-(tile,item)
-	 * credit dedup and the per-item rare-drop dedup both absorb that. Kill counting stays
-	 * on NpcLootReceived + the Jagex KC chat line (which already covers these bosses), so
-	 * kills never double.
-	 */
+	/** Canonical server loot, with per-NPC client fallback correlation. */
 	@Subscribe
 	void onServerNpcLoot(ServerNpcLoot event) {
-		if (event.getComposition() == null) return;
-		var firstServerLoot = !serverNpcLootSeen;
-		serverNpcLootSeen = true;
-		var name = event.getComposition().getName();
-		if (pickpocketTick == client.getTickCount()) {
-			// A pocket, not a kill: its items still count as pickpocket loot, but no kill, no value
-			// haul (LootReceived PICKPOCKET prices it) and no vestige roll.
-			processLoot(name, event.getItems(), "pickpocket");
-			return;
-		}
-		boolean firstWasClientFallback = firstServerLoot && name != null
-			&& name.equalsIgnoreCase(fallbackKillName)
-			&& client.getTickCount() - fallbackKillTick <= 2;
-		if (npcItemEvidenceSignals.server(event.getComposition().getId(), client.getTickCount()))
-			automaticEvidence.drop(event.getItems(), "npc");
-		npcLoot(name, event.getItems());
-		// Count kills + value off the SERVER event — it fires once per real kill, so a barraged clump of
-		// same-tick deaths is counted in full (NpcLootReceived under-fires those). See serverNpcLootSeen.
-		// This server event is authoritative, but client-only events must still count
-		// even when another monster produced an earlier ServerNpcLoot event.
-		if (npcKillEvidenceSignals.server(event.getComposition().getId(), client.getTickCount()))
-			automaticEvidence.npcKill(event.getComposition().getId());
-		if (firstWasClientFallback) return; // the legacy name-based counter already counted the client fallback
-		processValueTiles(name, event.getItems(), "npc");
-		processNpcKill(name);
-	}
-
-	/** A kill's loot: drop tiles for whatever no chat line already credited. */
-	void npcLoot(String name, Collection<ItemStack> items) {
-		processLoot(name, chatCredits.unclaimed(items, now()), "npc");
+		if (event.getComposition() == null || pickpocketTick == client.getTickCount()) return;
+		int npc = event.getComposition().getId();
+		int tick = client.getTickCount();
+		if (npcItemEvidenceSignals.server(npc, tick)) automaticEvidence.drop(event.getItems(), "npc");
+		if (npcKillEvidenceSignals.server(npc, tick)) automaticEvidence.npcKill(npc);
 	}
 
 	@Subscribe
 	void onNpcLootReceived(NpcLootReceived event) {
-		var name = event.getNpc().getName();
-		// Queue a client-only NPC kill; a matching server event cancels this fallback.
-		// Do not use serverNpcLootSeen: that flag describes the whole session, not this kill.
 		npcKillEvidenceSignals.client(event.getNpc().getId(), client.getTickCount());
 		npcItemEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(),
 			automaticEvidence.deferredNpcDrop(event.getItems()));
-		npcLoot(name, event.getItems());
-		// Kill + value counting is owned by ServerNpcLoot when the client emits it (accurate under
-		// clumps); fall back to this client-side event only when it doesn't, so the two never
-		// double-count a kill. Everything above runs either way — those are per-DROP, not per-kill,
-		// and ServerNpcLoot carries the same items.
-		if (!serverNpcLootSeen) {
-			fallbackKillName = name;
-			fallbackKillTick = client.getTickCount();
-			processValueTiles(name, event.getItems(), "npc");
-			processNpcKill(name);
-		}
 	}
 
 	@Subscribe
@@ -1758,8 +1543,6 @@ public class SoulrendPlugin extends Plugin {
 		// Minigame loot isn't real — an LMS kill "drops" the victim's throwaway loadout — so never
 		// post it to the drops channel or feed it to any bingo tile (drop/value/rare-drop).
 		if (isExcludedPlayerLoot(event.getType(), event.getName())) return;
-		// The ToA chest: by now the raid level has taken any failed timer's cut.
-		if (!heldToaRuns.isEmpty() && event.getName() != null && RaidGates.isToa(event.getName())) judgeHeldToaRuns(raidLevelNow());
 		// Classify supported loot without exposing player names or loot-key contents.
 		var kind = "event";
 		switch (event.getType()) {
@@ -1782,21 +1565,9 @@ public class SoulrendPlugin extends Plugin {
 			items = withoutWorn(items, worn);
 			if (items.isEmpty()) return;
 		}
-		// Count the OPEN itself, not just what fell out — this is what lets a kill tile target a
-		// chest ("open Larran's big chest 20 times") or a casket tier. The loot event is the only
-		// trustworthy signal for those: the game's own "You have opened the crystal chest 128
-		// times." line is a query RESPONSE (it has a "never opened" form), so counting occurrences
-		// of it would credit nothing for a real open and everything for someone re-asking.
-		//
-		// Routed through the loot-driven kill path on purpose: it already stands down for any
-		// source that also prints a "count is:" chat line, so a CoX chest can't credit the same
-		// raid twice. Restricted to EVENT loot — NPC kills come through onNpcLootReceived.
-		if ("event".equals(kind)) processNpcKill(source);
 		// Generic NPC loot duplicates the canonical server/fallback signal.
 		if (!"npc".equals(kind) && !isInventoryDiffLoot(source, event.getType()))
 			automaticEvidence.drop(items, kind);
-		processLoot(source, chatCredits.unclaimed(items, now()), kind);
-		processValueTiles(source, items, kind);
 	}
 
 	/** Loot sources RuneLite reads off an inventory diff, which a same-tick gear swap pollutes. */
@@ -1841,27 +1612,6 @@ public class SoulrendPlugin extends Plugin {
 		return type == LootRecordType.PLAYER || isLootKeyEvent(source);
 	}
 
-	/**
-	 * Loot-value tiles ("loot worth ≥ X gp"): price the WHOLE haul (GE value of every item) and, when
-	 * a single haul from a matching source meets the threshold, submit it with a baked screenshot —
-	 * the value-tile equivalent of the drop pipeline. The server decides completion (single-haul: a
-	 * submission ≥ threshold). Source filter matches an NPC/chest name; empty = any eligible source.
-	 */
-	void processValueTiles(String source, Collection<ItemStack> items, String sourceKind) {
-		if (trackingGateReason() != null || items == null || items.isEmpty()) return;
-		var gp = haulValue(items);
-		// One kill reaches us twice (ServerNpcLoot / NpcLootReceived, then LootReceived): one haul.
-		if (claim(lastSubmittedAt, "value:" + source + ":" + gp, now(), DEDUP_WINDOW_MS)) emit(rules.value(source, sourceKind, gp));
-	}
-
-	/** GE value of a whole haul. Client thread only (itemManager.getItemPrice). */
-	long haulValue(Collection<ItemStack> items) {
-		long haulGp = 0;
-		for (var it : items) {
-			if (it != null && it.getId() > 0) haulGp += (long) Math.max(0, itemManager.getItemPrice(it.getId())) * Math.max(1, it.getQuantity());
-		}
-		return haulGp;
-	}
 
 
 
@@ -1882,30 +1632,9 @@ public class SoulrendPlugin extends Plugin {
 		if (ct == GAMEMESSAGE || ct == FRIENDSCHATNOTIFICATION)
 			automaticEvidence.combatLine(plain, ct == FRIENDSCHATNOTIFICATION, client.getTickCount());
 
-		// A death with no ActorDeath behind it (doomed in the Colosseum) still prints the game's own line.
-
 		if (!PLAYER_AUTHORED_CHAT.contains(ct)) {
-			// Server drop-attribution lines — the ONLY signal for drops that bypass both loot
-			// events (Maggot King's spill-out uniques). Parsed from ANY non-player-authored
-			// channel (see PLAYER_AUTHORED_CHAT): the personal line's exact type is unverified,
-			// and an allowlist that guessed wrong would eat these silently. Two variants, both
-			// recipient-checked inside creditDropFromChat so only the drop's owner acts:
-			//   personal  "Nisbro received a drop: Elder venator fang (Maggot King)"
-			//   clan      "Nisbro received a drop: Elder venator fang (50,000,000 coins) from
-			//             Maggot King." — fallback for members whose in-game loot-notification
-			//             setting is off; guests outside the clan rely on the personal line.
 			var stripped = MARKUP_TAG.matcher(msg).replaceAll("");
 			if (ChatPatterns.full("pickpocket", stripped) != null) pickpocketTick = client.getTickCount();
-			noteChestDropLine(stripped);
-			var larran = ChatPatterns.full("chest.larran", stripped);
-			if (larran != null) onLarranChestOpened(larran.group("size"));
-			if (ChatPatterns.mayMatch("drop.clan_broadcast", msg) || ChatPatterns.mayMatch("drop.personal", msg)) {
-				// Each line shape matches exactly one of the two patterns (DropNotificationLineTest
-				// pins this down both ways), so a single chat line can never credit twice here.
-				var drop = ChatPatterns.full("drop.clan_broadcast", stripped);
-				if (drop == null) drop = ChatPatterns.full("drop.personal", stripped);
-				if (drop != null) creditDropFromChat(drop.group("rsn"), drop.group("qty"), drop.group("item"), drop.group("source"));
-			}
 
 			// THE CLAN'S COPY OF A COLLECTION-LOG UNLOCK, and it has to be read UP HERE.
 			//
@@ -1954,20 +1683,12 @@ public class SoulrendPlugin extends Plugin {
 			try {
 				var kcName = kcMatcher.group("name").trim();
 				var kcKey = kcName.toLowerCase();
-				var firstSeen = !killCounts.containsKey(kcKey);
 				int kc = Integer.parseInt(kcMatcher.group("count").replace(",", ""));
 				killCounts.put(kcKey, kc);
 				lastKcName = kcName;
 				lastKcValue = kc;
 				lastKcAtMs = now();
-				creditBossKillFromChat(kcName, firstSeen);
-				// Real-time boss-KC tiles: push the absolute count so the tile updates now instead
-				// of waiting ~1h for the hiscores cron (debounced).
 				observeBossCount(kcName, kc);
-				// Guaranteed completion awards (Infernal cape, Fire cape) credit off the KC
-				// line — the only signal that fires on repeat completions.
-				var award = GUARANTEED_AWARDS.get(kcKey);
-				if (award != null) creditGuaranteedAward(kcName, award);
 			} catch (NumberFormatException ignored) {
 			}
 		}
@@ -1984,30 +1705,6 @@ public class SoulrendPlugin extends Plugin {
 				observeBossCount(DOOM_BOSS_NAME, kc);
 			} catch (NumberFormatException ignored) {
 			}
-		}
-		// Hallowed Sepulchre — its own line shapes (see the patterns above). A floor clear credits
-		// that floor and the any-floor name; the Grand Hallowed Coffin credits a complete run.
-		var floorMatcher = find("sepulchre.floor", plain);
-		if (floorMatcher != null) creditNamedCounter("Hallowed Sepulchre Floor " + floorMatcher.group("floor"), "Hallowed Sepulchre" /* SEPULCHRE_ANY */);
-		if (find("sepulchre.coffin", plain) != null) creditNamedCounter("Grand Hallowed Coffin" /* SEPULCHRE_COFFIN */);
-		// Hunter Guild rumours and Woodcutting Guild egg offerings — same one-line-one-credit rule.
-		if (find("counter.hunter_rumour", plain) != null) creditNamedCounter("Hunter Rumours" /* HUNTER_RUMOURS */);
-		if (find("counter.egg_offering", plain) != null) creditNamedCounter("Bird's egg offerings" /* EGG_OFFERINGS */);
-		// counter.doom_delve deliberately credits nothing: "Doom of Mokhaiotl delves" is the sum of
-		// the per-level completion varps (site lib/gameCounters), which counts the same delves.
-		if (find("counter.reward_search", plain) != null && regionId() == 14484 /* GOTR_REGION */) creditNamedCounter(GOTR_SEARCHES);
-		var vale = find("counter.vale_offerings", plain);
-		if (vale != null) creditNamedCounter("five".equalsIgnoreCase(vale.group("times")) ? 5 : 1, null, VALE_RESEARCH);
-		if (find("counter.sunstone_golem", plain) != null) creditNamedCounter(SUNSTONE_GOLEMS);
-		var energy = find("counter.gotr_energy", plain);
-		if (energy != null) {
-			int elemental = parseCount(energy.group("elemental"));
-			int catalytic = parseCount(energy.group("catalytic"));
-			var amounts = new HashMap<String, Integer>();
-			amounts.put(GOTR_ELEMENTAL, elemental);
-			amounts.put(GOTR_CATALYTIC, catalytic);
-			amounts.put(GOTR_ENERGY_TOTAL, elemental + catalytic);
-			if (!trackingOff()) emit(rules.kill(amounts, null, null));
 		}
 		var clogLine = find("clog.unlock", plain);
 		if (clogLine != null) {
@@ -2028,34 +1725,15 @@ public class SoulrendPlugin extends Plugin {
 			var caTier = CombatAchievementTier.byName(caMatcher.group("tier"));
 			if (caTier != null) {
 				var caTask = CA_TASK_POINTS.matcher(caMatcher.group("task").trim()).replaceAll("").trim();
-				// Breadcrumb so client.log shows the parse even when no tile matches.
-				creditCombatTaskTiles(caTier, caTask);
-				// Stashed unconditionally: the next tick reads the points varbit, which is what
-				// tells a genuine first completion from a "Repeat completion" echo — and the
-				// highlight feed and the recap counter both need that answer whether or not this
-				// player has the achievements channel switched on.
 				pendingCaTasks.add(new PendingCaTask(caTier, caTask));
 			}
 		}
-		// Pet drops — no LootReceived fires for these. The third line is the duplicate ("would have
-		// been followed") shown when the pet is already owned; we handle it the same, so a member who
-		// already has the pet still gets a proof for the tile.
+		// Passive local pet acquisition observation; never synthesize an NPC drop.
 		var duplicatePet = find("pet.duplicate", msg) != null;
 		if (duplicatePet || find("pet.drop", msg) != null) {
-			// Notify the clan rare-drops channel (independent of bingo — fires even with no event)
-			// and note it for the clan's highlight feed, which is NOT gated on that channel.
-			// A duplicate never fires a collection-log unlock (the slot is already filled), so it
-			// posts unnamed — which is why the two cases are told apart rather than merged.
 			handlePetDrop(duplicatePet);
-			// A NEW pet credits its tile off the collection-log line that follows (creditClogUnlock). A
-			// duplicate gets no such line, so work out which pet from what was just killed or trained:
-			// named, the post says so and the tile is credited — flagged for staff, since it's a guess.
 			var inferredPet = duplicatePet ? inferDuplicatePet() : null;
 			if (inferredPet != null) claimPetName(inferredPet);
-			if (duplicatePet && hasEvent()) {
-				if (inferredPet == null) askForManualSubmission("Duplicate pet");
-				else creditInferredByName(inferredPet, petSource(inferredPet), "inferred_duplicate_pet");
-			}
 		}
 		// Champion's scroll — when a challenge is already complete the game shows only "…funny feeling
 		// that you would have received a Champion's scroll…" with NO item and no loot event, so a
@@ -2067,8 +1745,6 @@ public class SoulrendPlugin extends Plugin {
 			dupScrollLineAt = now();
 			dupScrollTick = client.getTickCount();
 		}
-		// Timed-clear tiles: pull a clear time out of completion/boss-kill messages.
-		handleTimedChat(plain);
 	}
 
 
@@ -2089,111 +1765,6 @@ public class SoulrendPlugin extends Plugin {
 		// A local unlock line may identify an item or an already-observed pet acquisition.
 		// Never publish the slot, its collection count, or a standalone collection-log event.
 		claimPetName(item);
-		creditClogUnlock(item);
-	}
-
-	/**
-	 * Where a pet came from, for crediting. Its chat lines name the pet but not the boss, and a tile
-	 * limited to that boss (a Zuk tile wanting Jal-nib-rek) rejects anything else. Null when nothing
-	 * can place it — a skilling pet has no monster.
-	 */
-	String petSource(String petName) {
-		return DropSource.resolvePetSource(dropFacts(), petName, freshLootSource(), killCounts);
-	}
-
-	/**
-	 * Credits drop/collection tiles from a "New item added to your collection
-	 * log: X" chat line. The reliable signal for clog items that never fire a
-	 * loot event: shop-bought minigame rewards (Barbarian Assault Fighter
-	 * torso/hats/armour), gamble-only pets (Penance Queen), etc.
-	 *
-	 * The clog line names the item, so we resolve tracked item IDs → names via
-	 * ItemManager and synthesise a single-item loot event through
-	 * {@link #processLoot}. That reuses the whole drop pipeline
-	 * (source/requirement filters, coalesce, screenshot + submit) AND its
-	 * per-(tile,item) dedup — so an item that IS a real drop (fires a loot
-	 * event AND a clog line the same tick) is still counted exactly once. Runs
-	 * on the client thread (onChatMessage), where ItemManager is safe.
-	 *
-	 * Caveat: the clog line fires once per account, ever — a member who already
-	 * owns the item won't re-trigger it. Surfaced to admins in the tile UI.
-	 * Guaranteed completion awards (Infernal cape, Fire cape) sidestep this via
-	 * {@link #creditGuaranteedAward}, which fires on every completion.
-	 */
-	void creditClogUnlock(String itemName) {
-		if (itemName == null || itemName.isEmpty() || trackingOff() || !rules.active()) return;
-		var synthetic = new ArrayList<ItemStack>(1);
-		var now = now();
-		for (var id : idsNamed(rules.dropItemIds(), itemName)) {
-			// Skip an item a real loot event just credited — the clog-unlock line is the same
-			// acquisition (raid chest, NPC drop) firing later on pickup, so crediting here would
-			// double-count it (e.g. a CoX Twisted buckler counting twice: once at the chest, once
-			// when taken). Genuine clog-only unlocks (BA torso, gamble pets) never hit this.
-			synchronized (recentLootItemIds) {
-				recentLootItemIds.values().removeIf(t -> now - t > CLOG_LOOT_DEDUP_MS);
-				var seen = recentLootItemIds.get(id);
-				if (seen != null && now - seen < CLOG_LOOT_DEDUP_MS) continue;
-			}
-			synthetic.add(new ItemStack(id, 1));
-		}
-		if (synthetic.isEmpty()) return; // no tile tracks this clog item (or all matches were just looted)
-		// "clog" source kind passes the default (non-PvP) tile source filter. Source name is the
-		// item itself — a tile with a specific sourceNpcs list won't match, which is intended
-		// (clog rewards have no NPC source to whitelist against).
-		// A pet came from a monster, and is credited from it so a boss-limited tile accepts it.
-		var petFrom = DropSource.petEntry(dropFacts(), itemName) != null ? petSource(itemName) : null;
-		processLoot(petFrom != null ? petFrom : itemName, synthetic, petFrom != null ? "npc" : "clog");
-		chatCredits.note(synthetic, now);
-	}
-
-	/** The ids among {@code ids} whose item is called {@code name} (case-insensitive). */
-	List<Integer> idsNamed(Collection<Integer> ids, String name) {
-		List<Integer> out = new ArrayList<>(1);
-		for (var id : ids) {
-			var comp = itemManager.getItemComposition(id);
-			if (comp != null && name.equalsIgnoreCase(comp.getName())) out.add(id);
-		}
-		return out;
-	}
-
-	/** A stack of {@code qty} for every tracked drop-tile item called {@code name} — names are unique per family, ids aren't. */
-	List<ItemStack> trackedStacks(String name, int qty) {
-		List<ItemStack> out = new ArrayList<>(1);
-		for (var id : idsNamed(rules.dropItemIds(), name)) out.add(new ItemStack(id, qty));
-		return out;
-	}
-
-	/**
-	 * Fallback drop crediting off the server's drop-attribution chat line —
-	 * "&lt;player&gt; received a drop: &lt;item&gt; (&lt;source&gt;)". Maggot King's uniques
-	 * spill out beside its corpse: the corpse never despawns (no NpcLootReceived) and the
-	 * in-game loot-tracker script behind ServerNpcLoot doesn't report the spill, so this
-	 * line is the only signal that fires. It names the recipient, so crediting stays
-	 * attribution-safe where other players' drops are also announced. When a loot event
-	 * DOES also fire, processLoot's per-(tile,item) window and the rare-drop per-item
-	 * window absorb the duplicate — same contract as creditGuaranteedAward.
-	 */
-	void creditDropFromChat(String recipient, String qtyText, String itemName, String source) {
-		var local = getLocalPlayerName();
-		if (local == null || recipient == null || itemName == null || itemName.isEmpty()) return;
-		if (!Rsn.same(recipient, local) && !recipient.trim().equalsIgnoreCase("You")) return; // another player's drop
-		int qty = qtyText == null ? 1 : Math.max(1, parseCount(qtyText));
-
-		// Bingo tiles: synthesize loot for every tracked item id whose name matches, exactly
-		// like creditClogUnlock (item names are unique per family, ids aren't). Sourced as
-		// "npc" loot from the boss so tiles restricted to sourceNpcs=["Maggot King"] match.
-		var synthetic = trackedStacks(itemName, qty);
-		if (!synthetic.isEmpty()) {
-			// Claim only items no loot event already brought: a stale claim eats the next real drop.
-			var t = now();
-			var claim = new ArrayList<>(synthetic);
-			synchronized (recentLootItemIds) {
-				claim.removeIf(st -> { var at = recentLootItemIds.get(st.getId()); return at != null && t - at <= CLOG_LOOT_DEDUP_MS; });
-			}
-			processLoot(source, synthetic, "npc");
-			chatCredits.note(claim, t);
-		}
-
 	}
 
 	/**
@@ -2225,8 +1796,6 @@ public class SoulrendPlugin extends Plugin {
 	final Map<String, Integer> itemIdByName = capped(512, true);
 
 	// ---- Duplicates the game doesn't name (DuplicateInference) ----------------------------------
-	// Set only around the synthetic processLoot call below, on the client thread: it rides the loot fact to the site.
-	String inferringFlag;
 	String lastXpSkill;
 	long lastXpAt;
 	long dupScrollLineAt;
@@ -2265,8 +1834,7 @@ public class SoulrendPlugin extends Plugin {
 		if (scroll == null && client.getTickCount() - dupScrollTick < 3 /* DUP_SCROLL_WAIT_TICKS */) return; // the kill's loot may still be on its way
 		dupScrollTick = -1;
 		if (!hasEvent()) return;
-		if (scroll == null) askForManualSubmission("Duplicate Champion's scroll");
-		else creditInferredById(scroll, source, "inferred_duplicate_scroll");
+		askForManualSubmission("Duplicate Champion's scroll");
 	}
 
 	/** The site's config names an event. */
@@ -2275,148 +1843,9 @@ public class SoulrendPlugin extends Plugin {
 		return c != null && c.event != null;
 	}
 
-	boolean creditInferredByName(String itemName, String source, String flag) {
-		return itemName != null && trackingGateReason() == null && creditInferred(trackedStacks(itemName, 1), source, flag);
-	}
-
-	boolean creditInferredById(int itemId, String source, String flag) {
-		return trackingGateReason() == null && rules.dropItemIds().contains(itemId) && creditInferred(singletonList(new ItemStack(itemId, 1)), source, flag);
-	}
-
-	/** Credit through the ordinary drop path, marked so the site flags it. False when no tile tracks it. */
-	boolean creditInferred(List<ItemStack> synthetic, String source, String flag) {
-		if (synthetic.isEmpty()) return false;
-		inferringFlag = flag;
-		try {
-			processLoot(source, synthetic, "npc");
-		} finally {
-			inferringFlag = null;
-		}
-		return true;
-	}
-
-	/**
-	 * Credits drop/collection tiles for a completion-awarded item (Infernal cape,
-	 * Fire cape) off the Jagex kill-count chat line. These go straight to the
-	 * inventory — no loot event — and the clog line only fires on the first-ever
-	 * award, so repeat capes would otherwise need manual submission. The KC line
-	 * fires on every completion.
-	 *
-	 * Synthesised as loot FROM the boss (sourceKind "npc"), so a tile restricted
-	 * to e.g. sourceNpcs=["TzKal-Zuk"] still matches. On a first-ever award the
-	 * clog line lands in the same message batch; processLoot's per-(tile,item)
-	 * dedup counts the pair exactly once.
-	 */
-	void creditGuaranteedAward(String bossName, String itemName) {
-		if (trackingOff()) return;
-		var synthetic = trackedStacks(itemName, 1);
-		if (!synthetic.isEmpty()) processLoot(bossName, synthetic, "npc"); // else no tile tracks this award item
-	}
-
-	/* ----------------------------- Rules (site-matched facts) ----------------------------- */
-
-	/** Local projection for remaining legacy rule helpers; never queues or submits evidence. */
-	void emit(RuleEngine.Out o) {
-		o.raised.forEach((t, have) -> raiseLocal(t, (int) Math.min(have, Integer.MAX_VALUE), now()));
-		say(o.say);
-		o.toasts.forEach(r -> showBingoToast(r.t, r.label, r.have, r.of));
-	}
-
-
-	void say(List<String> lines) {
-		RuleEngine.fold(lines).forEach(s -> sendChatMessage(Tone.NEAR, s));
-	}
-
-
 	void boardChanged() {
 		var panel = sidebarPanel;
 		if (panel != null) panel.boardChanged();
-	}
-
-	void processLoot(String source, Collection<ItemStack> items, String sourceKind) {
-		if (trackingOff() || items == null || items.isEmpty()) return;
-		var pairs = new ArrayList<int[]>();
-		for (var item : items) {
-			// A later clog-unlock line for an item a real loot event brought must not re-credit it.
-			if (!"clog".equals(sourceKind)) synchronized (recentLootItemIds) {
-				recentLootItemIds.put(item.getId(), now());
-			}
-			pairs.add(new int[]{item.getId(), Math.max(1, item.getQuantity())});
-		}
-		emit(rules.loot(source, sourceKind, pairs, wasInInstance ? partySize() : null, inferringFlag, now()));
-	}
-
-
-	/* ----------------------------- Kill-count tiles ----------------------------- */
-	/**
-	 * Loot-driven kill crediting: the right signal for anything with no Jagex
-	 * count message. Two callers — NpcLootReceived for normal NPCs, and the
-	 * EVENT branch of LootReceived for things you OPEN rather than kill (chests,
-	 * clue caskets), where one loot event is exactly one open. Bosses that DO
-	 * print a KC line are handled by the chat handler instead — once a KC message
-	 * has been seen for this name we defer to it, so a source firing both a KC
-	 * line and a loot event is counted exactly once.
-	 */
-	void processNpcKill(String npcName) {
-		if (npcName == null || npcName.isEmpty() || trackingOff()) return;
-		var key = npcName.toLowerCase();
-		if (!rules.tracksKill(key)) return;
-		lastLootKillAt.put(key, now());
-		// KC-driven boss (a "Your <X> kill count is:" line has fired for it) → the chat handler owns
-		// the count. Skip here to avoid double-crediting the same kill.
-		if (killCounts.containsKey(key)) return;
-		creditKill(npcName, 1); // one NpcLootReceived == one kill
-	}
-
-	/**
-	 * Kill crediting driven by the Jagex "Your <X> kill count is: N" chat line
-	 * — the reliable signal for bosses whose loot comes from corpse interaction
-	 * (Maggot King, Araxxor, …) and so may never fire NpcLootReceived.
-	 */
-	void creditBossKillFromChat(String npcName, boolean firstSeen) {
-		if (npcName == null || npcName.isEmpty() || trackingOff()) return;
-		var key = npcName.toLowerCase();
-		if (!rules.tracksKill(key)) return;
-		// First KC line of the session for this boss: the loot path may have already credited this
-		// very kill moments ago (event ordering isn't guaranteed). If so, don't count it twice.
-		if (firstSeen) {
-			var lootAt = lastLootKillAt.get(key);
-			if (lootAt != null && now() - lootAt < 6000 /* KILL_DEDUP_MS */) return;
-		}
-		creditKill(npcName, 1); // one KC line == one kill
-	}
-
-	/**
-	 * Credit a tile from an activity that keeps its own count but announces it in a shape the
-	 * generic "Your &lt;X&gt; count is: N" parser can't read — Sepulchre floors, the Grand Hallowed
-	 * Coffin, Hunter Guild rumours, Woodcutting Guild egg offerings. The count in those lines is
-	 * deliberately ignored: they all fire on the action, so one line is one credit, and a player
-	 * who arrives with 4,000 already banked starts an event on zero.
-	 *
-	 * <p>Takes SEVERAL names because one line can match a tile under more than one — a floor clear
-	 * announces both "Hallowed Sepulchre Floor 3" and the any-floor "Hallowed Sepulchre" — so a
-	 * tile listing both would be credited twice for one floor by a naive per-name loop. Collect the
-	 * union of matching tiles first (identity-based, since a tile object appears in every index
-	 * bucket its names put it in) and credit each exactly once.
-	 */
-	void creditNamedCounter(String... names) {
-		creditNamedCounter(1, null, names);
-	}
-
-	/**
-	 * As above, crediting {@code amount} (a game-value delta, or the N in "energy attuned: N") and
-	 * carrying {@code inferred} — {@link #UNVERIFIED_COUNTER} for a signal nobody has checked in game
-	 * yet, so the credit counts but staff see a "check" badge on it.
-	 */
-	void creditNamedCounter(int amount, String inferred, String... names) {
-		if (amount <= 0 || trackingOff()) return;
-		var moved = new LinkedHashMap<String, Integer>();
-		for (var name : names) moved.put(name, amount);
-		emit(rules.kill(moved, null, inferred));
-	}
-
-	void creditKill(String name, int amount) {
-		if (!trackingOff()) emit(rules.kill(singletonMap(name, amount), null, null));
 	}
 
 	static int parseCount(String digits) {
@@ -2451,108 +1880,8 @@ public class SoulrendPlugin extends Plugin {
 		// diffing here per-container would read the unequip's inventory bump as a phantom gain.
 		int id = event.getContainerId();
 		if (id == InventoryID.INV || id == InventoryID.WORN) heldItemsDirty = true;
-		if (id == InventoryID.LOOTING_BAG) onLootingBagChanged(event.getItemContainer());
 	}
 
-	void onLootingBagChanged(ItemContainer bag) {
-		var now = new HashMap<Integer, Integer>();
-		if (bag != null) {
-			for (var it : bag.getItems()) {
-				if (it != null && it.getId() > 0 && it.getQuantity() > 0) now.merge(it.getId(), it.getQuantity(), Integer::sum);
-			}
-		}
-		lootingBagBefore = lootingBagNow;
-		lootingBagNow = now;
-		lootingBagChangedTick = client.getTickCount();
-		// A watch armed by the chest line — only against a bag we already knew. The first contents
-		// the client is ever sent are the whole bag, not what the chest added.
-		if (lootingBagWatchSource != null && lootingBagWatchBase != null) {
-			creditLootingBagGain(lootingBagWatchSource, lootingBagWatchBase, now);
-			lootingBagWatchSource = null;
-			lootingBagWatchBase = null;
-		}
-	}
-
-	/** Hold an item line the game prints for the local player's own loot (see chat-patterns.json "drop.plain"). */
-	void noteChestDropLine(String line) {
-		String qty = null;
-		String name = null;
-		var v = ChatPatterns.full("drop.valuable", line);
-		var d = v != null ? null : ChatPatterns.full("drop.plain", line);
-		if (v != null) {
-			qty = v.group("qty");
-			name = v.group("item");
-		} else if (d != null && !line.endsWith(")") && !line.contains(") from ")) {
-			if (!Rsn.same(d.group("rsn"), getLocalPlayerName())) return; // someone else's drop
-			qty = d.group("qty");
-			name = d.group("item");
-		}
-		if (name == null || name.isEmpty()) return;
-		int n = qty == null ? 1 : Math.max(1, parseCount(qty));
-		int tick = client.getTickCount();
-		recentDropLines.removeIf(l -> tick - l.tick > 1);
-		recentDropLines.add(new DropLine(tick, n, name.trim()));
-	}
-
-	/** Credit held chest lines whose items no loot event or bag change accounted for. Client thread. */
-	void settleChestLineCredits() {
-		if (chestLineCredits.isEmpty()) return;
-		int tick = client.getTickCount();
-		var it = chestLineCredits.iterator();
-		while (it.hasNext()) {
-			var c = it.next();
-			if (c.dueTick > tick) continue;
-			it.remove();
-			var unseen = new ArrayList<ItemStack>(1);
-			for (var st : trackedStacks(c.line.name, c.line.qty)) {
-				synchronized (recentLootItemIds) {
-					// Seen by a loot event since this open (a second's slack for the order lines land in):
-					// the inventory or bag path counted it. An older sighting is an earlier chest.
-					var seen = recentLootItemIds.get(st.getId());
-					if (seen != null && seen >= c.openedAtMs - 1000) continue;
-				}
-				unseen.add(st);
-			}
-			if (!unseen.isEmpty()) processLoot(c.source, unseen, "event");
-		}
-	}
-
-	/** The chest line: credit a bag change that landed this tick, or watch for one in the next few. */
-	void onLarranChestOpened(String size) {
-		var source = "Larran's " + size + " chest";
-		// The item lines printed with this open (same tick, or the one before) belong to it.
-		int tick = client.getTickCount();
-		var named = new HashSet<String>();
-		for (var l : recentDropLines) if (tick - l.tick <= 1 && named.add(l.name.toLowerCase(ROOT))) chestLineCredits.add(new ChestLineCredit(tick + LOOTING_BAG_WATCH_TICKS + 2 /* CHEST_LINE_SETTLE_TICKS */, source, l, now()));
-		recentDropLines.clear();
-		if (lootingBagChangedTick == tick && lootingBagBefore != null) {
-			creditLootingBagGain(source, lootingBagBefore, lootingBagNow);
-			return;
-		}
-		if (lootingBagNow == null) return;
-		lootingBagWatchSource = source;
-		lootingBagWatchBase = lootingBagNow;
-		lootingBagWatchTicks = LOOTING_BAG_WATCH_TICKS;
-	}
-
-	void creditLootingBagGain(String source, Map<Integer, Integer> before, Map<Integer, Integer> after) {
-		var gained = lootingBagGains(before, after);
-		if (gained.isEmpty()) return;
-		log.info("{}: {} stack(s) into the looting bag", source, gained.size());
-		processLoot(source, gained, "event");
-		processValueTiles(source, gained, "event");
-	}
-
-	/** What the bag gained between two snapshots — increases only (a withdrawal isn't loot). */
-	static List<ItemStack> lootingBagGains(Map<Integer, Integer> before, Map<Integer, Integer> after) {
-		var out = new ArrayList<ItemStack>();
-		if (before == null || after == null) return out;
-		for (Map.Entry<Integer, Integer> e : after.entrySet()) {
-			int added = e.getValue() - before.getOrDefault(e.getKey(), 0);
-			if (added > 0) out.add(new ItemStack(e.getKey(), added));
-		}
-		return out;
-	}
 
 	/**
 	 * Coalesced gain diff over held items (inventory + worn equipment). Runs at most once per
@@ -2577,18 +1906,6 @@ public class SoulrendPlugin extends Plugin {
 
 		if (automaticEvidence.hasGatheringRules()) {
 			automaticEvidence.gathering(previous, counts, tick);
-		}
-		if (!rules.has("gain") || !live() || rules.blackout()) return;
-
-		for (var e : counts.entrySet()) {
-			int delta = e.getValue() - previous.getOrDefault(e.getKey(), 0);
-			// Every tile tracking this item credits, mirroring drops/kills; held for its tile's batch.
-			if (delta <= 0) continue;
-			var o = rules.event("gain", RuleEngine.named(String.valueOf(e.getKey())), delta, null, null);
-			emit(o);
-			if (o.held) synchronized (rules) {
-				if (gainsFlush == null) gainsFlush = later(this::flushHeldGains, GAIN_COALESCE_MS);
-			}
 		}
 	}
 
@@ -2638,15 +1955,6 @@ public class SoulrendPlugin extends Plugin {
 		return client.getWidget(InterfaceID.SHOPMAIN, 0) != null;
 	}
 
-	/** Every held catch, as count-only facts (the batch timer, and logout / hop). */
-	void flushHeldGains() {
-		synchronized (rules) {
-			cancel(gainsFlush);
-			gainsFlush = null;
-		}
-		emit(rules.flushGains());
-	}
-
 
 	/* ----------------------------- Timed-clear tiles ----------------------------- */
 	/** Aggregate raid party size; zero means unknown. */
@@ -2660,131 +1968,6 @@ public class SoulrendPlugin extends Plugin {
 		return level > 0 ? level : lastToaRaidLevel;
 	}
 
-
-	/**
-	 * Does this line name the tile's activity? An Entry Mode clear never credits a base-raid tile
-	 * ("Theatre of Blood" is a substring of its Entry line); harder modes (CM / Hard / Expert)
-	 * crediting a base tile is intended.
-	 */
-	boolean namesActivity(String lowerMessage, String activity) {
-		return TimedClearParser.messageMatchesActivity(lowerMessage, activity)
-				&& (!lowerMessage.contains("entry mode") || activity.toLowerCase(ROOT).contains("entry mode"))
-				&& !TimedClearParser.clearBelongsElsewhere(recentTimedLines(), activity);
-	}
-
-	List<String> recentTimedLines() {
-		List<String> lines = new ArrayList<>(recentTimedMessages.size());
-		for (var m : recentTimedMessages) lines.add(m.lower);
-		return lines;
-	}
-
-	/**
-	 * Correlates a clear time (from a "Duration:/completion time:" line) with
-	 * the adjacent line that names the activity (the boss kill/completion-count
-	 * line). The two are separate chat messages and their order varies, so we
-	 * keep a short ring buffer of recent lines plus a pending duration and
-	 * resolve whichever arrives second. Parsing/matching is delegated to the
-	 * unit-tested {@link TimedClearParser}. Runs on the client thread (from
-	 * onChatMessage).
-	 */
-	void handleTimedChat(String plain) {
-		if (!rules.has("timed") || !live()) return;
-		var now = now();
-		var lower = plain.toLowerCase();
-
-		// Maintain the recent-line buffer (prune by age, cap size).
-		recentTimedMessages.addLast(new TimedMsg(lower, now));
-		while (!recentTimedMessages.isEmpty() && now - recentTimedMessages.peekFirst().ts > TIMED_CORRELATION_MS) recentTimedMessages.removeFirst();
-		while (recentTimedMessages.size() > 12) recentTimedMessages.removeFirst();
-
-		var seconds = TimedClearParser.parseDurationSeconds(lower);
-		if (seconds != null) {
-			// Duration line. The identifying line may already be in the buffer (count-first
-			// content) or may still be coming (Inferno prints the duration first).
-			var submitted = false;
-			for (var m : recentTimedMessages) {
-				if (now - m.ts <= TIMED_CORRELATION_MS) {
-					submitted |= submitTimedForMessage(m.lower, seconds, now);
-				}
-			}
-			// Table-free fallback: attribute to the boss we just killed.
-			submitted |= lastNpcDeathName != null && now - lastNpcDeathAt <= TIMED_CORRELATION_MS
-					&& submitTimedForMessage(lastNpcDeathName.toLowerCase(), seconds, now);
-			if (submitted) {
-				pendingTimedSeconds = null;
-			} else {
-				pendingTimedSeconds = seconds;
-				pendingTimedAt = now;
-			}
-		} else if (pendingTimedSeconds != null && now - pendingTimedAt <= TIMED_CORRELATION_MS) {
-			// No duration here, but a duration is waiting — does THIS line identify the activity?
-			if (submitTimedForMessage(lower, pendingTimedSeconds, now)) pendingTimedSeconds = null;
-		}
-	}
-
-	/** The ToA raid level for a fact, only on a ToA tile. */
-	static Integer toaLevel(RuleEngine.EventRule r, int level) {
-		return RaidGates.isToa(r.key()) && level > 0 ? level : null;
-	}
-
-	/** Does this line name the activity: a Barracuda Trials rank tile wants the exact course and rank. */
-	boolean timedHit(String lowerMessage, String activity) {
-		var want = TimedClearParser.trialTileTarget(activity);
-		if (want == null) return namesActivity(lowerMessage, activity);
-		var got = TimedClearParser.parseTrialCompletion(lowerMessage);
-		return got != null && got[0].equals(want[0]) && got[1].equals(want[1]);
-	}
-
-	// ---- ToA runs held for the raid level they END at ---------------------------------------
-	// The Warden's death prints the completion lines, but a failed time-limit invocation only takes
-	// its cut once the party reaches the chest room — judged at the completion line, a 500 that
-	// missed its timer would still read 500. So a ToA tile with a level floor holds the run and
-	// judges it when the chest is looted, or on leaving the raid, or after HELD_RUN_MAX_MS, each
-	// with the level read then. Client thread only.
-	static final long HELD_RUN_MAX_MS = 15 * 60_000;
-	final List<IntConsumer> heldToaRuns = new ArrayList<>();
-	long heldToaRunsSince;
-
-	/**
-	 * Credit with the raid level now — or, for a ToA tile with a level floor, hold the run and credit
-	 * it with the level read at the chest, saying "{what} not counted" when that falls short.
-	 */
-	void creditAtRaidLevel(String activity, int minRaidLevel, String what, String label, IntConsumer credit) {
-		if (minRaidLevel <= 0 || !RaidGates.isToa(activity)) {
-			credit.accept(raidLevelNow());
-			return;
-		}
-		if (heldToaRuns.isEmpty()) heldToaRunsSince = now();
-		heldToaRuns.add(level -> {
-			var why = RaidGates.raidLevel(activity, minRaidLevel, level);
-			if (why != null) sendChatMessage(WARN, what + " not counted for " + label + ": " + why + ".");
-			else credit.accept(level);
-		});
-		sendChatMessage(label + ": checking the raid level at the chest.");
-	}
-
-	void judgeHeldToaRuns(int level) {
-		if (heldToaRuns.isEmpty()) return;
-		var held = new ArrayList<>(heldToaRuns);
-		heldToaRuns.clear();
-		for (var judge : held) judge.accept(level);
-	}
-
-	/** Credits every timed tile this line identifies whose cap and party the clear meets, once per dedup window. */
-	boolean submitTimedForMessage(String lowerMessage, int seconds, long now) {
-		var clock = TimedClearParser.formatClock(seconds);
-		var hit = rules.match("timed", r -> timedHit(lowerMessage, r.key()), seconds, clock, partySize(), null,
-				t -> claim(lastTimedSubmittedAt, t, now, TIMED_DEDUP_WINDOW_MS), new ArrayList<>());
-		for (var r : hit) creditAtRaidLevel(r.key(), r.lvl, "Timed clear", r.label,
-				level -> emit(rules.credit(new RuleEngine.Out(), r, 1, clock, "sec", seconds, "lvl", toaLevel(r, level))));
-		return !hit.isEmpty();
-	}
-
-	/**
-	 * Stacks the at-drop frame above the flush frame (thin gold divider) so the proof shows both the
-	 * moment of the drop and the floor loot once it settled; the site tags the two halves. Returns the
-	 * flush frame untouched when there is no trigger frame (toggle off, or the frame never arrived).
-	 */
 
 
 
@@ -2913,27 +2096,6 @@ public class SoulrendPlugin extends Plugin {
 		return Math.max(1, (ms + 999) / 1000);
 	}
 
-	// Team-level tile completions (drops, stats, manual — any tile type, completed by any member) on
-	// every live board: tile ids are unique across boards, so one memory serves them all. Fire a banner
-	// once per newly-completed tile. Each board is seeded silently the first time it is seen, so tiles
-	// completed before this session (or on a board just joined) don't re-pop and no other board's do.
-	final Set<Integer> notifiedCompletedTiles = new HashSet<>();
-	/** The boards seeded so far. */
-	final Set<Integer> seededBoards = new HashSet<>();
-	// Tiles this client already showed a banner for via the player's own drop. Their completion is
-	// skipped here so the contributor doesn't see it twice; teammates still get the team banner.
-	final Set<Integer> locallyShownTiles = new HashSet<>();
-	// When each tile was last confirmed done. A config built before that (a push merged onto the held
-	// config, a fetch already in flight) still lists it open; only a later absence means a removal.
-	final Map<Integer, Long> confirmedDoneAt = new HashMap<>();
-
-	/** Forget which tiles were seen done, so the next poll silently absorbs whatever already is. */
-	void resetCompletionBaseline() {
-		notifiedCompletedTiles.clear();
-		locallyShownTiles.clear();
-		confirmedDoneAt.clear();
-		seededBoards.clear();
-	}
 
 	/**
 	 * Note the live boards in {@code seeded}, forgetting ended ones (coming back seeds again), and return
@@ -2952,34 +2114,6 @@ public class SoulrendPlugin extends Plugin {
 		return t.board != null ? t.board.eventId : cfg.event != null ? cfg.event.id : 0;
 	}
 
-	/**
-	 * Our own submission just completed its tile (the submit's answer said so): banner and chat line
-	 * now, under the same lock and memory as {@link #checkTileCompletions}, so the poll that follows
-	 * doesn't say it again.
-	 */
-	boolean announceCompletedNow(int tileId, String label) {
-		configFetchLock.lock();
-		try {
-			var cfg = pluginConfig;
-			if (cfg == null || seededBoards.isEmpty() || !notifiedCompletedTiles.add(tileId)) return false;
-			confirmedDoneAt.put(tileId, now());
-		} finally {
-			configFetchLock.unlock();
-		}
-		onTileConfirmedDone(tileId);
-		if (sidebarPanel != null) invokeLater(sidebarPanel::tileCompleted);
-		if (!config.teamCompletionBanner()) return false;
-		// A drop's own popup already showed it complete: no second popup, but the chat line still says so.
-		if (!locallyShownTiles.contains(tileId)) if (clogBanner.show("Soulrend", "Tile complete!", label))
-			bannerSound.playBingoCue(BannerSoundService.BingoCue.COMPLETION);
-		return true;
-	}
-
-	/** Announce a confirmed objective using plain player names. */
-	void announceTileComplete(String line, String completedBy) {
-		var who = completedBy == null ? "" : clean(completedBy.trim());
-		sendChatMessage(Tone.DONE, line + (who.isEmpty() ? "" : " — by " + who) + "!");
-	}
 
 	/** A chat line Soulrend wrote itself: "[Soulrend] …", after any timestamp (no player can write a non-sender line). */
 	static boolean soulrendLine(String raw) {
@@ -2998,101 +2132,6 @@ public class SoulrendPlugin extends Plugin {
 
 	static final Pattern SOULREND_LINE = Pattern.compile("^(?:\\s*\\[[^\\]]*\\])*?\\s*\\[Soulrend\\] ");
 
-	void checkTileCompletions(PluginConfigResponse cfg) {
-		if (cfg == null || !cfg.live() || cfg.completedTiles == null) return;
-		var fresh = freshBoards(seededBoards, cfg);
-		// Collect this poll's newly-completed tiles. add() still marks every tile seen even when the
-		// popup is toggled off, so flipping it on later won't dump a backlog.
-		List<CompletedTile> newlyDone = new ArrayList<>();
-		var anyDone = false;
-		// A tile no longer complete (its completion was deleted) is forgotten, so finishing it again
-		// announces it again instead of staying silent until the client restarts.
-		Set<Integer> doneNow = new HashSet<>();
-		for (var t : cfg.completedTiles) doneNow.add(t.tileId);
-		var now = now();
-		var reopened = false;
-		for (var it = notifiedCompletedTiles.iterator(); it.hasNext(); ) {
-			var was = it.next();
-			var at = confirmedDoneAt.get(was);
-			// Gone from a config asked for AFTER we said it was done: really undone (deleted, rolled back),
-			// so finishing it again announces again. Gone from an older one (a push merged onto the held
-			// config, a fetch already in flight) means nothing.
-			if (!doneNow.contains(was) && (at == null || cfg.asOf > at)) {
-				it.remove();
-				locallyShownTiles.remove(was);
-				confirmedDoneAt.remove(was);
-				reopened = true;
-			}
-		}
-		// The rule table dropped the tile when it finished, and pushes only raise counts: fetch it again.
-		for (var t : cfg.completedTiles) {
-			if (!notifiedCompletedTiles.add(t.tileId)) continue;
-			// The grace covers completions this client announced, not ones it found already done on
-			// its first look: a tile seen done at startup and then undone must announce again.
-			if (!fresh.contains(boardOf(cfg, t))) {
-				confirmedDoneAt.put(t.tileId, now);
-				anyDone = true;
-				onTileConfirmedDone(t.tileId);
-				if (t.partOf != null) {
-					// A combo's part: progress on the combo, not a tile complete (no banner).
-					onTileConfirmedDone(t.partOf);
-					// The combo finished with it: its own "Tile complete" line says so, once.
-					if (!doneNow.contains(t.partOf)) sendChatMessage(Tone.DONE, "Combo part done: " + t.label + "!");
-				} else if (!locallyShownTiles.contains(t.tileId)) newlyDone.add(t);
-			}
-		}
-		if (anyDone && sidebarPanel != null) invokeLater(sidebarPanel::tileCompleted);
-		if (newlyDone.isEmpty() || !config.teamCompletionBanner() || cfg.quiet) return;
-		// Banner only the hardest (most points) tile this poll to avoid a burst of banners.
-		// A combo whose part this client just bannered ("Tile complete!" on the drop) has had its popup.
-		Set<Integer> shown = new HashSet<>();
-		for (var t : cfg.completedTiles) if (t.partOf != null && locallyShownTiles.contains(t.tileId)) shown.add(t.partOf);
-		newlyDone.stream().filter(t -> !shown.contains(t.tileId)).max(Comparator.comparingInt(t -> t.points))
-			.ifPresent(t -> { if (clogBanner.show("Soulrend", "Tile complete!", t.label)) bannerSound.playBingoCue(BannerSoundService.BingoCue.COMPLETION); });
-		// A persistent chat line for EVERY newly-completed tile (including the bannered one) — the
-		// banner is easy to miss, so leave a record naming who finished it. Stat/manual completions
-		// carry no crediting player, so those just say "Tile complete: <label>!".
-		Map<String, List<String>> by = new LinkedHashMap<>();
-		for (var t : newlyDone) by.computeIfAbsent(Objects.toString(t.completedBy, ""), k -> new ArrayList<>()).add("Tile complete: " + t.label);
-		by.forEach(this::completeSoon);
-	}
-
-	/**
-	 * "Tile complete" lines wait a moment: one kill's tiles come back from the facts reply and again
-	 * from the next poll, board by board. One line per player closes the run ("on N boards" past one).
-	 */
-	final Map<String, List<String>> doneSoon = new LinkedHashMap<>();
-
-	void completeSoon(String who, List<String> lines) {
-		if (lines.isEmpty()) return;
-		boolean first;
-		synchronized (doneSoon) {
-			first = doneSoon.isEmpty();
-			doneSoon.computeIfAbsent(who == null ? "" : who, k -> new ArrayList<>()).addAll(lines);
-		}
-		var ex = executor;
-		if (ex == null || ex.isShutdown()) flushDone();
-		else if (first) ex.schedule(this::flushDone, 2, TimeUnit.SECONDS);
-	}
-
-	void flushDone() {
-		Map<String, List<String>> by;
-		synchronized (doneSoon) {
-			by = new LinkedHashMap<>(doneSoon);
-			doneSoon.clear();
-		}
-		by.forEach((who, l) -> RuleEngine.fold(l, 1).forEach(s -> announceTileComplete(s, who.isEmpty() ? null : who)));
-	}
-
-	/**
-	 * The site just confirmed a tile done. A pinned one shows "Done" now and comes down after its
-	 * linger, rather than waiting out two of the tracker's 30s polls.
-	 */
-	void onTileConfirmedDone(int tileId) {
-		if (!tileTracker.tracks(tileId)) return;
-		// Its "Done" goes up now; the tracker's doneSeen hook asks again after the linger to take it down.
-		submit(() -> safely("tileTracker", () -> tileTracker.refresh(tileId)));
-	}
 
 	/** Ask the sidebar to re-read, from the EDT — it is Swing, and callers here are on worker threads. */
 	void repaintSidebar() {
@@ -3207,25 +2246,6 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-	/**
-	 * A KC / XP gain the rule table counted: print its lines, move its tiles here and on a pinned
-	 * tracker, and say whether one reached its goal (the stat push then goes now, not after the streak
-	 * settles, so the site completes the tile while the member is still looking at it).
-	 */
-	boolean statMoved(RuleEngine.Out o) {
-		say(o.say);
-		o.raised.forEach((t, have) -> {
-			raiseLocal(t, have, now());
-			noteLocalProgress(t);
-		});
-		return o.done;
-	}
-
-	/** This client just bumped a tile to {@code current}: hold that count and show it now. */
-	void raiseLocal(int tileId, long current, long at) {
-		optimistic.raise(tileId, current, at);
-		liveCountsMoved();
-	}
 
 	/** Per-config lookups for counts, the tracker's extra lines and part labels (see TileNotes). */
 	volatile PluginConfigResponse notesFor;
@@ -3257,8 +2277,6 @@ public class SoulrendPlugin extends Plugin {
 		var cfg = pluginConfig;
 		if (cfg == null) return emptyList();
 		indexNotes(cfg);
-		var runs = rules.runs(tileId);
-		if (runs != null) return singletonList(TileNotes.runs(shownProgress(tileId, runs[0]), (int) runs[1]));
 		var combo = combos.get(tileId);
 		if (combo != null && !combo.completed) {
 			Map<Integer, long[]> counts = new HashMap<>();
@@ -3353,14 +2371,6 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-	/**
-	 * Logs a tracking-suppression reason once per session at INFO. The gates this guards run
-	 * for every loot/kill/chat signal, so unconditional logging would flood client.log —
-	 * once per reason keeps the log diagnostic ("send me your client.log") without the spam.
-	 */
-	void logTrackingSuppressed(String reason) {
-		if (loggedSuppressions.add(reason)) log.info("Tracking off: {}", reason);
-	}
 
 	static int sizeOf(Map<?, ?> map) {
 		return map == null ? 0 : map.size();
@@ -3370,38 +2380,6 @@ public class SoulrendPlugin extends Plugin {
 		return list == null ? 0 : list.size();
 	}
 
-	/** True — with the reason logged, once a session — when tracking is off (see trackingGateReason). */
-	boolean trackingOff() {
-		var gate = trackingGateReason();
-		if (gate != null) logTrackingSuppressed(gate);
-		return gate != null;
-	}
-
-	/** The suppression reason for the shared config gates, or null when tracking is live. */
-	String trackingGateReason() {
-		var c = pluginConfig;
-		return c == null ? "no event config" : !c.live() ? "no live board" : c.quiet ? "world not counted" : null;
-	}
-
-	@Subscribe
-	void onActorDeath(ActorDeath event) {
-		if (BingoApiClient.productionMode()) return; // inherited functionality is not part of Soulrend bingo
-		// Runs on the client thread — keep this cheap: a reference check + (optionally) a frame
-		// request. Encoding and the network send happen off-thread.
-		var actor = event.getActor();
-		var name = actor.getName();
-		var named = !empty(name);
-
-		// Remember the last NPC that died near us so a timed "Duration:" line can attribute itself
-		// to the boss we just killed without a hardcoded activity table.
-		if (actor instanceof NPC && named) {
-			lastNpcDeathName = name;
-			lastNpcDeathAt = now();
-		}
-
-
-
-	}
 
 	/** Is any board this character is on live? (Every one of them is tracked.) */
 	boolean live() {
@@ -3776,68 +2754,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/**
-	 * Combat Achievement tiles: the task's name or "any &lt;tier&gt;". The site counts a task once per tile
-	 * off its live proofs, so a "Repeat completion" re-fire can't farm a wildcard tile.
-	 */
-	void creditCombatTaskTiles(CombatAchievementTier tier, String task) {
-		if (trackingOff()) return;
-		emit(rules.event("ca", RuleEngine.named(RuleEngine.key(task), "any" + RuleEngine.key(tier.getDisplayName())), 0, null, null,
-				"what", task, "tier", tier.getDisplayName()));
-	}
-
-	/**
-	 * Does this board have tiles that can only credit off the in-game drop-notification line?
-	 *
-	 * <p>Drop and value tiles both do, for the corpse-looted bosses whose loot bypasses every loot
-	 * event the client raises (see {@link #creditDropFromChat}). The rest of the board does not care,
-	 * but the plugin cannot tell in advance which boss a tile's drop will come from, and the cost of
-	 * asking is one chat line against a silent 50m fang.</p>
-	 */
-	static boolean eventNeedsDropLines(PluginConfigResponse cfg, RuleEngine rules) {
-		return cfg != null && cfg.live() && rules.dropLines();
-	}
-
-	/** On the client thread, and only while logged in — the nudges read settings varbits. */
-	void whenLoggedIn(Runnable r) {
-		clientThread.invokeLater(() -> {
-			if (loggedIn()) r.run();
-		});
-	}
-
-	/**
-	 * One-time (per session) reminder to enable the in-game "Repeat completion" Combat
-	 * Achievement setting when the active event has incomplete CA tiles — without it, tasks
-	 * the player already owns never re-fire the completion line, so those tiles can never
-	 * track for them. Reads the setting's varbit, so the check runs on the client thread.
-	 */
-	void maybeNudgeCaRepeatSetting() {
-		if (caRepeatNudgeSent || !rules.has("ca") || !live()) return;
-		whenLoggedIn(() -> {
-			if (client.getVarbitValue(VarbitID.CA_TASK_RECOMPLETION_NOTIFICATIONS) == 1) return; // setting already on — nothing to remind about
-			caRepeatNudgeSent = true;
-			sendChatMessage("This event has Combat Achievement tiles — enable Settings > Combat Achievements"
-					+ " > \"Repeat completion\" so tasks you've already done can still count.");
-		});
-	}
-
-	/**
-	 * One-time (per session) reminder to enable the in-game loot drop notifications when clan
-	 * rare-drop posts are on. The "&lt;player&gt; received a drop: …" chat line those posts key
-	 * off for corpse-boss spill loot (Maggot King uniques — see creditDropFromChat) is Jagex's
-	 * opt-in loot notification: with the setting off, or its value threshold above the drop's
-	 * price, the line never prints and the plugin has nothing to parse — a 50m fang can pass
-	 * completely silently. Varbit read requires the client thread.
-	 */
-	void maybeNudgeLootNotifications() {
-		if (lootNotifyNudgeSent) return;
-		if (!eventNeedsDropLines(pluginConfig, rules)) return;
-		whenLoggedIn(() -> {
-			if (client.getVarbitValue(VarbitID.OPTION_LOOTNOTIFICATION_ON) == 1) return;
-			lootNotifyNudgeSent = true;
-			sendChatMessage("Enable Settings > Chat > \"Loot drop notifications\" for drop attribution.");
-		});
-	}
 
 
 	/**

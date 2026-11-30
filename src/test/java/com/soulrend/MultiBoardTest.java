@@ -1,6 +1,5 @@
 package com.soulrend;
 
-import com.google.gson.JsonParser;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -19,42 +18,11 @@ import static org.junit.Assert.assertTrue;
  */
 public class MultiBoardTest
 {
-	private static RuleEngine.DropRule drop(int id, String label)
-	{
-		RuleEngine.DropRule r = new RuleEngine.DropRule();
-		r.t = id;
-		r.label = label;
-		r.of = 1;
-		r.simple = true;
-		return r;
-	}
-
 	private static PluginConfigResponse.HomeBoard board(int eventId)
 	{
 		PluginConfigResponse.HomeBoard b = new PluginConfigResponse.HomeBoard();
 		b.eventId = eventId;
 		return b;
-	}
-
-	@Test
-	public void oneDropOnTwoBoardsMovesBothAndSendsOneFact()
-	{
-		RuleEngine.Table t = new RuleEngine.Table();
-		t.drops.put("4151", Arrays.asList(drop(11, "Whip"), drop(22, "Whip · Board B")));
-		RuleEngine e = new RuleEngine();
-		e.set(t);
-		RuleEngine.Out out = e.loot("Abyssal demon", "npc", Collections.singletonList(new int[]{4151, 1}), null, null, 0);
-		assertEquals("one fact; the site credits every board it matches", 1, out.facts.size());
-		assertEquals("loot", out.facts.get(0).get("k").getAsString());
-		assertEquals(Long.valueOf(1), out.raised.get(11));
-		assertEquals(Long.valueOf(1), out.raised.get(22));
-		assertEquals(2, out.say.size());
-		assertTrue(out.say.get(1).contains("Board B"));
-		// The site's answer corrects each board's tile on its own.
-		e.adopt(new JsonParser().parse("{\"credits\":[{\"t\":22,\"have\":0,\"of\":1,\"ok\":true}]}").getAsJsonObject());
-		RuleEngine.Out again = e.loot("Abyssal demon", "npc", Collections.singletonList(new int[]{4151, 1}), null, null, 10_000);
-		assertEquals(1, again.facts.size());
-		assertEquals(Collections.singleton(22), again.raised.keySet());
 	}
 
 	@Test

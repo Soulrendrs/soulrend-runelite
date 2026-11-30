@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired local Anvil scoring engine": r"\b(?:RuleEngine|creditClogUnlock|creditGuaranteedAward|creditDropFromChat|creditInferredByName|creditInferredById|flushHeldGains|submitTimedForMessage|checkTileCompletions|showBingoToast)\b",
     "retired date verification overlay, mission alerts and legacy screenshot callback": r"\b(?:SoulrendOverlay|showOverlay|checkMissionAlerts|playMissionSound|notifiedMissionTiles|notifiedClaimTiles|ladderBaselineEventId|onNextFrame|capturing)\b",
     "retired raid player roster and inferred party deaths": r"\b(?:instancePlayersSeen|instancePlayerDeaths|noteInstancePlayer|onPlayerSpawned|submitDeathlessForMessage)\b",
     "retired raw chat proof buffer": r"\brecentChat\b",
