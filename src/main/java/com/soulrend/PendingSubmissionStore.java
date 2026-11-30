@@ -3,7 +3,6 @@ package com.soulrend;
 import lombok.Setter;
 import com.google.gson.*;
 import javax.inject.*;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.util.Filepath;
 
 import java.io.*;
@@ -11,11 +10,14 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /** Native evidence queue only. Historical proofs are never converted or replayed. */
-@Slf4j
 @Singleton
 public class PendingSubmissionStore {
     static final long MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000;
     private static final Pattern NATIVE_JSON = Pattern.compile("runelite-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json");
+    static final int MAX_METADATA_BYTES = 256 * 1024;
+    static final int MAX_SCREENSHOT_BYTES = 16 * 1024 * 1024;
+    private static final Pattern NATIVE_FILE = Pattern.compile(
+        "runelite-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(json|jpg|png)(\\.tmp)?");
     private static final Pattern LEGACY_JSON = Pattern.compile("[0-9]+-[0-9]+\\.json");
 
     @Setter volatile Filepath root;
@@ -82,15 +84,17 @@ public class PendingSubmissionStore {
 
     synchronized String save(PendingSubmission sub, byte[] image) {
         var id = captureBase(sub);
-        if (id == null || image == null || image.length == 0) return null;
+        if (id == null || image == null || image.length == 0 || image.length > MAX_SCREENSHOT_BYTES) return null;
         var dir = dir();
         if (dir == null) return null;
         var ext = BingoApiClient.isJpeg(image) ? ".jpg" : ".png";
         var file = dir.joinSegment(id + ext);
         try {
-            DiskFiles.writeAtomic(file, image);
             sub.screenshotFile = id + ext;
-            DiskFiles.writeAtomic(dir.joinSegment(id + ".json"), gson.toJson(sub));
+            byte[] metadata = gson.toJson(sub).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (metadata.length > MAX_METADATA_BYTES) return null;
+            DiskFiles.writeAtomic(file, image);
+            DiskFiles.writeAtomic(dir.joinSegment(id + ".json"), metadata);
             return id;
         } catch (IOException | RuntimeException e) {
             DiskFiles.deleteQuietly(file);
@@ -103,10 +107,11 @@ public class PendingSubmissionStore {
         List<PendingSubmission> result = new ArrayList<>();
         var dir = dir();
         var now = System.currentTimeMillis();
+        pruneExpiredNativeFiles(dir, now);
         for (Filepath f : DiskFiles.listFiles(dir, n -> NATIVE_JSON.matcher(n).matches() || LEGACY_JSON.matcher(n).matches())) {
             String name = f.getFileName();
             if (LEGACY_JSON.matcher(name).matches()) {
-                var old = DiskFiles.readJson(gson, f, JsonObject.class);
+                var old = readMetadata(f, JsonObject.class);
                 if (old != null && old.has("timestamp")) {
                     try {
                         long at = old.get("timestamp").getAsLong();
@@ -117,16 +122,50 @@ public class PendingSubmissionStore {
                 }
                 continue;
             }
-            var sub = DiskFiles.readJson(gson, f, PendingSubmission.class);
+            var sub = readMetadata(f, PendingSubmission.class);
             var base = screenshotBase(sub);
             if (base == null || !name.equals(base + ".json")) continue;
-            if (now - sub.timestamp > MAX_AGE_MS) {
+            if (sub.timestamp > now || now - sub.timestamp > MAX_AGE_MS) {
                 prunePair(dir, base);
                 continue;
             }
             result.add(sub);
         }
         return result;
+    }
+
+    /** Only recognize our exact native names; a recent partial write may be another client's. */
+    private static void pruneExpiredNativeFiles(Filepath dir, long now) {
+        for (var file : DiskFiles.listFiles(dir, n -> NATIVE_FILE.matcher(n).matches())) {
+            try {
+                long modified = file.getLastModifiedTime().toMillis();
+                if (modified > 0 && modified <= now && now - modified > MAX_AGE_MS)
+                    DiskFiles.deleteQuietly(file);
+            } catch (IOException | RuntimeException ignored) {
+                // Unreadable files are not followed or logged.
+            }
+        }
+    }
+
+    private static byte[] readBounded(Filepath file, int limit) {
+        OffThread.check("evidence disk read");
+        if (file == null || !file.isFile()) return null;
+        try (var in = file.openInputStream()) {
+            byte[] bytes = in.readNBytes(limit + 1);
+            return bytes.length == 0 || bytes.length > limit ? null : bytes;
+        } catch (IOException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private <T> T readMetadata(Filepath file, Class<T> type) {
+        byte[] bytes = readBounded(file, MAX_METADATA_BYTES);
+        if (bytes == null) return null;
+        try {
+            return gson.fromJson(new String(bytes, java.nio.charset.StandardCharsets.UTF_8), type);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private static void prunePair(Filepath dir, String base) {
@@ -138,7 +177,7 @@ public class PendingSubmissionStore {
     synchronized byte[] readScreenshot(PendingSubmission sub) {
         var dir = dir();
         return dir == null || screenshotBase(sub) == null ? null
-            : DiskFiles.read(dir.joinSegment(sub.screenshotFile));
+            : readBounded(dir.joinSegment(sub.screenshotFile), MAX_SCREENSHOT_BYTES);
     }
 
     synchronized void remove(PendingSubmission sub) {
