@@ -1740,17 +1740,29 @@ public class SoulrendPlugin extends Plugin {
 
     /** Resolve the current consent at execution time, not a potentially stale config event. */
     private void pruneCurrentEvidence(String session) {
+        pruneCurrentEvidence(session, false);
+    }
+
+    /** Periodic maintenance also expires files when no current session is available. */
+    void pruneCurrentEvidence(String session, boolean expireQueue) {
         String token = config.playerToken();
-        if (!Objects.equals(session, DiskFiles.fingerprint(token))) return;
+        if (!Objects.equals(session, DiskFiles.fingerprint(token)) || session == null || session.isEmpty()) {
+            if (expireQueue) pendingSubmissionStore.loadAll();
+            return;
+        }
         String marker = cfgGet(EvidenceConsent.KEY);
-        pendingSubmissionStore.discardUnauthorized(session,
-            config.automaticEvidence() && EvidenceConsent.reviewed(token, marker) ? marker : null);
+        String retained = config.automaticEvidence() && EvidenceConsent.reviewed(token, marker) ? marker : null;
+        if (expireQueue) {
+            pendingSubmissionStore.loadAndDiscardUnauthorized(session, retained);
+        } else {
+            pendingSubmissionStore.discardUnauthorized(session, retained);
+        }
     }
 
 	/** Native evidence synchronization and retry, with authenticated live invalidations. */
 	void retryPendingSubmissions() {
-		pendingSubmissionStore.loadAll(); // expire native files even while screenshots are disabled
-        pruneCurrentEvidence(DiskFiles.fingerprint(config.playerToken()));
+        // Expire and consent-prune in one scan before any network call.
+        pruneCurrentEvidence(DiskFiles.fingerprint(config.playerToken()), true);
 		syncPush();
 		automaticEvidence.sync();
 	}
