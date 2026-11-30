@@ -51,9 +51,10 @@ final class AutomaticEvidence {
         final List<BingoApiClient.EventSummary> events;
         final Set<Integer> reachable;
         final long activityGeneration;
+        final long evidenceGeneration;
 
         BoardRules(String session, String character, long expires, List<Match> matches, int pending,
-                   List<BingoApiClient.EventSummary> events, Set<Integer> reachable, long activityGeneration, String consent) {
+                   List<BingoApiClient.EventSummary> events, Set<Integer> reachable, long activityGeneration, String consent, long evidenceGeneration) {
             this.session = session;
             this.character = character;
             this.expires = expires;
@@ -62,6 +63,7 @@ final class AutomaticEvidence {
             this.events = events;
             this.reachable = reachable;
             this.activityGeneration = activityGeneration;
+            this.evidenceGeneration = evidenceGeneration;
             this.consent = consent;
         }
     }
@@ -69,6 +71,7 @@ final class AutomaticEvidence {
     private final SoulrendPlugin plugin;
     private final AtomicBoolean syncing = new AtomicBoolean();
     private final Map<Integer, Long> attempted = new HashMap<>(); // CA de-dup only, client thread
+    private final java.util.concurrent.atomic.AtomicLong evidenceGeneration = new java.util.concurrent.atomic.AtomicLong();
     private final AtomicInteger queuedThisSync = new AtomicInteger();
     private final AtomicBoolean flushScheduled = new AtomicBoolean();
     private final AtomicBoolean flushAgain = new AtomicBoolean();
@@ -105,6 +108,7 @@ final class AutomaticEvidence {
 
     void clear() {
         synchronized (activityEpochs) {
+            evidenceGeneration.incrementAndGet();
             rules = null;
             plugin.optimistic.clearQueue();
             activityEpochs.invalidate();
@@ -147,6 +151,7 @@ final class AutomaticEvidence {
     }
 
     private void refreshAndRetry(boolean preferUpload) {
+        long generation = evidenceGeneration.get();
         String token = plugin.apiClient.playerToken;
         String character = plugin.apiClient.getCurrentRsn();
         if (token == null || token.isBlank() || character == null || character.isBlank()) {
@@ -160,7 +165,7 @@ final class AutomaticEvidence {
         else plugin.bingoCompletions.clear();
         long refreshActivityGeneration = activityEpochs.generation();
         var snapshot = rules;
-        boolean fast = preferUpload && snapshot != null && sameConsent(snapshot.session, snapshot.character, snapshot.consent)
+        boolean fast = preferUpload && snapshot != null && sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)
             && System.currentTimeMillis() < snapshot.expires;
         List<BingoApiClient.EventSummary> events;
         var matches = new ArrayList<Match>();
@@ -179,7 +184,7 @@ final class AutomaticEvidence {
             if (plugin.bingoCompletions.enabled()) {
                 plugin.bingoCompletions.poll(events, token, session, character);
             }
-            if (!sameConsent(session, character, consent)) {
+            if (!sameConsent(session, character, consent, generation)) {
                 clear();
                 return;
             }
@@ -187,7 +192,7 @@ final class AutomaticEvidence {
             // truncating this list silently misses non-repeatable drops and clears.
             var visited = new HashSet<Integer>();
             for (var event : events) {
-                if (!sameConsent(session, character, consent)) break;
+                if (!sameConsent(session, character, consent, generation)) break;
                 if (event == null || event.id <= 0 || !visited.add(event.id)) continue;
                 if (!"active".equals(event.status) || event.characters == null
                     || event.characters.stream().noneMatch(name -> Rsn.same(character, name))) continue;
@@ -199,7 +204,7 @@ final class AutomaticEvidence {
                 }
             }
         }
-        if (!sameConsent(session, character, consent)) {
+        if (!sameConsent(session, character, consent, generation)) {
             clear();
             return;
         }
@@ -213,11 +218,11 @@ final class AutomaticEvidence {
         for (var proof : pending) {
             if (!proof.belongsTo(session, character) || !EvidenceConsent.permitsPending(session, consent, proof.consentMarker)) continue;
             if (System.currentTimeMillis() < uploadRetryAfter) break;
-            if (sent >= 32 || !Rsn.same(character, proof.capturedRsn) || !sameConsent(session, character, consent)
+            if (sent >= 32 || !Rsn.same(character, proof.capturedRsn) || !sameConsent(session, character, consent, generation)
                 || !reachable.contains(proof.eventId)) continue;
             ++sent;
             var screenshot = plugin.pendingSubmissionStore.readScreenshot(proof);
-            if (!sameConsent(session, character, consent)) break;
+            if (!sameConsent(session, character, consent, generation)) break;
             if (screenshot == null) {
                 plugin.pendingSubmissionStore.remove(proof);
                 plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
@@ -227,7 +232,7 @@ final class AutomaticEvidence {
             try {
                 var upload = plugin.apiClient.uploadEvidence(proof, token, screenshot);
                 int status = upload.httpStatus;
-                if (status >= 200 && status < 300 && sameConsent(session, character, consent)) {
+                if (status >= 200 && status < 300 && sameConsent(session, character, consent, generation)) {
                     // A small individual observation updates the website's
                     // progress bar; printing every +1 kill/drop would flood chat.
                     String message = null;
@@ -268,14 +273,14 @@ final class AutomaticEvidence {
                 break; // Leave stable capture IDs on disk for the next retry pass.
             }
         }
-        if (sameConsent(session, character, consent)) for (int tileId : changedPins) plugin.tileTracker.refresh(tileId);
+        if (sameConsent(session, character, consent, generation)) for (int tileId : changedPins) plugin.tileTracker.refresh(tileId);
         if (progressUploaded && plugin.bingoCompletions.enabled()) {
             plugin.bingoCompletions.poll(events, token, session, character);
         }
         // Rules were fetched before uploads. Re-read only affected boards so a
         // completed parent does not leave its children untracked for another poll.
         for (int eventId : completedEvents) {
-            if (!sameConsent(session, character, consent)) break;
+            if (!sameConsent(session, character, consent, generation)) break;
             matches.removeIf(match -> match.event == eventId);
             var response = plugin.apiClient.evidenceRules(eventId, token, character);
             if (response != null && response.rules != null) {
@@ -284,10 +289,10 @@ final class AutomaticEvidence {
                 }
             }
         }
-        if (sameConsent(session, character, consent)) {
+        if (sameConsent(session, character, consent, generation)) {
             prefetchPortraits(matches);
             synchronized (activityEpochs) {
-                if (!sameConsent(session, character, consent)) {
+                if (!sameConsent(session, character, consent, generation)) {
                     clear();
                     return;
                 }
@@ -308,14 +313,14 @@ final class AutomaticEvidence {
                     activityEpochs.retain(session, character, allowed);
                 rules = new BoardRules(session, character,
                     fast ? snapshot.expires : now + RULE_TTL_MS,
-                    List.copyOf(matches), held, List.copyOf(events), Set.copyOf(reachable), activityGeneration, consent);
+                    List.copyOf(matches), held, List.copyOf(events), Set.copyOf(reachable), activityGeneration, consent, generation);
                 queuedThisSync.set(0);
             }
         }
     }
 
-    private boolean sameConsent(String session, String character, String consent) {
-        return sameSession(session, character) && java.util.Objects.equals(consent, plugin.cfgGet(EvidenceConsent.KEY));
+    private boolean sameConsent(String session, String character, String consent, long generation) {
+        return evidenceGeneration.get() == generation && sameSession(session, character) && java.util.Objects.equals(consent, plugin.cfgGet(EvidenceConsent.KEY));
     }
 
     private boolean sameSession(String session, String character) {
@@ -327,7 +332,7 @@ final class AutomaticEvidence {
         var snapshot = rules;
         if (snapshot == null || System.currentTimeMillis() >= snapshot.expires
             || snapshot.pending >= MAX_PENDING_FOR_SESSION || !plugin.loggedIn()
-            || plugin.statsAreArtificial() || !sameConsent(snapshot.session, snapshot.character, snapshot.consent)
+            || plugin.statsAreArtificial() || !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)
             || !Rsn.same(snapshot.character, plugin.getLocalPlayerName())) return null;
         return snapshot;
     }
@@ -648,19 +653,19 @@ final class AutomaticEvidence {
     private void capture(BoardRules snapshot, List<PendingSubmission> captures) {
         if (captures.isEmpty()) return;
         plugin.onEvidenceFrame(image -> {
-            if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent)) return;
+            if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
             try {
                 boolean saved = false;
                 for (var proof : captures) {
-                    if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent)) break;
+                    if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     var card = EvidenceCaptureCard.forProof(proof);
                     card.icon = plugin.apiClient.cachedObjectiveIcon(card.iconPath);
                     byte[] screenshot = SoulrendPlugin.jpeg(EvidenceCaptureCard.annotate(image, card));
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
-                    if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent)) break;
+                    if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;
                     if (plugin.pendingSubmissionStore.save(proof, screenshot) != null) {
-                        if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent)) {
+                        if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) {
                             plugin.pendingSubmissionStore.remove(proof);
                             break;
                         }
@@ -668,7 +673,7 @@ final class AutomaticEvidence {
                         plugin.optimistic.queued(proof.runeliteCaptureId, snapshot.session, snapshot.character,
                             proof.eventId, proof.tileId, System.currentTimeMillis());
                         plugin.clientThread.invokeLater(() -> {
-                            if (sameConsent(snapshot.session, snapshot.character, snapshot.consent) && plugin.config.evidenceCaptureBanner())
+                            if (sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration) && plugin.config.evidenceCaptureBanner())
                                 plugin.clogBanner.bingoCards.offer(card);
                         });
                     }

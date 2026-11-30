@@ -243,4 +243,21 @@ public class DiskFilesTest
         assertNull(store.readScreenshot(current));
         assertNotNull(store.readScreenshot(other));
     }
+    @Test
+    public void characterOptOutOnlyDiscardsMatchingDeviceAndCharacter() {
+        var store = new PendingSubmissionStore(new Gson());
+        store.setRoot(root.joinSegment("pending"));
+        var optedOut = nativeProof(7);
+        var otherCharacter = nativeProof(8);
+        otherCharacter.capturedRsn = "Other";
+        var otherDevice = nativeProof(9);
+        otherDevice.runeliteSession = DiskFiles.fingerprint("other-token");
+        assertNotNull(store.save(optedOut, new byte[]{1}));
+        assertNotNull(store.save(otherCharacter, new byte[]{2}));
+        assertNotNull(store.save(otherDevice, new byte[]{3}));
+        store.discardCharacter(optedOut.runeliteSession, optedOut.capturedRsn);
+        assertNull(store.readScreenshot(optedOut));
+        assertNotNull(store.readScreenshot(otherCharacter));
+        assertNotNull(store.readScreenshot(otherDevice));
+    }
 }

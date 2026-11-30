@@ -1286,6 +1286,7 @@ public class SoulrendPlugin extends Plugin {
 		if (gs == GameState.LOADING) {
 			automaticEvidence.clearActivityObservations();
 		} else if (off || hop || gs == GameState.CONNECTION_LOST) {
+			automaticEvidence.clear();
 			automaticEvidence.clearSkillObservations();
 			automaticEvidence.clearActivityObservations();
 			npcKillEvidenceSignals.clear();
@@ -1472,6 +1473,9 @@ public class SoulrendPlugin extends Plugin {
 		var paused = shouldPauseAccount(optedOutAccounts, rsn, accountHash);
 		apiClient.setAccountPaused(paused);
 		if (paused) {
+			automaticEvidence.clear();
+			if (identityReady(rsn, accountHash) && optedOutAccounts.contains(accountHash, rsn))
+				pendingSubmissionStore.discardCharacter(DiskFiles.fingerprint(apiClient.playerToken), rsn);
 			log.info("Character tracking paused by local account preference");
 			dropConfigForPausedAccount();
 			repaintSidebar();
@@ -1569,6 +1573,7 @@ public class SoulrendPlugin extends Plugin {
 				sessionGains.reset();
 				optedOutAccounts = optedOutAccounts.with(hash, rsn);
 				cfgSet(CFG_OPTED_OUT_ACCOUNTS, optedOutAccounts.serialize());
+				pendingSubmissionStore.discardCharacter(DiskFiles.fingerprint(apiClient.playerToken), rsn);
 				dropConfigForPausedAccount();
 				return "Tracking paused here. Manage account links on the website.";
 			case TRACK_AGAIN:

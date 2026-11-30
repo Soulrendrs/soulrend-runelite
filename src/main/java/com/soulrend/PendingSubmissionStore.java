@@ -208,6 +208,14 @@ public class PendingSubmissionStore {
         }
     }
 
+    /** Local character opt-out must not erase another character or device's evidence. */
+    synchronized void discardCharacter(String session, String character) {
+        if (session == null || session.isEmpty() || character == null || character.isBlank()) return;
+        for (var proof : loadAll()) {
+            if (proof.belongsTo(session, character)) remove(proof);
+        }
+    }
+
     synchronized byte[] readScreenshot(PendingSubmission sub) {
         var dir = dir();
         return dir == null || screenshotBase(sub) == null ? null
