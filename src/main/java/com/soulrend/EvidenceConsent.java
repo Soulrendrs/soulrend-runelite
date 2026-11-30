@@ -2,7 +2,7 @@ package com.soulrend;
 
 /** Consent is versioned and scoped to the authenticated Soulrend device session. */
 final class EvidenceConsent {
-    static final String KEY = "evidenceConsentV1";
+    static final String KEY = "evidenceConsentV2";
 
     private EvidenceConsent() {}
 
