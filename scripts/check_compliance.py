@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 patterns = {
+    "retired date verification overlay, mission alerts and legacy screenshot callback": r"\b(?:SoulrendOverlay|showOverlay|checkMissionAlerts|playMissionSound|notifiedMissionTiles|notifiedClaimTiles|ladderBaselineEventId|onNextFrame|capturing)\b",
     "retired raid player roster and inferred party deaths": r"\b(?:instancePlayersSeen|instancePlayerDeaths|noteInstancePlayer|onPlayerSpawned|submitDeathlessForMessage)\b",
     "retired raw chat proof buffer": r"\brecentChat\b",
     "retired multi-clan routing and selector": r"\b(?:ClanRef|ClanBoard|CLAN_SLUG|CFG_ACTIVE_CLAN|chosenClan|resolvedClan|activeClanSlug|switchableClans|setChosenClan|setResolvedClan|getChosenClan|getActiveClan|chooseClan|adoptResolvedClan|forgetAClanTheyAreNoLongerIn|clanUrl|configUrl|activeIsSpace)\b",

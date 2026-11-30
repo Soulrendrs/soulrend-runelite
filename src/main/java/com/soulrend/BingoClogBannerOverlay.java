@@ -143,7 +143,6 @@ public class BingoClogBannerOverlay extends Overlay {
 	final AtomicInteger folded = new AtomicInteger();
 
 	public Dimension render(Graphics2D g) {
-		if (SoulrendPlugin.capturing) return null;
 
 		var now = System.currentTimeMillis();
 		var hEnd = H_EXPAND_MS;

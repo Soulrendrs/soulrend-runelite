@@ -268,3 +268,7 @@ verification and owner retention decisions. Unverified detectors remain manual.
 Bound decompressed HTTP JSON responses to 16 MiB and reject WebSocket messages above 256 characters before JSON parsing (the transport itself may already have buffered a message). Ignore replaced sockets before parsing. Publish token and API URL changes across threads. Remove character names and exception message/stack detail from routine plugin diagnostics. These limits are defensive local guards, not server rate limits or proof of instantaneous cancellation.
 
 The global native pending queue is now bounded to 200 native files and 256 MiB; existing files are not evicted to admit new evidence. Owner decisions about server retention and OS-level storage protections remain separate.
+
+### Wave 5C — remove unused legacy presentation and capture paths
+
+Removed the inherited config-driven date/team verification overlay and its setting, dormant mission/ladder alerts and the unused legacy frame callback and overlay-hiding flag. Native movable objective overlays, queued evidence indicators, copy-only screenshot redaction, completion notifications and all four audio resources remain. No supported native evidence path used the removed callback.

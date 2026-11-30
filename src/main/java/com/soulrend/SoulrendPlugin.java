@@ -90,9 +90,6 @@ public class SoulrendPlugin extends Plugin {
 	NavigationButton sidebarNavButton;
 
 	@Inject
-	SoulrendOverlay overlay;
-
-	@Inject
 	BingoClogBannerOverlay clogBanner;
 	@Inject
 	TileTracker tileTracker;
@@ -642,7 +639,6 @@ public class SoulrendPlugin extends Plugin {
 
 	boolean wasInInstance;
 	// Our overlays sit out the frame a proof is captured from (the site stamps the facts instead).
-	static volatile boolean capturing;
 
 	// ---- Timed-clear tiles ---------------------------------------------------------------
 	// Per-tile dedup so one clear isn't submitted twice (the duration + identity lines correlate,
@@ -678,7 +674,6 @@ public class SoulrendPlugin extends Plugin {
 	volatile boolean identityStamped;
 	protected void startUp() {
 		// A capture cut short by the last shutdown must not keep every overlay hidden.
-		capturing = false;
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
 		OffThread.bindClientThread(client::isClientThread);
@@ -703,7 +698,6 @@ public class SoulrendPlugin extends Plugin {
 		// — every reload during development, every enable from the sidebar — has no other chance to
 		// learn it, and what it doesn't know it mistakes for a level-up that already happened.
 		seedSkillLevels();
-		overlayManager.add(overlay);
 		overlayManager.add(clogBanner);
 		// A count the site lowered (a deleted submission): the panel asks for its views again now,
 		// not at the 15s catch-up, so the old number doesn't sit on screen.
@@ -865,7 +859,6 @@ public class SoulrendPlugin extends Plugin {
 		npcKillEvidenceSignals.clear();
 		npcItemEvidenceSignals.clear();
 		sessionGains.reset();
-		overlayManager.remove(overlay);
 		overlayManager.remove(clogBanner);
 		tileTracker.shutDown();
 		if (sidebarNavButton != null) {
@@ -876,7 +869,6 @@ public class SoulrendPlugin extends Plugin {
 		if (sidebarPanel != null) invokeLater(sidebarPanel::onDeactivate);
 		bannerSound.shutdown();
 
-		capturing = false;
 		if (sidebarPanel != null) sidebarPanel.cancelSignIn();
 		cancelScheduledTasks();
 		if (pushSocket != null) pushSocket.scope(null);
@@ -1868,11 +1860,6 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-
-	/** Legacy mission notices use the fixed local cue, never imported files or game sound APIs. */
-	void playMissionSound(boolean claimed) {
-		bannerSound.playBingoCue(claimed ? BannerSoundService.BingoCue.COMPLETION : BannerSoundService.BingoCue.TEAM_PROGRESS);
-	}
 
 	@Subscribe
 	void onChatMessage(ChatMessage event) {
@@ -2935,12 +2922,6 @@ public class SoulrendPlugin extends Plugin {
 	// config, a fetch already in flight) still lists it open; only a later absence means a removal.
 	final Map<Integer, Long> confirmedDoneAt = new HashMap<>();
 
-	// Ladder missions board: mission tiles we've already alerted "new mission" for, and claim tiles
-	// we've already announced. Seeded on the first poll of an event (no backlog dump), cleared on change.
-	final Set<Integer> notifiedMissionTiles = new HashSet<>();
-	final Set<Integer> notifiedClaimTiles = new HashSet<>();
-	Integer ladderBaselineEventId;
-
 	/** Forget which tiles were seen done, so the next poll silently absorbs whatever already is. */
 	void resetCompletionBaseline() {
 		notifiedCompletedTiles.clear();
@@ -3107,47 +3088,6 @@ public class SoulrendPlugin extends Plugin {
 		// Its "Done" goes up now; the tracker's doneSeen hook asks again after the linger to take it down.
 		submit(() -> safely("tileTracker", () -> tileTracker.refresh(tileId)));
 	}
-
-	/**
-	 * Missions board alerts, diffed across config polls like {@link #checkTileCompletions}: a banner +
-	 * chat when a NEW mission drops, and when ANOTHER player claims a lock-out one (own claims skipped).
-	 * Both pulse the sidebar card. Seeded on the first poll so opening the board doesn't dump the
-	 * backlog. Fires for a ladder OR a classic bingo carrying missions — NOT for a reveal-policy board
-	 * (showdown/rotating/bounty), whose reveals keep their existing sidebar-note behaviour.
-	 */
-	void checkMissionAlerts(PluginConfigResponse cfg) {
-		if (cfg == null || cfg.event == null) return;
-		var ladder = "ladder".equalsIgnoreCase(cfg.event.format);
-		if (!ladder && !empty(cfg.event.revealPolicy)) return;
-		var tag = ladder ? "Soulrend Ladder" : "Soulrend";
-		var seeding = ladderBaselineEventId == null || ladderBaselineEventId != cfg.event.id;
-		if (seeding) {
-			notifiedMissionTiles.clear();
-			notifiedClaimTiles.clear();
-			ladderBaselineEventId = cfg.event.id;
-		}
-
-		// --- new missions (revealed + open) ---
-		List<Mission> fresh = new ArrayList<>();
-		if (cfg.event.missions != null) for (var m : cfg.event.missions) if (m != null && notifiedMissionTiles.add(m.tileId) && !seeding) fresh.add(m);
-		if (!fresh.isEmpty()) {
-			var top = max(fresh, Comparator.comparingInt(m -> m.points));
-			if (clogBanner.show(tag, "New mission!", top.label)) playMissionSound(false);
-			for (var m : fresh) sendChatMessage(Tone.NEAR, "New mission: " + m.label + " - " + m.points + " pts!");
-		}
-
-		// --- lock-out claims by OTHER players: the banner for the latest, a line for each ---
-		var me = Rsn.normalize(getLocalPlayerName());
-		var first = true;
-		if (cfg.event.recentClaims != null) for (var c : cfg.event.recentClaims) {
-			if (c == null || !notifiedClaimTiles.add(c.tileId) || seeding || c.rsn != null && !me.isEmpty() && me.equals(Rsn.normalize(c.rsn))) continue;
-			var by = c.rsn != null && !c.rsn.trim().isEmpty() ? c.rsn.trim() : "Someone";
-			if (first && clogBanner.show(tag, "Mission claimed", by + ": " + c.label)) playMissionSound(true);
-			first = false;
-			sendChatMessage(Tone.DONE, by + " claimed " + c.label + " - " + c.points + " pts!");
-		}
-	}
-
 
 	/** Ask the sidebar to re-read, from the EDT — it is Swing, and callers here are on worker threads. */
 	void repaintSidebar() {
@@ -3993,26 +3933,6 @@ public class SoulrendPlugin extends Plugin {
 				if (redacted == null || !execLive()) return;
 				try { executor.submit(() -> work.accept(redacted)); }
 				catch (RejectedExecutionException ignored) { }
-			});
-		});
-	}
-
-	void onNextFrame(Consumer<BufferedImage> work, Runnable dead) {
-		clientThread.invoke(() -> {
-			var masks = evidenceMasks();
-			int width = client.getCanvasWidth(), height = client.getCanvasHeight();
-			drawManager.requestNextFrameListener(image -> {
-				capturing = false;
-				var redacted = image instanceof BufferedImage
-					? EvidenceFramePrivacy.redact((BufferedImage) image, masks, width, height) : null;
-				if (redacted == null || !execLive()) {
-					if (dead != null) dead.run();
-					return;
-				}
-				try {
-					executor.submit(() -> work.accept(redacted));
-				} catch (RejectedExecutionException e) {
-				}
 			});
 		});
 	}
