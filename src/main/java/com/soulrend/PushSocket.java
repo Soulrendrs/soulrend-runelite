@@ -12,6 +12,7 @@ import okhttp3.*;
 @Slf4j
 @RequiredArgsConstructor
 final class PushSocket extends WebSocketListener {
+	static final int MAX_MESSAGE_CHARS = 256;
 	static final long FIRST_RETRY_MS = 2_000;
 	static final long MAX_RETRY_MS = 5 * 60_000;
 
@@ -72,6 +73,7 @@ final class PushSocket extends WebSocketListener {
 	}
 
 	public synchronized void onMessage(WebSocket ws, String text) {
+		if (ws != socket || text == null || text.length() > MAX_MESSAGE_CHARS) return;
 		JsonObject m;
 		try {
 			m = gson.fromJson(text, JsonObject.class);

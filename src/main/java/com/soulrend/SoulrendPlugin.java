@@ -784,7 +784,7 @@ public class SoulrendPlugin extends Plugin {
 			task.run();
 		} catch (Exception e) {
 			// The type too: several JDK exceptions carry no message, and "threw: null" said nothing.
-			log.warn("Task {} threw: {}", name, e.toString());
+			log.warn("Task {} failed ({})", name, e.getClass().getSimpleName());
 		}
 	}
 
@@ -1447,7 +1447,7 @@ public class SoulrendPlugin extends Plugin {
 	void restampIfRenamed() {
 		var live = getLocalPlayerName();
 		if (!renamedMidSession(apiClient.getCurrentRsn(), live) || !execLive()) return;
-		log.info("Renamed to {}", live);
+		log.info("Active character renamed");
 		apiClient.setCurrentRsn(live);
 		submit(this::stampIdentityAndGreet);
 	}
@@ -1480,7 +1480,7 @@ public class SoulrendPlugin extends Plugin {
 		var paused = shouldPauseAccount(optedOutAccounts, rsn, accountHash);
 		apiClient.setAccountPaused(paused);
 		if (paused) {
-			log.info("{} is Not my account", rsn);
+			log.info("Character tracking paused by local account preference");
 			dropConfigForPausedAccount();
 			repaintSidebar();
 			return;
@@ -1555,7 +1555,7 @@ public class SoulrendPlugin extends Plugin {
 			try {
 				done.accept(runAccountAction(action));
 			} catch (RuntimeException e) {
-				log.warn("Account action {} failed", action, e);
+				log.warn("Account action {} failed ({})", action, e.getClass().getSimpleName());
 				done.accept("Something went wrong — try again.");
 			} finally {
 				accountActionRunning = false;
@@ -4134,7 +4134,7 @@ public class SoulrendPlugin extends Plugin {
 		} catch (RateLimitedException e) {
 			limited.accept(e.retryAfterMs);
 		} catch (PermanentSubmissionException e) {
-			log.info("{} refused: {}", what, e.getMessage());
+			log.info("{} refused ({})", what, e.getClass().getSimpleName());
 			refused.accept(e.getMessage());
 		} catch (Exception e) {
 			backoff.onFailure(now);

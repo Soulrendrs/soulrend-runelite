@@ -31,8 +31,8 @@ public class BingoApiClient {
 	final Gson gson;
 	// Package-private so tests can drive a request through the pause gate (AccountOptOutTest).
 	final OkHttpClient httpClient;
-	String apiUrl;
-	String playerToken;
+	volatile String apiUrl;
+	volatile String playerToken;
 	// In-game RSN of the locally logged-in account. Sent as `X-RSN` on every player-token
 	// request so the server can scope the per-user plugin token to the correct clan_member
 	// (and reject drops on accounts that aren't signed up for the active event).
@@ -711,11 +711,21 @@ public class BingoApiClient {
 	 * {@link #httpClient} for writes and uploads. {@code reply} sees every status; one it refuses is thrown
 	 * as an {@link HttpStatusException} (or a subclass), so a caller can tell a refusal by its code.
 	 */
+	static final long MAX_JSON_RESPONSE_BYTES = 16L * 1024 * 1024;
+
+	/** Bound decompressed JSON bytes before parsing, including chunked responses. */
+	static String boundedResponse(ResponseBody body) throws IOException {
+		if (body == null) return "";
+		if (body.contentLength() > MAX_JSON_RESPONSE_BYTES || body.source().request(MAX_JSON_RESPONSE_BYTES + 1))
+			throw new IOException("Soulrend response exceeds size limit");
+		return body.source().readUtf8();
+	}
+
 	<T> T execute(OkHttpClient client, Request.Builder request, Reply<T> reply) throws IOException {
 		var req = request.build();
 		OffThread.check("HTTP " + req.method() + " " + req.url().encodedPath());
 		try (var r = client.newCall(req).execute()) {
-			return reply.read(r, r.body() != null ? r.body().string() : "");
+			return reply.read(r, boundedResponse(r.body()));
 		}
 	}
 

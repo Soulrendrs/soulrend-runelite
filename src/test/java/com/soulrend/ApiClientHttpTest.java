@@ -165,6 +165,21 @@ public class ApiClientHttpTest
 
 
 
+    @Test
+    public void oversizedJsonIsRejectedBeforeParsing() throws IOException {
+        try (var body = ResponseBody.create(MediaType.parse("application/json"), "x".repeat((int) BingoApiClient.MAX_JSON_RESPONSE_BYTES + 1))) {
+            try {
+                BingoApiClient.boundedResponse(body);
+                fail("oversized response accepted");
+            } catch (IOException expected) {
+                assertTrue(expected.getMessage().contains("size limit"));
+            }
+        }
+        try (var body = ResponseBody.create(MediaType.parse("application/json"), "{}")) {
+            assertEquals("{}", BingoApiClient.boundedResponse(body));
+        }
+    }
+
 	@Test
 	public void siteLinksStayOnTheSitesHost()
 	{

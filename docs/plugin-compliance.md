@@ -262,3 +262,9 @@ consent and device-switch tests; OS protection and aggregate disk quota; pending
 network cancellation/authorization race tests; remaining legacy rule/config
 projection and pet/guaranteed-award/chat-only acquisition coverage; proxy/cache
 verification and owner retention decisions. Unverified detectors remain manual.
+
+### Wave 5C — transport and diagnostic bounds
+
+Bound decompressed HTTP JSON responses to 16 MiB and reject WebSocket messages above 256 characters before JSON parsing (the transport itself may already have buffered a message). Ignore replaced sockets before parsing. Publish token and API URL changes across threads. Remove character names and exception message/stack detail from routine plugin diagnostics. These limits are defensive local guards, not server rate limits or proof of instantaneous cancellation.
+
+The global native pending queue is now bounded to 200 native files and 256 MiB; existing files are not evicted to admit new evidence. Owner decisions about server retention and OS-level storage protections remain separate.
