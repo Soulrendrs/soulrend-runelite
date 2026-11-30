@@ -208,8 +208,7 @@ final class AutomaticEvidence {
             clear();
             return;
         }
-        plugin.pendingSubmissionStore.discardUnauthorized(session, consent);
-        var pending = plugin.pendingSubmissionStore.loadAll();
+        var pending = plugin.pendingSubmissionStore.loadAndDiscardUnauthorized(session, consent);
         int sent = 0;
         boolean progressUploaded = false;
         var completedEvents = new HashSet<Integer>();

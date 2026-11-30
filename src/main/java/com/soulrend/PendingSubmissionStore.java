@@ -201,11 +201,21 @@ public class PendingSubmissionStore {
     /** Discard only automatic evidence scoped to the revoked device session. */
     synchronized void discardUnauthorized(String session, String retainedMarker) {
         if (session == null || session.isEmpty()) return;
-        for (var proof : loadAll()) {
-            if (session.equals(proof.runeliteSession)
-                && !EvidenceConsent.permitsPending(session, retainedMarker, proof.consentMarker))
-                remove(proof);
-        }
+        loadAndDiscardUnauthorized(session, retainedMarker);
+    }
+
+    /** One synchronized queue scan for consent cleanup and the pending upload snapshot. */
+    synchronized List<PendingSubmission> loadAndDiscardUnauthorized(String session, String retainedMarker) {
+        var pending = loadAll();
+        if (session == null || session.isEmpty()) return pending;
+        pending.removeIf(proof -> {
+            if (!session.equals(proof.runeliteSession)
+                || EvidenceConsent.permitsPending(session, retainedMarker, proof.consentMarker))
+                return false;
+            remove(proof);
+            return true;
+        });
+        return pending;
     }
 
     /** Local character opt-out must not erase another character or device's evidence. */
