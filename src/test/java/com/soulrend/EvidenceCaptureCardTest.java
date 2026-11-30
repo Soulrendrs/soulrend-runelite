@@ -38,18 +38,28 @@ public class EvidenceCaptureCardTest {
         assertEquals(2790, proof.evidenceId);
     }
 
-    @Test public void annotationDoesNotMutateOriginalFrame() {
-        var frame = new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB);
-        var proof = new PendingSubmissionStore.PendingSubmission();
-        proof.evidenceKind = "npc_kill";
-        var copy = EvidenceCaptureCard.annotate(frame, EvidenceCaptureCard.forProof(proof));
-        assertNotSame(frame, copy);
-        assertEquals(frame.getWidth(), copy.getWidth());
-        assertEquals(frame.getHeight(), copy.getHeight());
-        assertEquals(0xff000000, frame.getRGB(320, 30));
-        assertNotEquals(frame.getRGB(320, 30), copy.getRGB(320, 30));
-        assertEquals(frame.getRGB(10, 400), copy.getRGB(10, 400));
-        assertEquals(frame.getRGB(320, 100), copy.getRGB(320, 100));
+    @Test public void annotationDoesNotCoverOrMutateAnyGameplayPixels() {
+        for (int width : new int[]{320, 640, 765, 1920, 3840}) {
+            var frame = new BufferedImage(width, 120, BufferedImage.TYPE_INT_RGB);
+            var g = frame.createGraphics();
+            g.setColor(java.awt.Color.WHITE);
+            g.fillRect(0, 0, width, frame.getHeight());
+            g.setColor(java.awt.Color.BLUE);
+            g.fillRect(width / 3, 0, width / 3, 60); // existing native notification
+            g.setColor(java.awt.Color.BLACK);
+            g.fillRect(0, 70, 120, 25); // already-redacted private message
+            g.dispose();
+            var proof = new PendingSubmissionStore.PendingSubmission();
+            proof.evidenceKind = "npc_kill";
+            var copy = EvidenceCaptureCard.annotate(frame, EvidenceCaptureCard.forProof(proof));
+            assertNotSame(frame, copy);
+            assertEquals(frame.getWidth(), copy.getWidth());
+            assertTrue(copy.getHeight() > frame.getHeight());
+            assertTrue(copy.getHeight() <= frame.getHeight() + 128);
+            assertArrayEquals(frame.getRGB(0, 0, width, frame.getHeight(), null, 0, width),
+                copy.getRGB(0, 0, width, frame.getHeight(), null, 0, width));
+            assertNotEquals(frame.getRGB(width - 1, 119), copy.getRGB(width - 1, copy.getHeight() - 1));
+        }
     }
 
     @Test public void oldRuleWithoutDisplayMetadataUsesGenericLabel() {
@@ -72,7 +82,14 @@ public class EvidenceCaptureCardTest {
         card.icon = new javax.swing.ImageIcon(portrait);
         var copy = EvidenceCaptureCard.annotate(frame, card);
         assertEquals(0xff000000, frame.getRGB(226, 28));
-        assertEquals(0xffff0000, copy.getRGB(226, 28));
+        assertEquals(frame.getRGB(226, 28), copy.getRGB(226, 28));
+        boolean portraitInStrip = false;
+        for (int y = frame.getHeight(); y < copy.getHeight(); y++) {
+            for (int x = 0; x < 60; x++) {
+                if (copy.getRGB(x, y) == 0xffff0000) portraitInStrip = true;
+            }
+        }
+        assertTrue(portraitInStrip);
     }
 
     @Test public void localItemSpriteIsCopiedAndBlankPlaceholdersFallBack() {

@@ -12,6 +12,7 @@ import net.runelite.client.ui.FontManager;
 final class BingoCompletionCard {
     static final int WIDTH = 320;
     static final int HEIGHT = 116;
+    static final int EVIDENCE_STRIP_HEIGHT = 64;
     private static final Color GOLD = new Color(0xf0ca79);
     private static final Color PURPLE = new Color(0xb59af4);
     private static final Color BLUE = new Color(0x92c5f5);
@@ -121,6 +122,31 @@ final class BingoCompletionCard {
                 if ((card.evidence || card.teamFinished()) && card.team != null)
                     line(g, card.team, 15, 91, WIDTH - 31, LAVENDER);
             }
+        } finally {
+            g.dispose();
+        }
+    }
+
+    /** A capture-only footer, deliberately outside the gameplay frame and notification queue. */
+    static void paintEvidenceStrip(Graphics2D graphics, BingoBannerQueue.Card card, int width) {
+        var g = (Graphics2D) graphics.create();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new Color(0x18121f));
+            g.fillRect(0, 0, width, EVIDENCE_STRIP_HEIGHT);
+            g.setColor(EVIDENCE);
+            g.drawLine(0, 0, width - 1, 0);
+            g.setColor(new Color(0x34283e));
+            g.fillRoundRect(14, 14, 43, 43, 8, 8);
+            drawIcon(g, card, EVIDENCE);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+            int available = width - 81;
+            g.setFont(FontManager.getRunescapeSmallFont());
+            line(g, "SOULREND BINGO | " + card.detail, 67, 6, available, EVIDENCE);
+            g.setFont(FontManager.getRunescapeBoldFont());
+            line(g, card.objective, 67, 21, available, PARCHMENT);
+            g.setFont(FontManager.getRunescapeSmallFont());
+            line(g, card.team, 67, 42, available, LAVENDER);
         } finally {
             g.dispose();
         }
