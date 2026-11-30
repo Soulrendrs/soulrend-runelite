@@ -1067,13 +1067,13 @@ public class SoulrendPlugin extends Plugin {
             automaticEvidence.clear();
         }
         // Rotate the durable consent generation before any re-enable can replay old screenshots.
-        if ("automaticEvidence".equals(key) && "false".equals(event.getNewValue())) {
+        if ("automaticEvidence".equals(key) && !config.automaticEvidence()) {
             String token = config.playerToken();
             if (EvidenceConsent.reviewed(token, cfgGet(EvidenceConsent.KEY))) {
                 String marker = EvidenceConsent.freshMarker(token);
                 cfgSet(EvidenceConsent.KEY, marker);
                 String session = DiskFiles.fingerprint(token);
-                submit(() -> pendingSubmissionStore.discardUnauthorized(session, marker));
+                submit(() -> pruneCurrentEvidence(session));
             }
         }
         if ("playerToken".equals(key) && !Objects.equals(event.getOldValue(), event.getNewValue())) {
@@ -1082,8 +1082,7 @@ public class SoulrendPlugin extends Plugin {
         }
         if (EvidenceConsent.KEY.equals(key)) {
             String session = DiskFiles.fingerprint(config.playerToken());
-            String marker = event.getNewValue();
-            submit(() -> pendingSubmissionStore.discardUnauthorized(session, marker));
+            submit(() -> pruneCurrentEvidence(session));
         }
 		if ("playerToken".equals(key)) {
             sessionGains.reset();
@@ -2807,9 +2806,19 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
+    /** Resolve the current consent at execution time, not a potentially stale config event. */
+    private void pruneCurrentEvidence(String session) {
+        String token = config.playerToken();
+        if (!Objects.equals(session, DiskFiles.fingerprint(token))) return;
+        String marker = cfgGet(EvidenceConsent.KEY);
+        pendingSubmissionStore.discardUnauthorized(session,
+            config.automaticEvidence() && EvidenceConsent.reviewed(token, marker) ? marker : null);
+    }
+
 	/** Native evidence synchronization and retry, with authenticated live invalidations. */
 	void retryPendingSubmissions() {
 		pendingSubmissionStore.loadAll(); // expire native files even while screenshots are disabled
+        pruneCurrentEvidence(DiskFiles.fingerprint(config.playerToken()));
 		syncPush();
 		automaticEvidence.sync();
 	}
