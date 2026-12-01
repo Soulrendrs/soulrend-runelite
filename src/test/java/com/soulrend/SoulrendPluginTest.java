@@ -17,6 +17,7 @@ public class SoulrendPluginTest
 		{
 			BingoApiClient.useDevSite(dev);
 		}
+		ActivityEvidenceContract.setExperimentalUpload(Boolean.parseBoolean(System.getProperty("soulrend.experimentalObjectives", "true")));
 		// The scenario lab rides along in the dev client only (::soulrend help) — see resources/scenarios/README.md.
 		ExternalPluginManager.loadBuiltin(SoulrendPlugin.class, SoulrendScenarioPlugin.class);
 		RuneLite.main(args);
