@@ -385,12 +385,12 @@ public class BingoApiClient {
         List<TeamNote> team_notes;
         java.util.List<ObjectiveStage> composition;
         java.util.List<NpcRequirement> npc_requirements;
-        String npc_strategy, wom_strategy, activity_strategy;
-        java.util.List<TrackedRequirement> wom_targets, activity_targets;
+        String npc_strategy, wom_strategy, activity_strategy, combat_strategy;
+        java.util.List<TrackedRequirement> wom_targets, activity_targets, combat_targets;
         java.util.List<TrackedRequirement> trackedRequirements() {
-            return wom_targets != null ? wom_targets : activity_targets;
+            return wom_targets != null ? wom_targets : activity_targets != null ? activity_targets : combat_targets;
         }
-        String trackedStrategy() { return wom_targets != null ? wom_strategy : activity_strategy; }
+        String trackedStrategy() { return wom_targets != null ? wom_strategy : activity_targets != null ? activity_strategy : combat_strategy; }
         boolean composition_personal;
         int id;
         Long projected_amount, live_estimate;
