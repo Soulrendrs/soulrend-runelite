@@ -610,9 +610,9 @@ final class AutomaticEvidence {
         var snapshot = ready();
         if (snapshot == null || !initialized) return;
         var captures = new ArrayList<PendingSubmission>();
-        var captureId = UUID.randomUUID().toString();
         boolean repeat = after == before;
         for (var task : confirmedCombatTasks(tasks, after - before)) {
+            var captureId = UUID.randomUUID().toString();
             for (var match : snapshot.matches) {
                 Integer taskId = match.rule.matchingTaskId(task, repeat);
                 if (taskId != null) {
@@ -832,7 +832,8 @@ final class AutomaticEvidence {
                                       int evidenceId, int quantity, String source, boolean repeat) {
         long now = System.currentTimeMillis();
         boolean cumulative = "drop".equals(match.rule.kind) || "gain".equals(match.rule.kind)
-            || "npc_kill".equals(match.rule.kind) || match.rule.isItemBatch() || match.rule.combatRule() || "activity".equals(match.rule.kind);
+            || "npc_kill".equals(match.rule.kind) || match.rule.isItemBatch() || match.rule.combatRule() || "activity".equals(match.rule.kind)
+            || ("ca".equals(match.rule.kind) && match.rule.ca_targets != null);
         if (cumulative) {
             // Repeated drops/kills are distinct legitimate observations:
             // cooldown-based suppression would silently lose cumulative gains.
