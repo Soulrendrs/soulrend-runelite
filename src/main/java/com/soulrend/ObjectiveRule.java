@@ -30,11 +30,27 @@ class ObjectiveRule {
     Integer combat_protocol, max_duration_cs, min_raid_level;
     String activity, difficulty, activity_epoch;
 
+    ActivityTarget[] activity_targets;
+
+    static final class ActivityTarget {
+        String activity;
+        Integer quantity;
+    }
+
     boolean matchesActivity(ActivityObjectiveSignals.Signal signal) {
-        return "activity".equals(kind) && signal != null && activity != null
-            && ActivityObjectiveSignals.IDS.containsKey(activity) && activity.equals(signal.activity)
-            && signal.count > 0 && quantity != null && quantity > 0
-            && ActivityEvidenceContract.validEpoch(activity_epoch);
+        if (!"activity".equals(kind) || signal == null || signal.count <= 0
+                || quantity == null || quantity <= 0 || !ActivityEvidenceContract.validEpoch(activity_epoch)) return false;
+        if (activity_targets == null)
+            return activity != null && ActivityObjectiveSignals.IDS.containsKey(activity) && activity.equals(signal.activity);
+        if (quantity != 1 || activity_targets.length < 2 || activity_targets.length > ActivityObjectiveSignals.IDS.size()
+                || strategy == null || !strategy.isJsonPrimitive() || !strategy.getAsJsonPrimitive().isString()
+                || !Set.of("all", "any").contains(strategy.getAsString())) return false;
+        var seen = new java.util.HashSet<String>();
+        for (var target : activity_targets) {
+            if (target == null || target.activity == null || !ActivityObjectiveSignals.IDS.containsKey(target.activity)
+                    || target.quantity == null || target.quantity <= 0 || !seen.add(target.activity)) return false;
+        }
+        return seen.contains(signal.activity);
     }
     Boolean own_deathless;
 
