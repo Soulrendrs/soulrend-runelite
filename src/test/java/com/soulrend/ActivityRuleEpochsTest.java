@@ -63,6 +63,23 @@ public class ActivityRuleEpochsTest {
     }
 
     @Test
+    public void multipleActivitiesUseExactIdentitiesAndSameEpoch() {
+        var rule = new com.google.gson.Gson().fromJson("{\"kind\":\"activity\",\"quantity\":1,\"strategy\":\"all\","
+            + "\"activity_targets\":[{\"activity\":\"hunter_rumour\",\"quantity\":5},{\"activity\":\"guardians_rift_closed\",\"quantity\":2}]}",
+            ObjectiveRule.class);
+        assertFalse(rule.matchesActivity(signal(42)));
+        rule.activity_epoch = "a".repeat(64);
+        assertTrue(rule.matchesActivity(signal(42)));
+        assertTrue(rule.matchesActivity(new ActivityObjectiveSignals.Signal("guardians_rift_closed", 42)));
+        assertFalse(rule.matchesActivity(new ActivityObjectiveSignals.Signal("bird_egg_offering", 42)));
+        rule.activity_targets[1].activity = "hunter_rumour";
+        assertFalse(rule.matchesActivity(signal(42)));
+        rule.activity_targets[1].activity = "guardians_rift_closed";
+        rule.activity_targets[1].quantity = 0;
+        assertFalse(rule.matchesActivity(signal(42)));
+    }
+
+    @Test
     public void noUnknownOrUnversionedRules() {
         var rule = new ObjectiveRule();
         rule.kind = "activity";
