@@ -35,6 +35,10 @@ public class RuneLiteAuthRouteGateTest
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/static/wom-metrics/attack.png")));
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/runescape-assets/item-icon/34719/")));
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/runescape-assets/metric-icon/new_boss/")));
+        assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/runescape-assets/objective-icon/all/526-532/2/")));
+        assertFalse(BingoApiClient.productionRequestAllowed(HttpUrl.parse("https://soulrend.events/runescape-assets/objective-icon/all/526-532/2/"), "POST"));
+        assertFalse(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/runescape-assets/objective-icon/loot/none/0/?extra=1")));
+        assertFalse(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://other.example/runescape-assets/objective-icon/loot/none/0/")));
         assertFalse(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/runescape-assets/metric-icon/new_boss/?other=1")));
         assertFalse(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/runescape-assets/metric-icon/new_boss/extra")));
         assertFalse(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://other.example/runescape-assets/metric-icon/new_boss/")));
