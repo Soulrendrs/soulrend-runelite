@@ -46,6 +46,15 @@ public class InventoryDiffLootTest
 	}
 
 	@Test
+	public void fracturedArchiveUsesExactRewardContainerEvent()
+	{
+		assertFalse(SoulrendPlugin.isInventoryDiffLoot("Fractured Archive", LootRecordType.EVENT));
+		assertFalse(SoulrendPlugin.isExcludedPlayerLoot(LootRecordType.EVENT, "Fractured Archive"));
+		assertTrue(SoulrendPlugin.isInventoryDiffLoot("Fractured Archive supplies", LootRecordType.EVENT));
+		assertTrue(SoulrendPlugin.isInventoryDiffLoot("Fractured Archive", LootRecordType.PICKPOCKET));
+	}
+
+	@Test
 	public void playerLootAndLootKeysNeverBecomeBingoDrops()
 	{
 		assertTrue(SoulrendPlugin.isExcludedPlayerLoot(LootRecordType.PLAYER, "Other player"));
