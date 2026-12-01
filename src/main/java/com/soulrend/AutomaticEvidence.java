@@ -614,8 +614,9 @@ final class AutomaticEvidence {
         boolean repeat = after == before;
         for (var task : confirmedCombatTasks(tasks, after - before)) {
             for (var match : snapshot.matches) {
-                if (match.rule.matchesTask(task, repeat)) {
-                    var proof = prepare(snapshot, match, captureId, match.rule.task_id, 1, "", repeat);
+                Integer taskId = match.rule.matchingTaskId(task, repeat);
+                if (taskId != null) {
+                    var proof = prepare(snapshot, match, captureId, taskId, 1, "", repeat);
                     if (proof != null) captures.add(proof);
                 }
             }
@@ -864,7 +865,7 @@ final class AutomaticEvidence {
             pending.evidenceName = match.rule.npcNameFor(evidenceId);
             pending.evidenceIconPath = match.rule.npcArtworkFor(evidenceId);
         } else if ("ca".equals(pending.evidenceKind)) {
-            pending.evidenceName = match.rule.task_name;
+            pending.evidenceName = match.rule.taskNameFor(evidenceId);
         } else if ("drop".equals(pending.evidenceKind) || "gain".equals(pending.evidenceKind)) {
             var item = plugin.itemManager.getItemComposition(evidenceId);
             if (item != null) pending.evidenceName = item.getName();
