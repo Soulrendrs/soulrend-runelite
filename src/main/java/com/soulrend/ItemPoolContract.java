@@ -44,7 +44,7 @@ final class ItemPoolContract {
         String strategy = string(rule.get("strategy")), scope = string(rule.get("scope"));
         int target = positive(rule.get("target"));
         JsonElement lines = rule.get("items");
-        if (!Set.of("sets", "distinct", "quantity").contains(strategy) || !Set.of("team", "solo").contains(scope)
+        if (!Set.of("sets", "distinct", "quantity", "any").contains(strategy) || !Set.of("team", "solo").contains(scope)
                 || !lines.isJsonArray() || lines.getAsJsonArray().size() < 1
                 || lines.getAsJsonArray().size() > MAX_ITEMS)
             throw new IllegalArgumentException("Invalid item pool configuration");
@@ -54,11 +54,13 @@ final class ItemPoolContract {
                 throw new IllegalArgumentException("Invalid item requirement");
             var item = line.getAsJsonObject();
             int id = positive(item.get("item_id")), quantity = positive(item.get("quantity"));
-            if (requirements.containsKey(id) || (!"sets".equals(strategy) && quantity != 1)
+            if (requirements.containsKey(id) || (!Set.of("sets", "any").contains(strategy) && quantity != 1)
                     || resolveAlias.applyAsInt(id) != id)
                 throw new IllegalArgumentException("Invalid, duplicate or noncanonical item");
             requirements.put(id, quantity);
         }
+        if ("any".equals(strategy) && target != 1)
+            throw new IllegalArgumentException("Alternative item requirements need exactly one completion");
         if ("distinct".equals(strategy) && target > requirements.size())
             throw new IllegalArgumentException("Distinct target exceeds item pool");
         return new ItemPoolContract(strategy, scope, target, requirements);

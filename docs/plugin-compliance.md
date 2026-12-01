@@ -11,7 +11,7 @@ All plugin HTTP clients derive from the injected OkHttp client. Only HTTPS soulr
 - Identity, event/board/rules, completion and inbox reads: Soulrend bearer token and, where needed, selected character/event identifier; notification mutations: token and notification identifier.
 - Evidence writes: bearer token, event/character, tile ID, capture UUID/time, observed objective ID, kind, source/count or CA repeat flag, JPEG game frame. Requires the automatic evidence preference.
 - Rename check: bearer token and observed character.
-- Public objective artwork: path and plugin version, no bearer.
+- Public objective artwork: path and plugin version, no bearer. The consolidated website artwork branch adds bounded PNG compositions of up to four public item IDs and category fallbacks; no tile, event, team or player identifiers are included. The route remains GET-only on the exact Soulrend origin, without query strings.
 - Revocation: bearer token.
 - Network metadata (IP, user agent) necessarily reaches the service. No Jagex password is collected by this flow.
 
