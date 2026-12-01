@@ -41,6 +41,21 @@ public class ItemPoolContractTest {
     }
 
     @Test
+    public void independentAlternativeQuantitiesAreAccepted() {
+        var rule = com.google.gson.JsonParser.parseString(
+            "{\"kind\":\"item_pool\",\"strategy\":\"any\",\"scope\":\"team\",\"target\":1,"
+            + "\"items\":[{\"item_id\":100,\"quantity\":3},{\"item_id\":200,\"quantity\":5}]}").getAsJsonObject();
+        var parsed = ItemPoolContract.parse(rule, id -> id);
+        assertEquals(Map.of(100, 3, 200, 5), parsed.requirements);
+        assertEquals(Map.of(100, 2), parsed.select(Map.of(100, 2, 300, 10), "npc"));
+        rule.addProperty("target", 2);
+        try {
+            ItemPoolContract.parse(rule, id -> id);
+            fail("Alternative thresholds must have one completion");
+        } catch (IllegalArgumentException expected) {}
+    }
+
+    @Test
     public void poolSizeIsBounded() {
         var rule = new JsonObject();
         rule.addProperty("kind", "item_pool");
