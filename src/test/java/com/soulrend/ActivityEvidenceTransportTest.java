@@ -76,4 +76,16 @@ public class ActivityEvidenceTransportTest {
         proof.activityEpoch = "a".repeat(63);
         assertFalse(ActivityEvidenceContract.validPending(proof));
     }
+    @org.junit.Test
+    public void experimentalUploadRequiresExplicitDevOptIn() {
+        assertFalse(ActivityEvidenceContract.uploadEnabled());
+        try {
+            ActivityEvidenceContract.setExperimentalUpload(true);
+            assertTrue(ActivityEvidenceContract.uploadEnabled());
+            assertFalse(ActivityEvidenceContract.UPLOAD_READY);
+        } finally {
+            ActivityEvidenceContract.setExperimentalUpload(false);
+        }
+        assertFalse(ActivityEvidenceContract.uploadEnabled());
+    }
 }

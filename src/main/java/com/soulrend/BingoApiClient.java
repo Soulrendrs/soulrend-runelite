@@ -511,7 +511,7 @@ public class BingoApiClient {
     }
 
     EvidenceRules evidenceRules(int eventId, String token, String character, boolean liveStats) {
-        var url = evidenceUrl(eventId, character, true, ActivityEvidenceContract.UPLOAD_READY, true);
+        var url = evidenceUrl(eventId, character, true, ActivityEvidenceContract.uploadEnabled(), true);
         if (liveStats) url = HttpUrl.parse(url).newBuilder().addQueryParameter("live_stats", "1").build().toString();
         return getOrNull(plainRequest(url).header("Authorization", "Bearer " + token).get(), EvidenceRules.class);
     }
@@ -610,7 +610,7 @@ public class BingoApiClient {
         boolean combat = "combat_clear".equals(proof.evidenceKind);
         if (batch != (proof.itemBatch != null) || activity != (proof.activityEvidence != null)
             || combat != (proof.combatFact != null) || combat && !CombatEvidenceContract.validPending(proof)
-            || (activity && (!ActivityEvidenceContract.UPLOAD_READY || !ActivityEvidenceContract.validPending(proof))))
+            || (activity && (!ActivityEvidenceContract.uploadEnabled() || !ActivityEvidenceContract.validPending(proof))))
             return new EvidenceUpload(400, null, null, null, null, null, 0);
         if (proof.inferredDuplicate && (batch || activity || combat || proof.amount != 1
                 || !("drop".equals(proof.evidenceKind) || "gain".equals(proof.evidenceKind))))

@@ -3,10 +3,20 @@ package com.soulrend;
 import com.google.gson.JsonObject;
 import java.util.UUID;
 
-/** Inactive activity payload builder. No transport, scoring or client API access. */
+/** Activity payload validation; release readiness is separate from development testing. */
 final class ActivityEvidenceContract {
-    // Not configurable or advertised until detector and server scoring signoff.
+    // Release stays disabled until detector and server scoring signoff.
     static final boolean UPLOAD_READY = false;
+    private static volatile boolean experimentalUpload;
+
+    static boolean uploadEnabled() {
+        return UPLOAD_READY || experimentalUpload;
+    }
+
+    // Called only by the development launcher or tests, never a production setting.
+    static void setExperimentalUpload(boolean enabled) {
+        experimentalUpload = enabled;
+    }
 
     /** Validate restored durable metadata before it could be used for transport. */
     static boolean validPending(PendingSubmissionStore.PendingSubmission proof) {

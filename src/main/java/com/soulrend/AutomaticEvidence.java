@@ -393,9 +393,9 @@ final class AutomaticEvidence {
         activityEpochs.invalidate();
     }
 
-    /** Own game-generated messages only. Hard-off until real gameplay signoff. */
+    /** Own game-generated messages only. Release-off unless explicitly opted in by the development launcher. */
     void activityMessage(String plain) {
-        if (!ActivityEvidenceContract.UPLOAD_READY) return;
+        if (!ActivityEvidenceContract.uploadEnabled()) return;
         synchronized (activityEpochs) {
             captureActivityMessage(plain);
         }

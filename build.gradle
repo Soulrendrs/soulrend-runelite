@@ -47,6 +47,10 @@ tasks.register('runClient', JavaExec) {
     if (System.getProperty('soulrend.site')) {
         systemProperty 'soulrend.site', System.getProperty('soulrend.site')
     }
+    // Explicit development-client opt-in; the Plugin Hub build does not use this launcher.
+    if (project.hasProperty('experimentalObjectives')) {
+        systemProperty 'soulrend.experimentalObjectives', 'true'
+    }
     // A second account side by side: ./gradlew runClient -Prlhome=$HOME/rl-b
     // RuneLite reads ${user.home}/.runelite (config + credentials.properties), so a home holding
     // account B's credentials logs that client into B, with its own settings and Soulrend token.
