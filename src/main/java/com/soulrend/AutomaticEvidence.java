@@ -82,6 +82,10 @@ final class AutomaticEvidence {
     private String previewIdentity;
     private final Set<Integer> previewEvents = new HashSet<>();
     private final DuplicateHints duplicateHints = new DuplicateHints();
+    private BoardRules duplicateSnapshot;
+    private boolean duplicatePet;
+    private int duplicateTick = -1;
+    private long duplicateAt;
     private String previousHealth, healthScope; // client thread only
     private boolean wasTracking;
     private long nextHealthCheck;
@@ -246,6 +250,11 @@ final class AutomaticEvidence {
         int held = (int) pending.stream().filter(proof -> !proof.manualOnly && proof.belongsTo(session, character)).count();
         for (var proof : pending) {
             if (proof.manualOnly || !proof.belongsTo(session, character) || !EvidenceConsent.permitsPending(session, consent, proof.consentMarker)) continue;
+            if (proof.inferredDuplicate && !plugin.config.submitInferredDuplicates()) {
+                plugin.pendingSubmissionStore.remove(proof);
+                plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
+                continue;
+            }
             if (System.currentTimeMillis() < uploadRetryAfter) break;
             if (sent >= 32 || !Rsn.same(character, proof.capturedRsn) || !sameConsent(session, character, consent, generation)
                 || !reachable.contains(proof.eventId)) continue;
@@ -379,6 +388,8 @@ final class AutomaticEvidence {
 
     void clearActivityObservations() {
         duplicateHints.clear();
+        duplicateSnapshot = null;
+        duplicateTick = -1;
         activityEpochs.invalidate();
     }
 
@@ -661,24 +672,77 @@ final class AutomaticEvidence {
         capture(snapshot, captures);
     }
 
+    private boolean duplicateEnabled() {
+        return plugin.config.saveUncertainEvidence() || plugin.config.submitInferredDuplicates();
+    }
+
     void observeDuplicateSource(String npc) {
-        if (ready() != null && plugin.config.saveUncertainEvidence())
+        if (ready() != null && duplicateEnabled())
             duplicateHints.npc(plugin.getLocalPlayerName(), plugin.apiClient.playerToken, plugin.client.getTickCount(), npc);
     }
 
+    void observeDuplicateEvent(String name) {
+        if (ready() != null && duplicateEnabled())
+            duplicateHints.event(plugin.getLocalPlayerName(), plugin.apiClient.playerToken, plugin.client.getTickCount(), name);
+    }
+
     void observeDuplicateSkill(String skill) {
-        if (ready() != null && plugin.config.saveUncertainEvidence())
+        if (ready() != null && duplicateEnabled())
             duplicateHints.skill(plugin.getLocalPlayerName(), plugin.apiClient.playerToken, plugin.client.getTickCount(), skill);
     }
 
     void saveDuplicateSignal(boolean pet) {
         var snapshot = ready();
-        if (snapshot == null || !plugin.config.saveUncertainEvidence()) return;
-        String candidate = duplicateHints.infer(snapshot.character, plugin.apiClient.playerToken,
-            plugin.client.getTickCount(), pet);
-        String kind = pet ? "Duplicate pet" : "Duplicate Champion's scroll";
+        if (snapshot == null || !duplicateEnabled()) return;
+        int tick = plugin.client.getTickCount();
+        // Loot and skill events may follow the game message within the same tick.
+        // Never combine simultaneous independent guesses into a single automatic proof.
+        if (duplicateSnapshot != null && duplicateTick == tick) {
+            if (duplicatePet != pet) {
+                duplicateSnapshot = null;
+                saveUncertainSignal("Multiple duplicate messages — identify manually");
+            }
+            return;
+        }
+        duplicateSnapshot = snapshot;
+        duplicatePet = pet;
+        duplicateTick = tick;
+        duplicateAt = System.currentTimeMillis();
+    }
+
+    void finishDuplicateTick(int tick) {
+        var snapshot = duplicateSnapshot;
+        if (snapshot == null || tick <= duplicateTick) return;
+        duplicateSnapshot = null;
+        if (tick > duplicateTick + 2 || !duplicateEnabled()
+                || !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
+        var candidate = duplicateHints.inferCandidate(snapshot.character, plugin.apiClient.playerToken, duplicateTick, duplicatePet);
+        String kind = duplicatePet ? "Duplicate pet" : "Duplicate Champion's scroll";
+        if (candidate != null && plugin.config.submitInferredDuplicates() && ready() == snapshot) {
+            var captures = new ArrayList<PendingSubmission>();
+            String id = UUID.randomUUID().toString();
+            for (var match : snapshot.matches) {
+                var rule = match.rule;
+                if (!rule.duplicate_review || rule.item_id == null || rule.item_id <= 0
+                    || rule.quantity != null && rule.quantity != 1) continue;
+                var definition = plugin.itemManager.getItemComposition(rule.item_id);
+                if (!candidate.matches(rule.item_id, definition == null ? null : definition.getName())) continue;
+                String source = "gain".equals(rule.kind) ? candidate.skill : candidate.source;
+                boolean allowed = "gain".equals(rule.kind) ? rule.matchesGain(source, Map.of(rule.item_id, 1))
+                    : rule.matchesDrop(Map.of(rule.item_id, 1), source);
+                if (!allowed) continue;
+                var proof = prepare(snapshot, match, id, rule.item_id, 1, source, false);
+                if (proof != null) {
+                    proof.inferredDuplicate = true;
+                    proof.timestamp = duplicateAt;
+                    proof.evidenceName = "Inferred: " + candidate.name;
+                    captures.add(proof);
+                }
+            }
+            if (!captures.isEmpty()) { capture(snapshot, captures); return; }
+        }
         saveUncertainSignal(kind + (candidate == null ? " — identify manually" :
-            " — possible " + candidate + " (manual verification required)"));
+            " — possible " + candidate.name + " (manual verification required)"));
     }
 
     void checkTrackingHealth() {
@@ -832,6 +896,7 @@ final class AutomaticEvidence {
                 boolean saved = false;
                 for (var proof : captures) {
                     if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;
+                    if (proof.inferredDuplicate && !plugin.config.submitInferredDuplicates()) continue;
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     var card = EvidenceCaptureCard.forProof(proof);
                     card.icon = card.itemId > 0 ? itemIcons.get(card.itemId) : null;

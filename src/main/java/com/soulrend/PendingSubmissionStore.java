@@ -35,7 +35,7 @@ public class PendingSubmissionStore {
         String runeliteSession;
         String consentMarker;
         String evidenceKind;
-        boolean manualOnly;
+        boolean manualOnly, inferredDuplicate;
         String manualReason;
         JsonObject itemBatch;
         JsonObject activityEvidence;

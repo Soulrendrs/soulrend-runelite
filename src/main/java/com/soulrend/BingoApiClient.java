@@ -120,7 +120,7 @@ public class BingoApiClient {
 		if (path.equals("/api/runelite/v1/me") || path.equals("/api/runelite/v1/events")) return get;
 		if (path.equals("/api/runelite/v1/notifications")) return get || post;
 		if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/board")) return get;
-        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|registration|live-stats)")) return post
+        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|registration|live-stats|inferred-evidence)")) return post
             && url.queryParameterNames().equals(Set.of("character"))
             && url.queryParameterValues("character").size() == 1
             && url.queryParameter("character") != null && !url.queryParameter("character").isBlank()
@@ -612,7 +612,14 @@ public class BingoApiClient {
             || combat != (proof.combatFact != null) || combat && !CombatEvidenceContract.validPending(proof)
             || (activity && (!ActivityEvidenceContract.UPLOAD_READY || !ActivityEvidenceContract.validPending(proof))))
             return new EvidenceUpload(400, null, null, null, null, null, 0);
-        return execute(httpClient, plainRequest(evidenceUrl(proof.eventId, proof.capturedRsn, batch, activity, combat))
+        if (proof.inferredDuplicate && (batch || activity || combat || proof.amount != 1
+                || !("drop".equals(proof.evidenceKind) || "gain".equals(proof.evidenceKind))))
+            return new EvidenceUpload(400, null, null, null, null, null, 0);
+        String url = proof.inferredDuplicate
+            ? HttpUrl.parse(authUrl("/api/runelite/v1/events/" + proof.eventId + "/inferred-evidence")).newBuilder()
+                .addQueryParameter("character", proof.capturedRsn).build().toString()
+            : evidenceUrl(proof.eventId, proof.capturedRsn, batch, activity, combat);
+        return execute(httpClient, plainRequest(url)
             .header("Authorization", "Bearer " + token).post(evidenceBody(proof, image)),
             (reply, data) -> {
                 String proofStatus = null;

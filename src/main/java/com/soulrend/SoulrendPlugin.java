@@ -985,6 +985,7 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onGameTick(GameTick event) {
 		automaticEvidence.finishCombatTick(client.getTickCount());
+		automaticEvidence.finishDuplicateTick(client.getTickCount());
 		automaticEvidence.checkTrackingHealth();
 		lastWornItemIds = wornItemIds();
 		// Fallback only when RuneLite did not supply the canonical server NPC-loot event.
@@ -1493,8 +1494,10 @@ public class SoulrendPlugin extends Plugin {
 			if (items.isEmpty()) return;
 		}
 		// Generic NPC loot duplicates the canonical server/fallback signal.
-		if (!"npc".equals(kind) && !isInventoryDiffLoot(source, event.getType()))
+		if (!"npc".equals(kind) && !isInventoryDiffLoot(source, event.getType())) {
+			if ("event".equals(kind) && !isLootKeyEvent(source)) automaticEvidence.observeDuplicateEvent(source);
 			automaticEvidence.drop(items, kind);
+		}
 	}
 
 	/** Loot sources RuneLite reads off an inventory diff, which a same-tick gear swap pollutes. */

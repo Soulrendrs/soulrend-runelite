@@ -72,6 +72,12 @@ public interface SoulrendConfig extends Config {
         position = 22, section = "bingoSection")
     default boolean liveStatPreview() { return false; }
 
+    @ConfigItem(keyName = "submitInferredDuplicates", name = "Submit likely duplicate drops for review",
+        description = "For a uniquely matched pet or Champion's scroll, send a screenshot as pending staff review. Never grants automatic credit.",
+        warning = "Sends inferred duplicate-item activity and a redacted screenshot to soulrend.events. Staff must verify the result.",
+        position = 23, section = "bingoSection")
+    default boolean submitInferredDuplicates() { return false; }
+
 	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide public and clan chat in proofs",
 		description = "Also redact public, friends and clan chat messages in automatic screenshots. Game messages stay visible.",
 		position = 19, section = "bingoSection")
