@@ -54,16 +54,45 @@ class ObjectiveRule {
     }
     Boolean own_deathless;
 
+    CombatTarget[] combat_targets;
+    static final class CombatTarget {
+        String activity, difficulty;
+        Integer target, max_duration_cs, min_raid_level;
+        Boolean own_deathless;
+
+        boolean valid() {
+            return target != null && target > 0 && Boolean.FALSE.equals(own_deathless)
+                && min_raid_level == null && CombatEvidenceContract.supported(activity, difficulty)
+                && (max_duration_cs == null || max_duration_cs > 0 && max_duration_cs <= 8640000);
+        }
+
+        boolean matches(CombatCompletionParser.Completion completion) {
+            return activity.equals(completion.activity) && difficulty.equals(completion.difficulty)
+                && (max_duration_cs == null || completion.durationCs <= max_duration_cs);
+        }
+    }
+
     boolean combatRule() {
-        return "combat_clear".equals(kind) && Integer.valueOf(1).equals(combat_protocol)
-            && Boolean.FALSE.equals(own_deathless) && min_raid_level == null
+        if (!"combat_clear".equals(kind) || !Integer.valueOf(1).equals(combat_protocol)) return false;
+        if (combat_targets != null) {
+            if (combat_targets.length < 1 || combat_targets.length > 16) return false;
+            var seen = new java.util.HashSet<String>();
+            for (var child : combat_targets)
+                if (child == null || !child.valid() || !seen.add(child.activity + ":" + child.difficulty)) return false;
+            return true;
+        }
+        return Boolean.FALSE.equals(own_deathless) && min_raid_level == null
             && CombatEvidenceContract.supported(activity, difficulty)
             && (max_duration_cs == null || max_duration_cs > 0 && max_duration_cs <= 8640000);
     }
 
     boolean matchesCombat(CombatCompletionParser.Completion completion) {
-        return combatRule() && completion != null && activity.equals(completion.activity)
-            && difficulty.equals(completion.difficulty)
+        if (!combatRule() || completion == null) return false;
+        if (combat_targets != null) {
+            for (var child : combat_targets) if (child.matches(completion)) return true;
+            return false;
+        }
+        return activity.equals(completion.activity) && difficulty.equals(completion.difficulty)
             && (max_duration_cs == null || completion.durationCs <= max_duration_cs);
     }
 
