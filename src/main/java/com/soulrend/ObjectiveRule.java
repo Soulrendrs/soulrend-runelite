@@ -160,8 +160,40 @@ class ObjectiveRule {
             && gains.getOrDefault(item_id, 0) > 0;
     }
 
+    CaTarget[] ca_targets;
+    static final class CaTarget {
+        Integer task_id;
+        String task_name;
+        boolean allow_repeat;
+    }
+
+    Integer matchingTaskId(String task, boolean repeat) {
+        if (!"ca".equals(kind) || task == null || task.isBlank()) return null;
+        if (ca_targets != null) {
+            if (ca_targets.length < 2 || ca_targets.length > 16) return null;
+            var ids = new java.util.HashSet<Integer>();
+            var names = new java.util.HashSet<String>();
+            Integer result = null;
+            for (var child : ca_targets) {
+                if (child == null || child.task_id == null || child.task_id < 0 || child.task_name == null
+                        || child.task_name.isBlank() || child.task_name.length() > 120 || !ids.add(child.task_id)
+                        || !names.add(child.task_name.strip().toLowerCase(java.util.Locale.ROOT))) return null;
+                if (child.task_name.strip().equalsIgnoreCase(task.strip()) && (!repeat || child.allow_repeat))
+                    result = child.task_id;
+            }
+            return result;
+        }
+        return task_id != null && task_id >= 0 && task_name != null
+            && task_name.strip().equalsIgnoreCase(task.strip()) && (!repeat || allow_repeat) ? task_id : null;
+    }
+
+    String taskNameFor(int id) {
+        if (ca_targets != null)
+            for (var child : ca_targets) if (child != null && Integer.valueOf(id).equals(child.task_id)) return child.task_name;
+        return task_name;
+    }
+
     boolean matchesTask(String task, boolean repeat) {
-        return "ca".equals(kind) && task_id != null && task_id >= 0 && task_name != null
-            && task != null && !task.isBlank() && task_name.strip().equalsIgnoreCase(task.strip()) && (!repeat || allow_repeat);
+        return matchingTaskId(task, repeat) != null;
     }
 }
