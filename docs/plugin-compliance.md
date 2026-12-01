@@ -5,6 +5,9 @@ This change is a conservative first hardening pass, not approval. Official guida
 - https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features
 - https://github.com/runelite/plugin-hub-tooling/blob/master/templateplugin/AGENTS.md
 
+## Multi-target NPC evidence (draft)
+The optional npc_targets rule descriptors refine matching and labeling of the existing NPC kill observation. They do not add a detector, endpoint, data category or consent change. The existing authorized evidence path sends the actual observed NPC ID, and the website determines completion. Optional per-target progress is server-owned. Legacy single-target rules remain supported. Cross-repository CI and actual gameplay verification are pending.
+
 ## Network inventory (production)
 All plugin HTTP clients derive from the injected OkHttp client. Only HTTPS soulrend.events:443 and explicitly enumerated /api/runelite/v1/ endpoints/methods plus exact public objective artwork paths are accepted; redirects are disabled. Test launchers may set a separate exact origin. No image request for public artwork includes account headers.
 - Device start: random installation identifier, platform, display label, plugin version; device polling: device code; browser approval is user initiated.
