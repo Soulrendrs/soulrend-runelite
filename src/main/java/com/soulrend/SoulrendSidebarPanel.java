@@ -1324,6 +1324,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
             text += "\n\nPrivate team notes:";
             for (var note : tile.team_notes) text += "\n" + note.author + ": " + note.body;
         }
+        if (tile.npc_requirements != null && !tile.npc_requirements.isEmpty()) {
+            text += "\n\n" + ("sets".equals(tile.npc_strategy) ? "All NPCs required"
+                : "any".equals(tile.npc_strategy) ? "Any one NPC requirement" : "Shared kill target");
+            if ("solo".equals(tile.scope)) text += " · Solo best";
+            for (var requirement : tile.npc_requirements) {
+                if (requirement == null || requirement.name == null || requirement.value < 0) continue;
+                text += "\n" + Ui.plainText(requirement.name) + " · " + String.format(Locale.ROOT, "%,d", requirement.value)
+                    + (requirement.target == null ? "" : " / " + String.format(Locale.ROOT, "%,d", requirement.target)) + " kills";
+            }
+        }
         if (tile.composition != null) for (var stage : tile.composition) {
             if (stage == null || stage.parts == null) continue;
             text += "\n\n" + (tile.composition_personal ? "Your stage " : "Stage ") + stage.number + " · " + stage.needed + " of " + stage.parts.size() + (stage.locked ? " · Locked" : "");
@@ -1375,7 +1385,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     static String bingoStatus(BingoApiClient.BoardTile tile) {
         return "expired".equals(tile.status) ? "Expired" : "pending".equals(tile.status) ? "Pending approval" : tile.credited ? "Completed"
             : "rejected".equals(tile.status) ? "Rejected"
-            : tile.value_amount != null && tile.value_amount > 0 ? "In progress" : "Available";
+            : (tile.value_amount != null && tile.value_amount > 0 || tile.npc_requirements != null && tile.npc_requirements.stream().anyMatch(row -> row != null && row.value > 0)) ? "In progress" : "Available";
     }
 
     static void addBingoProgress(JPanel card, BingoApiClient.BoardTile tile, String status, String scope, Color accent) {
