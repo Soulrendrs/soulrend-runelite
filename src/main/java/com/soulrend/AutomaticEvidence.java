@@ -861,7 +861,8 @@ final class AutomaticEvidence {
         pending.verificationCodeword = match.rule.verification_codeword;
         pending.evidenceIconPath = match.rule.icon_path;
         if ("npc_kill".equals(pending.evidenceKind)) {
-            pending.evidenceName = match.rule.npc_name;
+            pending.evidenceName = match.rule.npcNameFor(evidenceId);
+            pending.evidenceIconPath = match.rule.npcArtworkFor(evidenceId);
         } else if ("ca".equals(pending.evidenceKind)) {
             pending.evidenceName = match.rule.task_name;
         } else if ("drop".equals(pending.evidenceKind) || "gain".equals(pending.evidenceKind)) {
