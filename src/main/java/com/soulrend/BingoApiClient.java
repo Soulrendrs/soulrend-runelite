@@ -374,6 +374,10 @@ public class BingoApiClient {
         long value;
         Long target;
     }
+    static final class TrackedRequirement {
+        String name, unit;
+        Long value, target, projected;
+    }
     static final class BoardTile {
         ObjectiveTiming timing;
         TrackingExplanation tracking;
@@ -381,7 +385,12 @@ public class BingoApiClient {
         List<TeamNote> team_notes;
         java.util.List<ObjectiveStage> composition;
         java.util.List<NpcRequirement> npc_requirements;
-        String npc_strategy;
+        String npc_strategy, wom_strategy, activity_strategy;
+        java.util.List<TrackedRequirement> wom_targets, activity_targets;
+        java.util.List<TrackedRequirement> trackedRequirements() {
+            return wom_targets != null ? wom_targets : activity_targets;
+        }
+        String trackedStrategy() { return wom_targets != null ? wom_strategy : activity_strategy; }
         boolean composition_personal;
         int id;
         Long projected_amount, live_estimate;
@@ -1182,6 +1191,7 @@ public class BingoApiClient {
             p.note = tile.notes;
             p.composition = tile.composition;
             p.npcRequirements = tile.npc_requirements;
+            p.trackedRequirements = tile.trackedRequirements();
             p.compositionPersonal = tile.composition_personal;
             var own = new TileTracker.Team();
             own.mine = true;
