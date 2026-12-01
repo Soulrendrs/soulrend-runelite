@@ -1507,7 +1507,9 @@ public class SoulrendPlugin extends Plugin {
 	/** Loot sources RuneLite reads off an inventory diff, which a same-tick gear swap pollutes. */
 	static boolean isInventoryDiffLoot(String source, LootRecordType type) {
 		if (source == null || type == LootRecordType.NPC || type == LootRecordType.PLAYER) return false;
-		var s = source.toLowerCase();
+		var s = source.toLowerCase(ROOT);
+		// RuneLite TFA_CHESTS emits a dedicated reward-container event, not an inventory diff.
+		if (type == LootRecordType.EVENT && s.equals("fractured archive")) return false;
 		// "Tarnished chest" is a chest, not the rub-clean diff.
 		if (s.startsWith("tarnished ")) return !s.equals("tarnished chest");
 		// Nests, sacks, crates, chests and pickpockets are all read off the inventory. Only reward
