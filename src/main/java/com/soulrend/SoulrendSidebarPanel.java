@@ -1324,6 +1324,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
             text += "\n\nPrivate team notes:";
             for (var note : tile.team_notes) text += "\n" + note.author + ": " + note.body;
         }
+        if (tile.trackedRequirements() != null && !tile.trackedRequirements().isEmpty()) {
+            text += "\n\n" + ("all".equals(tile.trackedStrategy()) ? "All requirements" : "Any one requirement");
+            if ("solo".equals(tile.scope)) text += " · Solo best";
+            for (var requirement : tile.trackedRequirements()) {
+                if (requirement == null || requirement.name == null || requirement.target == null || requirement.target <= 0) continue;
+                text += "\n" + Ui.plainText(requirement.name) + " · "
+                    + (requirement.value == null ? "Not observed" : String.format(Locale.ROOT, "%,d", Math.max(0, requirement.value)))
+                    + " / " + String.format(Locale.ROOT, "%,d", requirement.target)
+                    + (requirement.unit == null ? "" : " " + Ui.plainText(requirement.unit));
+            }
+        }
         if (tile.npc_requirements != null && !tile.npc_requirements.isEmpty()) {
             text += "\n\n" + ("sets".equals(tile.npc_strategy) ? "All NPCs required"
                 : "any".equals(tile.npc_strategy) ? "Any one NPC requirement" : "Shared kill target");
@@ -1385,7 +1396,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
     static String bingoStatus(BingoApiClient.BoardTile tile) {
         return "expired".equals(tile.status) ? "Expired" : "pending".equals(tile.status) ? "Pending approval" : tile.credited ? "Completed"
             : "rejected".equals(tile.status) ? "Rejected"
-            : (tile.value_amount != null && tile.value_amount > 0 || tile.npc_requirements != null && tile.npc_requirements.stream().anyMatch(row -> row != null && row.value > 0)) ? "In progress" : "Available";
+            : (tile.value_amount != null && tile.value_amount > 0 || tile.npc_requirements != null && tile.npc_requirements.stream().anyMatch(row -> row != null && row.value > 0)
+                || tile.trackedRequirements() != null && tile.trackedRequirements().stream().anyMatch(row -> row != null && row.value != null && row.value > 0)) ? "In progress" : "Available";
     }
 
     static void addBingoProgress(JPanel card, BingoApiClient.BoardTile tile, String status, String scope, Color accent) {
