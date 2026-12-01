@@ -47,9 +47,9 @@ tasks.register('runClient', JavaExec) {
     if (System.getProperty('soulrend.site')) {
         systemProperty 'soulrend.site', System.getProperty('soulrend.site')
     }
-    // Explicit development-client opt-in; the Plugin Hub build does not use this launcher.
+    // Pre-release testing defaults on in the development launcher only. Plugin Hub does not use it.
     if (project.hasProperty('experimentalObjectives')) {
-        systemProperty 'soulrend.experimentalObjectives', 'true'
+        systemProperty 'soulrend.experimentalObjectives', project.property('experimentalObjectives').toString() != 'false' ? 'true' : 'false'
     }
     // A second account side by side: ./gradlew runClient -Prlhome=$HOME/rl-b
     // RuneLite reads ${user.home}/.runelite (config + credentials.properties), so a home holding
