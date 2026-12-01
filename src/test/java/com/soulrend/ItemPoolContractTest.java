@@ -42,7 +42,7 @@ public class ItemPoolContractTest {
 
     @Test
     public void independentAlternativeQuantitiesAreAccepted() {
-        var rule = com.google.gson.JsonParser.parseString(
+        var rule = new com.google.gson.JsonParser().parse(
             "{\"kind\":\"item_pool\",\"strategy\":\"any\",\"scope\":\"team\",\"target\":1,"
             + "\"items\":[{\"item_id\":100,\"quantity\":3},{\"item_id\":200,\"quantity\":5}]}").getAsJsonObject();
         var parsed = ItemPoolContract.parse(rule, id -> id);
