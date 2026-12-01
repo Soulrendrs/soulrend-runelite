@@ -13,6 +13,12 @@ public class BingoObjectiveArtworkPathTest {
         assertFalse(BingoApiClient.isBingoIconPath("//other.example/runescape-assets/npc-icon/655/"));
         assertFalse(BingoApiClient.isBingoIconPath("/runescape-assets/npc-icon/655/../"));
         assertFalse(BingoApiClient.isBingoIconPath("/runescape-assets/npc-icon/655/?url=example"));
+        assertTrue(BingoApiClient.isBingoIconPath("/runescape-assets/objective-icon/all/526-532/2/"));
+        assertTrue(BingoApiClient.isBingoIconPath("/runescape-assets/objective-icon/loot/none/0/"));
+        assertFalse(BingoApiClient.isBingoIconPath("/runescape-assets/objective-icon/arbitrary/none/0/"));
+        assertFalse(BingoApiClient.isBingoIconPath("/runescape-assets/objective-icon/all/1-2-3-4-5/5/"));
+        assertFalse(BingoApiClient.isBingoIconPath("/runescape-assets/objective-icon/all/1/129/"));
+        assertFalse(BingoApiClient.isBingoIconPath("/runescape-assets/objective-icon/loot/none/0/?extra=1"));
         assertFalse(BingoApiClient.isBingoIconPath(null));
     }
 }
