@@ -30,6 +30,7 @@ final class SessionGains {
     );
     private final Map<String, Integer> baselines = new HashMap<>();
     private final Map<String, Long> gains = new HashMap<>();
+    private final Map<String, Long> observedAt = new HashMap<>();
     private final ActivityObjectiveSignals.ConsecutiveCounter activities = new ActivityObjectiveSignals.ConsecutiveCounter();
     private String character;
     private String sessionToken;
@@ -68,13 +69,34 @@ final class SessionGains {
         if (total < 0 || !identity(rsn, token)) return;
         Integer previous = baselines.get(key);
         if (previous == null && baselines.size() >= MAX_METRICS) return;
-        if (previous == null || total > previous) baselines.put(key, total);
+        if (previous == null || total >= previous) {
+            baselines.put(key, total);
+            observedAt.put(key, System.currentTimeMillis());
+        } else {
+            // A downward correction is not a valid preview of real gains.
+            observedAt.remove(key);
+        }
         if (previous != null && total > previous) gains.merge(key, (long) total - previous, Long::sum);
     }
 
     synchronized Map<String, Long> snapshot(String rsn, String token) {
         return character != null && rsn != null && Rsn.same(character, rsn) && Objects.equals(token, sessionToken)
             ? Map.copyOf(gains) : Map.of();
+    }
+
+    synchronized Map<String, Map<String, Long>> liveSamples(String rsn, String token, java.util.Collection<String> allowed, long now) {
+        if (character == null || rsn == null || !Rsn.same(character, rsn) || !Objects.equals(token, sessionToken)
+            || allowed == null) return Map.of();
+        var result = new HashMap<String, Map<String, Long>>();
+        for (String key : allowed) {
+            if (key == null || !key.matches("(?:skill_xp|boss_kc):[a-z0-9_]+")) continue;
+            Long at = observedAt.get(key);
+            Integer total = baselines.get(key);
+            if (at == null || total == null || now < at || now - at >= 300_000) continue;
+            result.put(key, Map.of("total", total.longValue(), "age", (now - at) / 1000));
+            if (result.size() == 64) break;
+        }
+        return result;
     }
 
     static String summary(Map<String, Long> gains) {
@@ -94,5 +116,6 @@ final class SessionGains {
         activities.reset();
         baselines.clear();
         gains.clear();
+        observedAt.clear();
     }
 }

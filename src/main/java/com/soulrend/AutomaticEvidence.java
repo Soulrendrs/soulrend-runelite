@@ -74,9 +74,21 @@ final class AutomaticEvidence {
     private final java.util.concurrent.atomic.AtomicLong evidenceGeneration = new java.util.concurrent.atomic.AtomicLong();
     private final AtomicInteger queuedThisSync = new AtomicInteger();
     private final AtomicBoolean flushScheduled = new AtomicBoolean();
+    private final AtomicInteger extraFrames = new AtomicInteger();
     private final AtomicBoolean flushAgain = new AtomicBoolean();
     private volatile BoardRules rules;
     private volatile long uploadRetryAfter;
+    private final Map<Integer, Long> previewSent = new HashMap<>(); // sync worker only
+    private String previewIdentity;
+    private final Set<Integer> previewEvents = new HashSet<>();
+    private final DuplicateHints duplicateHints = new DuplicateHints();
+    private BoardRules duplicateSnapshot;
+    private boolean duplicatePet;
+    private int duplicateTick = -1;
+    private long duplicateAt;
+    private String previousHealth, healthScope; // client thread only
+    private boolean wasTracking;
+    private long nextHealthCheck;
     // Sync runs on the worker. Bound retries for missing portraits; capture never waits for a fetch.
     private final Map<String, Long> portraitAttempts = new LinkedHashMap<String, Long>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Long> entry) {
@@ -191,14 +203,36 @@ final class AutomaticEvidence {
             // Every eligible event has its own authorized rule set. Rotating or
             // truncating this list silently misses non-repeatable drops and clears.
             var visited = new HashSet<Integer>();
+            String identity = session + ":" + character;
+            if (!identity.equals(previewIdentity)) { previewIdentity = identity; previewSent.clear(); previewEvents.clear(); }
             for (var event : events) {
                 if (!sameConsent(session, character, consent, generation)) break;
                 if (event == null || event.id <= 0 || !visited.add(event.id)) continue;
                 if (!"active".equals(event.status) || event.characters == null
                     || event.characters.stream().noneMatch(name -> Rsn.same(character, name))) continue;
-                var rulesResponse = plugin.apiClient.evidenceRules(event.id, token, character);
+                boolean liveStats = plugin.config.liveStatPreview();
+                var rulesResponse = plugin.apiClient.evidenceRules(event.id, token, character, liveStats);
                 if (rulesResponse == null || rulesResponse.rules == null) continue;
                 reachable.add(event.id);
+                if (sameConsent(session, character, consent, generation)) {
+                    long now = System.currentTimeMillis();
+                    if (liveStats && plugin.config.liveStatPreview() && rulesResponse.live_metrics != null
+                            && now - previewSent.getOrDefault(event.id, 0L) >= 15_000) {
+                        var samples = plugin.sessionGains.liveSamples(character, token, rulesResponse.live_metrics, now);
+                        if (!samples.isEmpty() || previewEvents.contains(event.id)) {
+                            previewSent.put(event.id, now);
+                            if (sameConsent(session, character, consent, generation) && plugin.config.liveStatPreview()) {
+                                int status = plugin.apiClient.liveStatPreview(event.id, token, character, samples);
+                                if (status == 200) {
+                                    if (samples.isEmpty()) previewEvents.remove(event.id);
+                                    else previewEvents.add(event.id);
+                                }
+                            }
+                        }
+                    } else if (!plugin.config.liveStatPreview() && previewEvents.contains(event.id)) {
+                        if (plugin.apiClient.liveStatPreview(event.id, token, character, Map.of()) == 200) previewEvents.remove(event.id);
+                    }
+                }
                 for (var rule : rulesResponse.rules) {
                     if (rule != null && rule.tile > 0) matches.add(new Match(event.id, rule));
                 }
@@ -213,9 +247,14 @@ final class AutomaticEvidence {
         boolean progressUploaded = false;
         var completedEvents = new HashSet<Integer>();
         var changedPins = new HashSet<Integer>();
-        int held = (int) pending.stream().filter(proof -> proof.belongsTo(session, character)).count();
+        int held = (int) pending.stream().filter(proof -> !proof.manualOnly && proof.belongsTo(session, character)).count();
         for (var proof : pending) {
-            if (!proof.belongsTo(session, character) || !EvidenceConsent.permitsPending(session, consent, proof.consentMarker)) continue;
+            if (proof.manualOnly || !proof.belongsTo(session, character) || !EvidenceConsent.permitsPending(session, consent, proof.consentMarker)) continue;
+            if (proof.inferredDuplicate && !plugin.config.submitInferredDuplicates()) {
+                plugin.pendingSubmissionStore.remove(proof);
+                plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
+                continue;
+            }
             if (System.currentTimeMillis() < uploadRetryAfter) break;
             if (sent >= 32 || !Rsn.same(character, proof.capturedRsn) || !sameConsent(session, character, consent, generation)
                 || !reachable.contains(proof.eventId)) continue;
@@ -261,7 +300,12 @@ final class AutomaticEvidence {
                     plugin.requestSidebarProgressRefresh(token, character);
                 }
                 if ((status >= 200 && status < 300) || status == 400 || status == 404 || status == 413) {
-                    plugin.pendingSubmissionStore.remove(proof);
+                    // Only definitive bad-input/size responses are held for manual review.
+                    // A lost event/character authorization still deletes the queued capture.
+                    boolean retained = (status == 400 || status == 413) && plugin.config.saveUncertainEvidence()
+                        && sameConsent(session, character, consent, generation)
+                        && plugin.pendingSubmissionStore.retainForManualReview(proof, "Automatic evidence could not be accepted");
+                    if (!retained) plugin.pendingSubmissionStore.remove(proof);
                     plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
                     if (plugin.tileTracker != null && plugin.tileTracker.tracks(proof.tileId)) changedPins.add(proof.tileId);
                     held--;
@@ -343,6 +387,9 @@ final class AutomaticEvidence {
     private final ActivityRuleEpochs activityEpochs = new ActivityRuleEpochs();
 
     void clearActivityObservations() {
+        duplicateHints.clear();
+        duplicateSnapshot = null;
+        duplicateTick = -1;
         activityEpochs.invalidate();
     }
 
@@ -625,6 +672,161 @@ final class AutomaticEvidence {
         capture(snapshot, captures);
     }
 
+    private boolean duplicateEnabled() {
+        return plugin.config.saveUncertainEvidence() || plugin.config.submitInferredDuplicates();
+    }
+
+    void observeDuplicateSource(String npc) {
+        if (ready() != null && duplicateEnabled())
+            duplicateHints.npc(plugin.getLocalPlayerName(), plugin.apiClient.playerToken, plugin.client.getTickCount(), npc);
+    }
+
+    void observeDuplicateEvent(String name) {
+        if (ready() != null && duplicateEnabled())
+            duplicateHints.event(plugin.getLocalPlayerName(), plugin.apiClient.playerToken, plugin.client.getTickCount(), name);
+    }
+
+    void observeDuplicateSkill(String skill) {
+        if (ready() != null && duplicateEnabled())
+            duplicateHints.skill(plugin.getLocalPlayerName(), plugin.apiClient.playerToken, plugin.client.getTickCount(), skill);
+    }
+
+    void saveDuplicateSignal(boolean pet) {
+        var snapshot = ready();
+        if (snapshot == null || !duplicateEnabled()) return;
+        int tick = plugin.client.getTickCount();
+        // Loot and skill events may follow the game message within the same tick.
+        // Never combine simultaneous independent guesses into a single automatic proof.
+        if (duplicateSnapshot != null && duplicateTick == tick) {
+            if (duplicatePet != pet) {
+                duplicateSnapshot = null;
+                saveUncertainSignal("Multiple duplicate messages — identify manually");
+            }
+            return;
+        }
+        duplicateSnapshot = snapshot;
+        duplicatePet = pet;
+        duplicateTick = tick;
+        duplicateAt = System.currentTimeMillis();
+    }
+
+    void finishDuplicateTick(int tick) {
+        var snapshot = duplicateSnapshot;
+        if (snapshot == null || tick <= duplicateTick) return;
+        duplicateSnapshot = null;
+        if (tick > duplicateTick + 2 || !duplicateEnabled()
+                || !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
+        var candidate = duplicateHints.inferCandidate(snapshot.character, plugin.apiClient.playerToken, duplicateTick, duplicatePet);
+        String kind = duplicatePet ? "Duplicate pet" : "Duplicate Champion's scroll";
+        if (candidate != null && plugin.config.submitInferredDuplicates() && ready() == snapshot) {
+            var captures = new ArrayList<PendingSubmission>();
+            String id = UUID.randomUUID().toString();
+            for (var match : snapshot.matches) {
+                var rule = match.rule;
+                if (!rule.duplicate_review || rule.item_id == null || rule.item_id <= 0
+                    || rule.quantity != null && rule.quantity != 1) continue;
+                var definition = plugin.itemManager.getItemComposition(rule.item_id);
+                if (!candidate.matches(rule.item_id, definition == null ? null : definition.getName())) continue;
+                String source = "gain".equals(rule.kind) ? candidate.skill : candidate.source;
+                boolean allowed = "gain".equals(rule.kind) ? rule.matchesGain(source, Map.of(rule.item_id, 1))
+                    : rule.matchesDrop(Map.of(rule.item_id, 1), source);
+                if (!allowed) continue;
+                var proof = prepare(snapshot, match, id, rule.item_id, 1, source, false);
+                if (proof != null) {
+                    proof.inferredDuplicate = true;
+                    proof.timestamp = duplicateAt;
+                    proof.evidenceName = "Inferred: " + candidate.name;
+                    captures.add(proof);
+                }
+            }
+            if (!captures.isEmpty()) { capture(snapshot, captures); return; }
+        }
+        saveUncertainSignal(kind + (candidate == null ? " — identify manually" :
+            " — possible " + candidate.name + " (manual verification required)"));
+    }
+
+    void checkTrackingHealth() {
+        long now = System.currentTimeMillis();
+        if (now < nextHealthCheck) return;
+        nextHealthCheck = now + 3000;
+        if (!plugin.loggedIn() || plugin.apiClient == null) {
+            wasTracking = false;
+            previousHealth = healthScope = null;
+            return;
+        }
+        String scope = DiskFiles.fingerprint(plugin.apiClient.playerToken) + ":" + plugin.getLocalPlayerName();
+        if (!java.util.Objects.equals(scope, healthScope)) {
+            healthScope = scope;
+            previousHealth = null;
+            wasTracking = false;
+        }
+        var snapshot = rules;
+        String reason;
+        if (plugin.apiClient.needsSignIn()) reason = "Sign in again";
+        else if (plugin.apiClient.isAccountPaused()) reason = "Tracking paused for this character";
+        else if (!enabled()) reason = "Automatic evidence disabled or consent required";
+        else if (plugin.statsAreArtificial()) reason = "This world is not eligible";
+        else if (snapshot == null || now >= snapshot.expires) reason = "No fresh authorized objective rules — check connection";
+        else if (snapshot.pending + queuedThisSync.get() >= MAX_PENDING_FOR_SESSION) reason = "Evidence queue full — waiting for upload";
+        else if (snapshot.events.stream().anyMatch(event -> event != null && "active".equals(event.status)
+                 && !snapshot.reachable.contains(event.id))) reason = "Some active bingo rules unavailable — check eligibility or server";
+        else if (snapshot.matches.isEmpty()) reason = null; // No objectives is normal.
+        else reason = null;
+        if (reason == null && snapshot != null && !snapshot.matches.isEmpty()) {
+            if (previousHealth != null && wasTracking) trackingBanner("Tracking restored");
+            wasTracking = true;
+        } else if (wasTracking && reason != null && !reason.equals(previousHealth)) {
+            trackingBanner(reason);
+        }
+        previousHealth = reason;
+    }
+
+    private void trackingBanner(String reason) {
+        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card("tracking-health", "Tracking status",
+            "Soulrend Events", reason, false, () -> {}, 0, null, null));
+    }
+
+    void saveUncertainSignal(String reason) {
+        var snapshot = ready();
+        if (snapshot == null || !plugin.config.saveUncertainEvidence()) return;
+        // Only active authorized events with a drop/acquisition rule. Never
+        // guess an item, target tile, quantity credit or team from an ambiguous signal.
+        var events = new java.util.LinkedHashMap<Integer, String>();
+        for (var match : snapshot.matches) {
+            if ("drop".equals(match.rule.kind) || "gain".equals(match.rule.kind) || match.rule.isItemBatch())
+                events.put(match.event, match.rule.verification_codeword);
+        }
+        if (events.isEmpty()) return;
+        long at = System.currentTimeMillis();
+        plugin.onEvidenceFrame(image -> {
+            if (!plugin.config.saveUncertainEvidence() || !sameConsent(snapshot.session, snapshot.character,
+                    snapshot.consent, snapshot.evidenceGeneration)) return;
+            try {
+                for (var event : events.entrySet()) {
+                    if (!plugin.config.saveUncertainEvidence() || !sameConsent(snapshot.session, snapshot.character,
+                            snapshot.consent, snapshot.evidenceGeneration)) break;
+                    var proof = new PendingSubmission();
+                    proof.runeliteCaptureId = UUID.randomUUID().toString();
+                    proof.runeliteSession = snapshot.session;
+                    proof.consentMarker = snapshot.consent;
+                    proof.capturedRsn = snapshot.character;
+                    proof.eventId = event.getKey();
+                    proof.verificationCodeword = event.getValue();
+                    proof.tileId = 0;
+                    proof.amount = 1;
+                    proof.timestamp = at;
+                    proof.evidenceKind = "uncertain";
+                    proof.manualOnly = true;
+                    proof.manualReason = reason;
+                    byte[] screenshot = SoulrendPlugin.jpeg(EvidenceCaptureCard.stamp(image, at, event.getValue(), event.getKey()));
+                    if (plugin.pendingSubmissionStore.save(proof, screenshot) != null
+                            && !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration))
+                        plugin.pendingSubmissionStore.remove(proof);
+                }
+            } catch (IOException ignored) { }
+        });
+    }
+
     private PendingSubmission prepare(BoardRules snapshot, Match match, String captureId,
                                       int evidenceId, int quantity, String source, boolean repeat) {
         long now = System.currentTimeMillis();
@@ -656,6 +858,7 @@ final class AutomaticEvidence {
         pending.evidenceRepeat = repeat;
         pending.label = "Bingo evidence";
         pending.objectiveName = match.rule.objective_name;
+        pending.verificationCodeword = match.rule.verification_codeword;
         pending.evidenceIconPath = match.rule.icon_path;
         if ("npc_kill".equals(pending.evidenceKind)) {
             pending.evidenceName = match.rule.npc_name;
@@ -687,17 +890,18 @@ final class AutomaticEvidence {
                 itemIcons.put(proof.evidenceId, icon);
             }
         }
-        plugin.onEvidenceFrame(image -> {
+        java.util.function.Consumer<java.awt.image.BufferedImage> store = image -> {
             if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
             try {
                 boolean saved = false;
                 for (var proof : captures) {
                     if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;
+                    if (proof.inferredDuplicate && !plugin.config.submitInferredDuplicates()) continue;
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     var card = EvidenceCaptureCard.forProof(proof);
                     card.icon = card.itemId > 0 ? itemIcons.get(card.itemId) : null;
                     if (card.icon == null) card.icon = plugin.apiClient.cachedObjectiveIcon(card.iconPath);
-                    byte[] screenshot = SoulrendPlugin.jpeg(EvidenceCaptureCard.annotate(image, card));
+                    byte[] screenshot = SoulrendPlugin.jpeg(EvidenceCaptureCard.annotate(image, card, proof));
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;
                     if (plugin.pendingSubmissionStore.save(proof, screenshot) != null) {
@@ -717,6 +921,51 @@ final class AutomaticEvidence {
                 if (saved) flushSoon();
             } catch (IOException ignored) {
                 // No evidence file was committed. Never send a capture without an image.
+            }
+        };
+        boolean doubleFrame = plugin.config.twoFrameEvidence() && captures.stream().anyMatch(proof ->
+            "drop".equals(proof.evidenceKind) || "item_pool".equals(proof.evidenceKind) || "loot_value".equals(proof.evidenceKind));
+        plugin.onEvidenceFrame(first -> {
+            if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
+            if (!doubleFrame || !plugin.config.twoFrameEvidence()) {
+                store.accept(first);
+                return;
+            }
+            if (extraFrames.incrementAndGet() > 2) {
+                extraFrames.decrementAndGet();
+                store.accept(first);
+                return;
+            }
+            // Independently redact the later render. It is never required for credit.
+            // A bounded timeout releases the first frame if drawing stops or the second
+            // frame is not safe to capture. No second upload/capture ID is created.
+            var completed = new AtomicBoolean();
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500);
+            java.util.function.Consumer<java.awt.image.BufferedImage> finish = second -> {
+                if (!completed.compareAndSet(false, true)) return;
+                extraFrames.decrementAndGet();
+                if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
+                boolean useSecond = second != null && plugin.config.twoFrameEvidence() && System.nanoTime() <= deadline;
+                store.accept(useSecond ? DropEvidenceFrames.combine(first, second) : first);
+            };
+            var executor = plugin.executor;
+            try {
+                if (executor == null || executor.isShutdown()) {
+                    finish.accept(null);
+                    return;
+                }
+                executor.schedule(() -> finish.accept(null), 1500, TimeUnit.MILLISECONDS);
+                executor.schedule(() -> {
+                    if (completed.get()) return;
+                    if (System.nanoTime() > deadline || !plugin.config.twoFrameEvidence()
+                            || !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) {
+                        finish.accept(null);
+                        return;
+                    }
+                    plugin.onEvidenceFrame(finish);
+                }, 400, TimeUnit.MILLISECONDS);
+            } catch (RejectedExecutionException ignored) {
+                finish.accept(null);
             }
         });
     }

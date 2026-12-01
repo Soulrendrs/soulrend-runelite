@@ -21,7 +21,7 @@ final class EvidenceCaptureCard {
         return new BingoBannerQueue.Card(proof.eventId + ":" + proof.tileId,
             (proof.evidenceName == null || proof.evidenceName.isBlank()
                 ? kind + " #" + proof.evidenceId : proof.evidenceName.strip()) + " (+" + proof.amount + ")",
-            proof.objectiveName == null || proof.objectiveName.isBlank() ? "Bingo objective" : proof.objectiveName.strip(), "Awaiting server confirmation", false,
+            proof.objectiveName == null || proof.objectiveName.isBlank() ? "Bingo objective" : proof.objectiveName.strip(), proof.inferredDuplicate ? "Inferred — staff review required" : "Awaiting server confirmation", false,
             () -> {}, "drop".equals(proof.evidenceKind) || "gain".equals(proof.evidenceKind)
                 ? proof.evidenceId : 0, proof.evidenceIconPath, null, true);
     }
@@ -40,6 +40,57 @@ final class EvidenceCaptureCard {
         var copy = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         copy.setRGB(0, 0, w, h, pixels, 0, w);
         return new javax.swing.ImageIcon(copy);
+    }
+
+    static BufferedImage annotate(BufferedImage frame, BingoBannerQueue.Card card, PendingSubmission proof) {
+        return stamp(annotate(frame, card), proof.timestamp, proof.verificationCodeword, proof.eventId);
+    }
+
+    static String verificationText(long timestamp, String codeword, int eventId) {
+        String utc = java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss 'UTC'", java.util.Locale.ROOT)
+            .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(timestamp));
+        String word = codeword == null ? "" : codeword.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").strip();
+        if (word.length() > 80) word = word.substring(0, 80);
+        return "Event #" + eventId + "  |  " + utc + (word.isEmpty() ? "" : "  |  Codeword: " + word);
+    }
+
+    static BufferedImage stamp(BufferedImage frame, long timestamp, String codeword, int eventId) {
+        // Always append below the already-redacted image, never cover chat or
+        // notifications. Wrap long codewords at actual font measurements.
+        String text = verificationText(timestamp, codeword, eventId);
+        int width = frame.getWidth();
+        int fontSize = Math.max(10, Math.min(24, width / 60));
+        java.awt.Font font = new java.awt.Font("SansSerif", java.awt.Font.BOLD, fontSize);
+        var metricsGraphics = frame.createGraphics();
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        int lineHeight;
+        try {
+            var metrics = metricsGraphics.getFontMetrics(font);
+            lineHeight = metrics.getHeight();
+            int start = 0;
+            while (start < text.length()) {
+                int end = start + 1;
+                while (end < text.length() && metrics.stringWidth(text.substring(start, end + 1)) <= Math.max(1, width - 12)) end++;
+                lines.add(text.substring(start, end));
+                start = end;
+            }
+        } finally { metricsGraphics.dispose(); }
+        int height = lines.size() * lineHeight + 8;
+        var copy = new BufferedImage(width, frame.getHeight() + height, BufferedImage.TYPE_INT_RGB);
+        var g = copy.createGraphics();
+        try {
+            g.drawImage(frame, 0, 0, null);
+            g.setColor(new java.awt.Color(0x18121f));
+            g.fillRect(0, frame.getHeight(), width, height);
+            g.setFont(font);
+            g.setColor(new java.awt.Color(0xf0dfb5));
+            int baseline = frame.getHeight() + 4 + g.getFontMetrics().getAscent();
+            for (String line : lines) {
+                g.drawString(line, 6, baseline);
+                baseline += lineHeight;
+            }
+        } finally { g.dispose(); }
+        return copy;
     }
 
     static BufferedImage annotate(BufferedImage frame, BingoBannerQueue.Card card) {

@@ -803,6 +803,7 @@ public class SoulrendPlugin extends Plugin {
 		if (realGain) {
 			if (!statsUnsettled && loggedIn() && config != null && config.automaticEvidence()) {
 				automaticEvidence.observeSkill(skill.getName(), client.getTickCount());
+				automaticEvidence.observeDuplicateSkill(skill.getName());
 			}
 		}
 
@@ -988,6 +989,8 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onGameTick(GameTick event) {
 		automaticEvidence.finishCombatTick(client.getTickCount());
+		automaticEvidence.finishDuplicateTick(client.getTickCount());
+		automaticEvidence.checkTrackingHealth();
 		lastWornItemIds = wornItemIds();
 		// Fallback only when RuneLite did not supply the canonical server NPC-loot event.
 		for (Runnable fallback : npcKillEvidenceSignals.expire(client.getTickCount())) fallback.run();
@@ -1451,12 +1454,16 @@ public class SoulrendPlugin extends Plugin {
 		if (event.getComposition() == null || pickpocketTick == client.getTickCount()) return;
 		int npc = event.getComposition().getId();
 		int tick = client.getTickCount();
-		if (npcItemEvidenceSignals.server(npc, tick)) automaticEvidence.drop(event.getItems(), "npc");
+		if (npcItemEvidenceSignals.server(npc, tick)) {
+			automaticEvidence.observeDuplicateSource(event.getComposition().getName());
+			automaticEvidence.drop(event.getItems(), "npc");
+		}
 		if (npcKillEvidenceSignals.server(npc, tick)) automaticEvidence.npcKill(npc);
 	}
 
 	@Subscribe
 	void onNpcLootReceived(NpcLootReceived event) {
+		automaticEvidence.observeDuplicateSource(event.getNpc().getName());
 		npcKillEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(),
 			automaticEvidence.deferredNpcKill(event.getNpc().getId()));
 		npcItemEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(),
@@ -1491,8 +1498,10 @@ public class SoulrendPlugin extends Plugin {
 			if (items.isEmpty()) return;
 		}
 		// Generic NPC loot duplicates the canonical server/fallback signal.
-		if (!"npc".equals(kind) && !isInventoryDiffLoot(source, event.getType()))
+		if (!"npc".equals(kind) && !isInventoryDiffLoot(source, event.getType())) {
+			if ("event".equals(kind) && !isLootKeyEvent(source)) automaticEvidence.observeDuplicateEvent(source);
 			automaticEvidence.drop(items, kind);
+		}
 	}
 
 	/** Loot sources RuneLite reads off an inventory diff, which a same-tick gear swap pollutes. */
@@ -1608,6 +1617,11 @@ public class SoulrendPlugin extends Plugin {
 		// Passive local pet acquisition observation. No source guessing, upload, or automatic credit.
 		var duplicatePet = find("pet.duplicate", msg) != null;
 		if (duplicatePet || find("pet.drop", msg) != null) handlePetDrop(duplicatePet);
+        if (ct == GAMEMESSAGE) {
+            if (duplicatePet) automaticEvidence.saveDuplicateSignal(true);
+            else if ("You have a funny feeling that you would have received a Champion's scroll.".equals(plain))
+                automaticEvidence.saveDuplicateSignal(false);
+        }
 	}
 
 

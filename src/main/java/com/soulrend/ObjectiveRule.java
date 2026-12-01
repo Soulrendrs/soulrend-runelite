@@ -16,8 +16,8 @@ class ObjectiveRule {
     String kind;
     Integer item_id, quantity, task_id, npc_id;
     int[] npc_ids;
-    String source, task_name, npc_name, objective_name, icon_path;
-    boolean allow_repeat;
+    String source, task_name, npc_name, objective_name, icon_path, verification_codeword;
+    boolean allow_repeat, duplicate_review;
     JsonElement strategy, scope, target, items, item_ids;
     boolean note_aliases; // server-owned capability, absent on older deployments
     Integer combat_protocol, max_duration_cs, min_raid_level;

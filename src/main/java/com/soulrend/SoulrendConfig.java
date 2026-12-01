@@ -55,6 +55,29 @@ public interface SoulrendConfig extends Config {
 		position = 18, section = "bingoSection")
 	default boolean evidenceCaptureBanner() { return false; }
 
+	@ConfigItem(keyName = "twoFrameEvidence", name = "Two-frame drop evidence",
+        description = "Capture the initial drop and a second settled-loot frame in one proof when available.",
+        warning = "Sends an additional redacted game frame to soulrend.events for matching drops.",
+        position = 20, section = "bingoSection")
+    default boolean twoFrameEvidence() { return false; }
+
+	@ConfigItem(keyName = "saveUncertainEvidence", name = "Save uncertain evidence locally",
+        description = "Keep ambiguous own pet and Champion's scroll messages as manual-only screenshots during matching bingo events. Never upload them automatically.",
+        position = 21, section = "bingoSection")
+    default boolean saveUncertainEvidence() { return false; }
+
+    @ConfigItem(keyName = "liveStatPreview", name = "Live XP/KC preview",
+        description = "Show temporary estimated XP and boss KC objective progress to your team before Wise Old Man confirms it. Requires automatic evidence consent.",
+        warning = "Sends relevant character XP and boss KC totals and your IP address to soulrend.events. Estimates expire after five minutes and do not award points.",
+        position = 22, section = "bingoSection")
+    default boolean liveStatPreview() { return false; }
+
+    @ConfigItem(keyName = "submitInferredDuplicates", name = "Submit likely duplicate drops for review",
+        description = "For a uniquely matched pet or Champion's scroll, send a screenshot as pending staff review. Never grants automatic credit.",
+        warning = "Sends inferred duplicate-item activity and a redacted screenshot to soulrend.events. Staff must verify the result.",
+        position = 23, section = "bingoSection")
+    default boolean submitInferredDuplicates() { return false; }
+
 	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide public and clan chat in proofs",
 		description = "Also redact public, friends and clan chat messages in automatic screenshots. Game messages stay visible.",
 		position = 19, section = "bingoSection")
