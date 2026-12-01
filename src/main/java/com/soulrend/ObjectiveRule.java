@@ -16,6 +16,13 @@ class ObjectiveRule {
     String kind;
     Integer item_id, quantity, task_id, npc_id;
     int[] npc_ids;
+    NpcTarget[] npc_targets;
+
+    static final class NpcTarget {
+        Integer npc_id, quantity;
+        int[] npc_ids;
+        String npc_name;
+    }
     String source, task_name, npc_name, objective_name, icon_path, verification_codeword;
     boolean allow_repeat, duplicate_review;
     JsonElement strategy, scope, target, items, item_ids;
@@ -50,11 +57,47 @@ class ObjectiveRule {
 
     boolean matchesNpc(int observedNpcId) {
         if (!"npc_kill".equals(kind) || npc_id == null || observedNpcId <= 0) return false;
+        if (npc_targets != null) return npcTarget(observedNpcId) != null;
         if (npc_ids != null && npc_ids.length > 0) {
             for (int allowed : npc_ids) if (allowed == observedNpcId) return true;
             return false;
         }
         return npc_id == observedNpcId;
+    }
+
+    private NpcTarget npcTarget(int observedNpcId) {
+        if (npc_targets == null || npc_targets.length < 2 || npc_targets.length > 16
+            || npc_ids == null || npc_ids.length < 2 || npc_ids.length > 128) return null;
+        var seen = new java.util.HashSet<Integer>();
+        NpcTarget match = null;
+        for (NpcTarget target : npc_targets) {
+            if (target == null || target.npc_id == null || target.npc_id <= 0
+                || target.quantity == null || target.quantity <= 0
+                || target.npc_name == null || target.npc_name.isBlank() || target.npc_name.length() > 120
+                || target.npc_ids == null || target.npc_ids.length == 0 || target.npc_ids.length > 128) return null;
+            boolean primary = false;
+            for (int id : target.npc_ids) {
+                if (id <= 0 || !seen.add(id) || seen.size() > 128) return null;
+                if (id == target.npc_id) primary = true;
+                if (id == observedNpcId) match = target;
+            }
+            if (!primary) return null;
+        }
+        var allowed = new java.util.HashSet<Integer>();
+        for (int id : npc_ids) if (id <= 0 || !allowed.add(id)) return null;
+        return seen.equals(allowed) && seen.contains(npc_id) ? match : null;
+    }
+
+    String npcNameFor(int observedNpcId) {
+        if (npc_targets == null) return npc_name;
+        var target = npcTarget(observedNpcId);
+        return target == null ? null : target.npc_name;
+    }
+
+    String npcArtworkFor(int observedNpcId) {
+        if (npc_targets == null) return icon_path;
+        var target = npcTarget(observedNpcId);
+        return target == null ? icon_path : "/runescape-assets/npc-icon/" + target.npc_id + "/";
     }
 
     boolean matchesDrop(Map<Integer, Integer> items, String actualSource) {

@@ -10,6 +10,24 @@ import static org.junit.Assert.*;
 
 public class ObjectiveContractTest {
     @Test
+    public void multiNpcRulesKeepTargetIdentitiesAndExactObservedNames() {
+        var rule = new Gson().fromJson("{\"kind\":\"npc_kill\",\"npc_id\":3014,\"npc_ids\":[3014,3106,99999],\"npc_targets\":["
+            + "{\"npc_id\":3014,\"npc_ids\":[3014,3106],\"npc_name\":\"Goblin\",\"quantity\":2},"
+            + "{\"npc_id\":99999,\"npc_ids\":[99999],\"npc_name\":\"Man\",\"quantity\":3}]}", ObjectiveRule.class);
+        assertTrue(rule.matchesNpc(3106));
+        assertTrue(rule.matchesNpc(99999));
+        assertFalse(rule.matchesNpc(3107));
+        assertEquals("Goblin", rule.npcNameFor(3106));
+        assertEquals("Man", rule.npcNameFor(99999));
+        assertEquals("/runescape-assets/npc-icon/99999/", rule.npcArtworkFor(99999));
+        rule.npc_targets[1].npc_ids = new int[] {3014, 99999};
+        assertFalse(rule.matchesNpc(99999));
+        rule.npc_targets[1].npc_ids = new int[] {99999};
+        rule.npc_ids = new int[] {3014, 3106, 99999, 12345};
+        assertFalse(rule.matchesNpc(3014));
+    }
+
+    @Test
     public void sharedContractVectors() throws Exception {
         var gson = new Gson();
         try (var stream = getClass().getResourceAsStream("/runelite_objective_contract_v1.json")) {

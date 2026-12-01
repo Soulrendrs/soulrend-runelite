@@ -369,12 +369,19 @@ public class BingoApiClient {
         Integer step_minutes;
         String expires_at, release_at;
     }
+    static final class NpcRequirement {
+        String name;
+        long value;
+        Long target;
+    }
     static final class BoardTile {
         ObjectiveTiming timing;
         TrackingExplanation tracking;
         List<TeamAssignment> assignments;
         List<TeamNote> team_notes;
         java.util.List<ObjectiveStage> composition;
+        java.util.List<NpcRequirement> npc_requirements;
+        String npc_strategy;
         boolean composition_personal;
         int id;
         Long projected_amount, live_estimate;
@@ -1174,6 +1181,7 @@ public class BingoApiClient {
             p.maximumEach = tile.collaboration == null ? null : tile.collaboration.maximum_each;
             p.note = tile.notes;
             p.composition = tile.composition;
+            p.npcRequirements = tile.npc_requirements;
             p.compositionPersonal = tile.composition_personal;
             var own = new TileTracker.Team();
             own.mine = true;

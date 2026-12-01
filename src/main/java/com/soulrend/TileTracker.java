@@ -505,6 +505,7 @@ public class TileTracker {
 		boolean numeric;
 		String note;
 		List<BingoApiClient.ObjectiveStage> composition;
+		List<BingoApiClient.NpcRequirement> npcRequirements;
 		boolean compositionPersonal;
 		transient String token, character;
 		List<Team> teams;
@@ -684,6 +685,17 @@ public class TileTracker {
 				else if ("pending".equals(p.status)) lines.add(LineComponent.builder().left("Pending approval").leftColor(GOLD).build());
 				if (p.maximumEach != null && p.maximumEach > 0)
 					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach)).build());
+				if (!compact && p.npcRequirements != null) {
+					int shown = 0;
+					for (var requirement : p.npcRequirements) {
+						if (requirement == null || requirement.name == null || requirement.value < 0) continue;
+						if (shown++ >= 4) break;
+						String name = Ui.plainText(requirement.name);
+						if (name.length() > 35) name = name.substring(0, 35) + "…";
+						lines.add(LineComponent.builder().left(name).right(Ui.count(requirement.value)
+							+ (requirement.target == null ? "" : "/" + Ui.count(requirement.target))).build());
+					}
+				}
 				if (p.composition != null) {
                     for (var stage : p.composition) {
                         if (stage == null || stage.locked || stage.parts == null) continue;
