@@ -1339,7 +1339,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
             text += "\n\n" + ("sets".equals(tile.npc_strategy) ? "All NPCs required"
                 : "any".equals(tile.npc_strategy) ? "Any one NPC requirement" : "Shared kill target");
             if ("solo".equals(tile.scope)) text += " · Solo best";
-            if ("quantity".equals(tile.npc_strategy) && contributionCapText(tile) != null)
+            if (contributionCapText(tile) != null)
                 text += "\nObserved kills before teammate caps:";
             for (var requirement : tile.npc_requirements) {
                 if (requirement == null || requirement.name == null || requirement.value < 0) continue;
@@ -1434,7 +1434,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         var rule = tile.collaboration;
         return "team".equals(tile.scope) && visibleBingoTile(tile) && rule != null
             && rule.maximum_each != null && rule.maximum_each > 0
-            ? "Cap · " + String.format(Locale.ROOT, "%,d", rule.maximum_each) + BingoApiClient.unitSuffix(tile.unit) + " / player" : null;
+            ? "Cap · " + String.format(Locale.ROOT, "%,d", rule.maximum_each) + BingoApiClient.unitSuffix(rule.contributionUnit(tile.unit)) + " / player" : null;
     }
 
     static String collaborationProgressText(BingoApiClient.BoardTile tile) {
@@ -1447,10 +1447,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
     static boolean hasPersonalProgress(BingoApiClient.BoardTile tile) {
         return !"hidden".equals(tile.status) && !"locked".equals(tile.status)
             && (tile.personal_useful_items != null && tile.personal_useful_items >= 0
+                || tile.personal_useful_units != null && tile.personal_useful_units >= 0 && tile.collaboration != null
+                    && "independent_units".equals(tile.collaboration.mode)
                 || tile.personal_amount != null && tile.personal_amount >= 0);
     }
 
     static String personalProgressText(BingoApiClient.BoardTile tile) {
+        if (tile.personal_useful_units != null && tile.personal_useful_units >= 0 && tile.collaboration != null
+                && "independent_units".equals(tile.collaboration.mode)) {
+            return "You · " + String.format(Locale.ROOT, "%,d", tile.personal_useful_units)
+                + BingoApiClient.unitSuffix(tile.collaboration.contributionUnit(null)) + " credited";
+        }
         if (tile.personal_useful_items != null && tile.personal_useful_items >= 0) {
             return "You · " + String.format(Locale.ROOT, "%,d", tile.personal_useful_items)
                 + (tile.personal_useful_items == 1 ? " item" : " items");

@@ -339,13 +339,21 @@ public class BingoApiClient {
     static final class CollaborationProgress {
         Integer minimum_players, qualifying_players;
         Long minimum_each, maximum_each;
-        String mode;
+        String mode, contribution_unit;
+
+        String contributionUnit(String fallback) {
+            if (!"independent_units".equals(mode)) return fallback;
+            return unitSuffix(contribution_unit).isEmpty() ? null : contribution_unit;
+        }
 
         String summary(String unit) {
             if (minimum_players == null || qualifying_players == null
                 || minimum_players < 2 || minimum_players > 100 || qualifying_players < 0) return null;
             if ("useful_items".equals(mode)) {
                 return String.format(java.util.Locale.ROOT, "%d / %d teammates · item each", qualifying_players, minimum_players);
+            }
+            if ("independent_units".equals(mode)) {
+                return String.format(java.util.Locale.ROOT, "%d / %d teammates · useful unit each", qualifying_players, minimum_players);
             }
             if (minimum_each == null || minimum_each < 1) return null;
             return String.format(java.util.Locale.ROOT, "%d / %d teammates · %,d each",
@@ -408,7 +416,7 @@ public class BingoApiClient {
         String name, status, value, target, scope, objective_type, metric, description, notes, icon_path, unit;
         int item_id;
         boolean allow_repeat;
-        Long value_amount, target_amount, personal_amount, personal_useful_items;
+        Long value_amount, target_amount, personal_amount, personal_useful_items, personal_useful_units;
         CollaborationProgress collaboration;
         boolean credited;
         String label() {
@@ -418,7 +426,7 @@ public class BingoApiClient {
         }
     }
     static String unitSuffix(String unit) {
-        return unit != null && java.util.Set.of("sets", "unique items", "items", "GP", "kills", "XP", "KC", "clears", "completions", "requirements", "skills", "bosses").contains(unit)
+        return unit != null && java.util.Set.of("sets", "unique items", "items", "GP", "kills", "XP", "KC", "clears", "completions", "requirements", "skills", "bosses", "tasks").contains(unit)
             ? " " + unit : "";
     }
     static boolean isBingoIconPath(String path) {

@@ -301,3 +301,8 @@ The old config projection, legacy sidebar and tracker adapters, inferred drop-so
 - Official review: consult the current [Plugin Hub instructions](https://github.com/runelite/plugin-hub) and [rejected feature list](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). Run the official packager/verifier, address any findings and submit the exact reviewed immutable revision only with owner authorization. Project guard results are not official RuneLite or Jagex approval.
 
 No production deployment or Hub submission is part of this integration.
+
+
+### Independent pool collaboration (website #483 / plugin #101)
+
+The sidebar and pinned objective overlay consume optional server-owned `collaboration.mode=independent_units`, `contribution_unit` and viewer-only `personal_useful_units`. The contribution unit is restricted to the existing unit allowlist (including tasks). Credited units are not a binary requirement count. The client never computes the authoritative allocation, submits a score, changes detection rules or shows hidden/locked contribution information. Older website payloads retain the existing rendering. Compile, Swing regression, website contract and real-game verification remain required before merging the draft.

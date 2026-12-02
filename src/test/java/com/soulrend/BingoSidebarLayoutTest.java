@@ -199,6 +199,27 @@ public class BingoSidebarLayoutTest {
     }
 
     @Test
+    public void independentPoolContributionsUseCreditedUnitsNotRequirements() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var tile = new com.google.gson.Gson().fromJson(
+                "{\"scope\":\"team\",\"status\":\"open\",\"value\":\"0\",\"target\":\"1\","
+                + "\"unit\":\"requirements\",\"value_amount\":0,\"target_amount\":1,\"personal_useful_units\":12,"
+                + "\"collaboration\":{\"minimum_players\":2,\"qualifying_players\":1,\"minimum_each\":1,"
+                + "\"maximum_each\":15,\"mode\":\"independent_units\",\"contribution_unit\":\"kills\"}}",
+                BingoApiClient.BoardTile.class);
+            assertEquals("Cap · 15 kills / player", SoulrendSidebarPanel.contributionCapText(tile));
+            assertEquals("1 / 2 teammates · useful unit each", SoulrendSidebarPanel.collaborationProgressText(tile));
+            assertTrue(SoulrendSidebarPanel.hasPersonalProgress(tile));
+            assertEquals("You · 12 kills credited", SoulrendSidebarPanel.personalProgressText(tile));
+            tile.collaboration.contribution_unit = "<html>unsafe";
+            assertEquals("You · 12 credited", SoulrendSidebarPanel.personalProgressText(tile));
+            tile.status = "hidden";
+            assertFalse(SoulrendSidebarPanel.hasPersonalProgress(tile));
+            assertNull(SoulrendSidebarPanel.contributionCapText(tile));
+        });
+    }
+
+    @Test
     public void scrollRestorationClampsWhenObjectivesDisappear() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var viewport = new javax.swing.JViewport();

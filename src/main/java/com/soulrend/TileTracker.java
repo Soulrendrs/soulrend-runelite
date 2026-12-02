@@ -687,7 +687,8 @@ public class TileTracker {
 					lines.add(LineComponent.builder().left("Including pending").right(Ui.count(p.projected)).rightColor(GOLD).build());
 				else if ("pending".equals(p.status)) lines.add(LineComponent.builder().left("Pending approval").leftColor(GOLD).build());
 				if (p.maximumEach != null && p.maximumEach > 0)
-					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach)).build());
+					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach) + (p.collaboration != null && "independent_units".equals(p.collaboration.mode)
+						? BingoApiClient.unitSuffix(p.collaboration.contributionUnit(null)) : "")).build());
 				if ("team".equals(p.scope) && p.collaboration != null) {
 					String collaboration = p.collaboration.summary(p.unit);
 					if (collaboration != null) lines.add(LineComponent.builder().left(collaboration).build());
@@ -704,7 +705,7 @@ public class TileTracker {
 					}
 				}
 				if (!compact && p.npcRequirements != null) {
-					if ("quantity".equals(p.npcStrategy) && p.maximumEach != null && p.maximumEach > 0)
+					if (p.maximumEach != null && p.maximumEach > 0)
 						lines.add(LineComponent.builder().left("Observed kills (before caps)").build());
 					int shown = 0;
 					for (var requirement : p.npcRequirements) {
