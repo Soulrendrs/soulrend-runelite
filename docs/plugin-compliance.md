@@ -301,3 +301,7 @@ The old config projection, legacy sidebar and tracker adapters, inferred drop-so
 - Official review: consult the current [Plugin Hub instructions](https://github.com/runelite/plugin-hub) and [rejected feature list](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). Run the official packager/verifier, address any findings and submit the exact reviewed immutable revision only with owner authorization. Project guard results are not official RuneLite or Jagex approval.
 
 No production deployment or Hub submission is part of this integration.
+
+### Classic competitive mission presentation (draft companion)
+
+The existing authenticated team completion/unlock feed carries optional released mission timing, and the sidebar shows first-to-complete reward and claim status without exposing unreleased tasks or rival evidence. Closed races cannot be newly pinned or claimed in the team planner. Existing completion monitoring and bounded banner queue handle release, claim, win, reopening and stale corrections under the same token/character/participation scope. No new polling loop, external dependency, sound file, chat relay, or local scoring authority. Only the existing bundled completion cue is used for confirmed wins. Website evidence discovery and intake remain authoritative; older payloads continue to work. Real-client smoke testing remains required.

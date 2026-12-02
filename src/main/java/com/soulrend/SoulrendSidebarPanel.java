@@ -731,7 +731,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
     static boolean matchesObjective(BingoApiClient.BoardTile tile, String search, String status, String type) {
         if (!visibleBingoTile(tile)) return false;
         String kind = tile.objective_type == null ? "manual" : tile.objective_type;
-        String state = tile.credited ? "Completed" : "pending".equals(tile.status) ? "Pending" : "rejected".equals(tile.status) ? "Rejected" : "Open";
+        String state = tile.credited ? "Completed" : tile.timing != null && tile.timing.closed() && !"pending".equals(tile.status)
+            ? "Closed" : "pending".equals(tile.status) ? "Pending" : "rejected".equals(tile.status) ? "Rejected" : "Open";
         return tile.name.toLowerCase(Locale.ROOT).contains(search.strip().toLowerCase(Locale.ROOT))
             && ("All".equals(status) || state.equals(status))
             && ("All".equals(type) || kind.equals(type));
@@ -739,6 +740,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
     static double completionRatio(BingoApiClient.BoardTile tile) {
         if (!visibleBingoTile(tile) || tile.credited || "pending".equals(tile.status)
+            || tile.timing != null && tile.timing.closed()
             || tile.target_amount == null || tile.target_amount <= 0) return -1;
         Long value = "solo".equals(tile.scope) ? tile.personal_amount : tile.value_amount;
         return value == null ? -1 : Math.max(0, Math.min(1, (double) value / tile.target_amount));
@@ -997,7 +999,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                 search.getAccessibleContext().setAccessibleName("Search objectives by name");
                                 rows.add(boardText("Search objectives", SMALL, BINGO_TEXT));
                                 rows.add(left(capH(search)));
-                                var statuses = new JComboBox<>(new String[]{"All", "Open", "Pending", "Rejected", "Completed"});
+                                var statuses = new JComboBox<>(new String[]{"All", "Open", "Pending", "Rejected", "Completed", "Closed"});
                                 statuses.getAccessibleContext().setAccessibleName("Objective status");
                                 statuses.setSelectedItem(objectiveStatus);
                                 var kinds = new TreeSet<String>();
@@ -1028,7 +1030,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                             .map(x -> x.name).filter(Objects::nonNull).collect(java.util.stream.Collectors.joining(", "));
                                         if (!working.isEmpty()) card.add(boardText("Working: " + working, SMALL, BINGO_TEXT));
                                     }
-                                    if (linked && board.plan_editable && board.plan_revision != null && !tile.credited && tile.id > 0) {
+                                    if (linked && board.plan_editable && board.plan_revision != null && !tile.credited && tile.id > 0
+                                            && !(tile.timing != null && tile.timing.closed())) {
                                         boolean mine = tile.assignments != null && tile.assignments.stream()
                                             .anyMatch(x -> x.mine && "working".equals(x.intention));
                                         card.add(left(flatButton(mine ? "Release claim" : "Claim objective",
@@ -1041,7 +1044,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     }
                                     if (linked && tile.id > 0 && data.canTrackTiles(event.id, false)) {
                                         boolean pinned = data.pinnedTiles(event.id).contains(tile.id);
-                                        if (pinned || !tile.credited) {
+                                        if (pinned || !tile.credited && !(tile.timing != null && tile.timing.closed())) {
                                             card.add(left(flatButton(pinned ? "Unpin" : "Track on screen",
                                                 "Show this objective in a movable in-game overlay", BINGO_GOLD, () -> {
                                                     if (!Objects.equals(token, api.playerToken)
@@ -1051,7 +1054,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                                 })));
                                         }
                                     }
-                                    if (linked && tile.id > 0 && !tile.credited) {
+                                    if (linked && tile.id > 0 && !tile.credited && !(tile.timing != null && tile.timing.closed())) {
                                         JLabel queued = left(small("", BINGO_GOLD));
                                         queued.setVisible(false);
                                         queuedRows.put(queued, tile.id);
@@ -1128,7 +1131,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     private static boolean visibleBingoTile(BingoApiClient.BoardTile tile) {
-        return tile.name != null && !"hidden".equals(tile.status) && !"locked".equals(tile.status);
+        return tile.name != null && !"hidden".equals(tile.status) && (!"locked".equals(tile.status)
+            || tile.timing != null && tile.timing.competitive() && "claimed".equals(tile.timing.mission_status));
     }
 
     static boolean visibleCombatAchievement(BingoApiClient.BoardTile tile) {
@@ -1290,7 +1294,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
             text += "\nIncluding pending · " + String.format(Locale.ROOT, "%,d", tile.projected_amount) + BingoApiClient.unitSuffix(tile.unit);
         if (tile.timing != null) {
             var timing = tile.timing;
-            text += "\n\n" + (timing.mission ? "Mission · " : "") + timing.points + " points";
+            text += "\n\n" + timing.rewardLabel();
             if (timing.first_bonus > 0) text += "\nFirst confirmed team: +" + timing.first_bonus + " bonus points";
             if (timing.expires_at != null) {
                 try { text += "\nDeadline: " + java.time.OffsetDateTime.parse(timing.expires_at).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm z")); }
@@ -1383,6 +1387,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     static String bingoStatus(BingoApiClient.BoardTile tile) {
+        if (tile.timing != null && tile.timing.competitive()) return tile.timing.raceLabel();
         return "expired".equals(tile.status) ? "Expired" : "pending".equals(tile.status) ? "Pending approval" : tile.credited ? "Completed"
             : "rejected".equals(tile.status) ? "Rejected"
             : (tile.value_amount != null && tile.value_amount > 0 || tile.npc_requirements != null && tile.npc_requirements.stream().anyMatch(row -> row != null && row.value > 0)) ? "In progress" : "Available";
@@ -1390,7 +1395,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
     static void addBingoProgress(JPanel card, BingoApiClient.BoardTile tile, String status, String scope, Color accent) {
         card.add(boardText(status, SMALL, accent));
-        if (tile.timing != null) card.add(boardText((tile.timing.mission ? "Mission · " : "") + tile.timing.points + " pts" + (tile.timing.first_bonus > 0 ? " · +" + tile.timing.first_bonus + " first" : ""), SMALL, BINGO_GOLD));
+        if (tile.timing != null) card.add(boardText(tile.timing.rewardLabel() + (tile.timing.first_bonus > 0 ? " · +" + tile.timing.first_bonus + " first" : ""), SMALL, BINGO_GOLD));
         card.add(boardText(tile.target == null ? scope
             : ("solo".equals(tile.scope) ? "Solo best" : scope) + " · " + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_TEXT));
         if (tile.live_estimate != null) card.add(boardText("Est. " + String.format(Locale.ROOT, "%,d", tile.live_estimate) + " · WOM pending", SMALL, BINGO_GOLD));

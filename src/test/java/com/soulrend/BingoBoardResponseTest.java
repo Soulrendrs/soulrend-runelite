@@ -27,4 +27,26 @@ public class BingoBoardResponseTest {
         assertNull(board.standings);
         assertNotNull(board.tiles);
     }
+
+    @Test public void claimedMissionIsVisibleButNotActionable() {
+        String json = "{\"tiles\":[{\"id\":7,\"name\":\"Race\",\"status\":\"locked\",\"credited\":false,"
+            + "\"timing\":{\"mission\":true,\"exclusive\":true,\"points\":17,\"mission_status\":\"claimed\","
+            + "\"submission_closed\":true,\"winner\":{\"team\":\"Amber\",\"participation_id\":9,\"received_at\":\"2026-12-02T18:00:00Z\"}}}]}";
+        var board = new Gson().fromJson(json, BingoApiClient.TeamBoard.class);
+        var tile = board.tiles.get(0);
+        assertEquals("Claimed by Amber", SoulrendSidebarPanel.bingoStatus(tile));
+        assertEquals("First to complete · 17 pts", tile.timing.rewardLabel());
+        assertTrue(SoulrendSidebarPanel.matchesObjective(tile, "", "Closed", "All"));
+        assertFalse(SoulrendSidebarPanel.matchesObjective(tile, "", "Open", "All"));
+        assertEquals(-1.0, SoulrendSidebarPanel.completionRatio(tile), 0.0);
+        assertSame(TileTracker.Progress.GONE, BingoApiClient.trackerProjection(board, 7));
+        tile.status = "open";
+        tile.timing.mission_status = "available";
+        tile.timing.submission_closed = false;
+        tile.timing.winner = null;
+        assertTrue(SoulrendSidebarPanel.matchesObjective(tile, "", "Open", "All"));
+        assertNotSame(TileTracker.Progress.GONE, BingoApiClient.trackerProjection(board, 7));
+        tile.status = "hidden";
+        assertFalse(SoulrendSidebarPanel.matchesObjective(tile, "", "All", "All"));
+    }
 }

@@ -208,4 +208,62 @@ public class BingoCompletionMonitorTest {
         snapshot.team_finished = true;
         assertFalse(monitor.observeTeamFinish(5, snapshot));
     }
+
+    private static UnlockedTile race(int id, String status, boolean closed, long winner) {
+        var tile = unlocked(id, "Mission " + id);
+        tile.timing = new BingoApiClient.ObjectiveTiming();
+        tile.timing.mission = tile.timing.exclusive = true;
+        tile.timing.mission_status = status;
+        tile.timing.submission_closed = closed;
+        tile.timing.points = 17;
+        if (winner > 0) {
+            tile.timing.winner = new BingoApiClient.MissionWinner();
+            tile.timing.winner.participation_id = winner;
+            tile.timing.winner.team = "Team " + winner;
+            tile.timing.winner.received_at = "2026-12-02T18:00:00Z";
+        }
+        return tile;
+    }
+
+    @Test public void raceUpdatesUseExistingScopeAndDiscardCorrectedClaims() {
+        var monitor = new BingoCompletionMonitor(null);
+        var baseline = feed(10);
+        baseline.unlocked = List.of(race(1,"claimed",true,20));
+        monitor.observe(5,baseline);
+        assertTrue(monitor.observeRaces(5,baseline).isEmpty());
+        assertTrue(monitor.observeUnlocks(5,baseline).isEmpty());
+        var released = feed(10);
+        released.unlocked = List.of(race(1,"claimed",true,20),race(2,"available",false,0));
+        monitor.observe(5,released);
+        var arrivals = monitor.observeRaces(5,released);
+        assertEquals(1,arrivals.size());
+        assertEquals("released",arrivals.get(0).kind);
+        assertTrue(monitor.observeUnlocks(5,released).isEmpty());
+        var claimed = feed(10);
+        claimed.unlocked = List.of(race(1,"claimed",true,20),race(2,"claimed",true,20));
+        monitor.observe(5,claimed);
+        var claims = monitor.observeRaces(5,claimed);
+        assertEquals(1,claims.size());
+        assertEquals("claimed",claims.get(0).kind);
+        assertFalse(monitor.isCurrentRaceUpdate(5,arrivals.get(0)));
+        assertTrue(monitor.isCurrentRaceUpdate(5,claims.get(0)));
+        assertTrue(monitor.observeRaces(5,claimed).isEmpty());
+        var reopened = feed(10);
+        reopened.unlocked = released.unlocked;
+        assertEquals("reopened",monitor.observeRaces(5,reopened).get(0).kind);
+        assertFalse(monitor.isCurrentRaceUpdate(5,claims.get(0)));
+        var completion = tile(2,"Mission 2");
+        completion.self = true;
+        var won = feed(10,completion);
+        won.unlocked = List.of(race(1,"claimed",true,20),race(2,"won",true,10));
+        assertTrue(monitor.observe(5,won).isEmpty()); // no duplicate generic win
+        var wins = monitor.observeRaces(5,won);
+        assertEquals("won",wins.get(0).kind);
+        assertTrue(wins.get(0).self);
+        var another = feed(30);
+        another.unlocked = List.of(race(3,"won",true,30));
+        monitor.observe(5,another);
+        assertTrue(monitor.observeRaces(5,another).isEmpty());
+        assertFalse(monitor.isCurrentRaceUpdate(5,wins.get(0)));
+    }
 }

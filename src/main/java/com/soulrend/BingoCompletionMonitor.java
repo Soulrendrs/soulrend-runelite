@@ -41,6 +41,8 @@ final class BingoCompletionMonitor {
         boolean finishAnnounced;
         boolean unlockInitialized;
         final Set<Integer> seenUnlocked = new HashSet<>();
+        final Map<Integer, UnlockedTile> races = new HashMap<>();
+        boolean racesInitialized;
 
         Board(long participation) {
             this.participation = participation;
@@ -95,10 +97,15 @@ final class BingoCompletionMonitor {
         }
         var added = new ArrayList<ConfirmedTile>();
         var current = new HashSet<Integer>();
+        var competitive = new HashSet<Integer>();
+        if (feed.unlocked != null) for (var tile : feed.unlocked) {
+            if (isRace(tile)) competitive.add(tile.id);
+        }
         for (var tile : feed.completed) {
             if (tile != null && tile.id > 0) current.add(tile.id);
             if (tile != null && tile.id > 0 && tile.name != null && !tile.name.isBlank()
                 && board.seen.add(tile.id) && !baseline
+                && !competitive.contains(tile.id)
                 && !uploadedCompletions.getOrDefault(event, Set.of()).contains(tile.id)) added.add(tile);
         }
         var previous = new HashSet<>(board.confirmed);
@@ -254,9 +261,11 @@ final class BingoCompletionMonitor {
         var added = new ArrayList<UnlockedTile>();
         var current = new HashSet<Integer>();
         for (var tile : feed.unlocked) {
-            if (tile != null && tile.id > 0) current.add(tile.id);
-            if (tile != null && tile.id > 0 && tile.name != null && !tile.name.isBlank()
-                && board.seenUnlocked.add(tile.id) && board.unlockInitialized
+            if (tile == null || tile.id <= 0) continue;
+            boolean first = board.seenUnlocked.add(tile.id);
+            if (isRace(tile) || tile.timing != null && tile.timing.mission && tile.timing.expired) continue;
+            current.add(tile.id);
+            if (tile.name != null && !tile.name.isBlank() && first && board.unlockInitialized
                 && !board.seen.contains(tile.id)) added.add(tile);
         }
         for (int id : board.currentUnlocked)
@@ -265,6 +274,69 @@ final class BingoCompletionMonitor {
         board.currentUnlocked.addAll(current);
         board.unlockInitialized = true;
         return added;
+    }
+
+    static final class RaceUpdate {
+        final UnlockedTile tile;
+        final String kind, signature;
+        final boolean self;
+        RaceUpdate(UnlockedTile tile, String kind, boolean self) {
+            this.tile = tile;
+            this.kind = kind;
+            this.self = self;
+            this.signature = raceSignature(tile);
+        }
+    }
+
+    private static boolean isRace(UnlockedTile tile) {
+        return tile != null && tile.id > 0 && tile.name != null && !tile.name.isBlank()
+            && tile.timing != null && tile.timing.competitive();
+    }
+
+    private static String raceSignature(UnlockedTile tile) {
+        if (!isRace(tile)) return "";
+        var timing = tile.timing;
+        var winner = timing.winner;
+        return timing.mission_status + ":" + timing.closed()
+            + (winner == null ? "" : ":" + winner.participation_id + ":" + winner.received_at);
+    }
+
+    synchronized List<RaceUpdate> observeRaces(int event, CompletionFeed feed) {
+        var board = boards.get(event);
+        if (board == null || feed == null || feed.completed == null || feed.unlocked == null
+            || board.participation != feed.participation) return List.of();
+        var changes = new ArrayList<RaceUpdate>();
+        var next = new HashMap<Integer, UnlockedTile>();
+        for (var tile : feed.unlocked) {
+            if (!isRace(tile) || next.putIfAbsent(tile.id, tile) != null) continue;
+            var old = board.races.get(tile.id);
+            var signature = raceSignature(tile);
+            if (signature.equals(raceSignature(old))) continue;
+            clearCard(event + ":race:" + tile.id);
+            if (!board.racesInitialized || old == null && board.seenUnlocked.contains(tile.id)) continue;
+            String status = tile.timing.mission_status;
+            String kind = null;
+            if ("won".equals(status) || "claimed".equals(status)) kind = status;
+            else if (!tile.timing.closed() && old == null) kind = "released";
+            else if (!tile.timing.closed() && old != null && old.timing.winner != null
+                && tile.timing.winner == null) kind = "reopened";
+            if (kind != null) {
+                boolean self = feed.completed.stream().anyMatch(row -> row != null && row.id == tile.id && row.self);
+                changes.add(new RaceUpdate(tile, kind, self));
+            }
+        }
+        for (int id : board.races.keySet()) {
+            if (!next.containsKey(id)) clearCard(event + ":race:" + id);
+        }
+        board.races.clear();
+        board.races.putAll(next);
+        board.racesInitialized = true;
+        return changes;
+    }
+
+    synchronized boolean isCurrentRaceUpdate(int event, RaceUpdate update) {
+        var board = boards.get(event);
+        return board != null && update.signature.equals(raceSignature(board.races.get(update.tile.id)));
     }
 
     private int pollCursor;
@@ -298,14 +370,16 @@ final class BingoCompletionMonitor {
             final List<ProgressTile> progress;
             final boolean teamFinished;
             final List<UnlockedTile> unlocked;
+            final List<RaceUpdate> races;
             synchronized (this) {
                 if (scope != origin) return;
                 additions = observe(event.id, feed);
                 progress = observeProgress(event.id, feed);
                 teamFinished = observeTeamFinish(event.id, feed);
+                races = observeRaces(event.id, feed);
                 unlocked = observeUnlocks(event.id, feed);
             }
-            if (teamFinished || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty()) plugin.clientThread.invokeLater(() -> {
+            if (teamFinished || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty() || !races.isEmpty()) plugin.clientThread.invokeLater(() -> {
                 if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())) return;
                 synchronized (this) {
                     var board = boards.get(event.id);
@@ -316,6 +390,8 @@ final class BingoCompletionMonitor {
                         if (board.currentProgress.contains(tile.id) && board.progress.get(tile.id) == tile
                             && !board.seen.contains(tile.id)) showProgress(event, tile);
                     }
+                    for (var update : races)
+                        if (isCurrentRaceUpdate(event.id, update)) showRaceUpdate(event, update);
                     if (teamFinished && Boolean.TRUE.equals(board.teamFinished)) showTeamFinish(event);
                     else {
                         var stillUnlocked = new ArrayList<UnlockedTile>();
@@ -351,6 +427,16 @@ final class BingoCompletionMonitor {
 
     private void showUnlocks(EventSummary event, List<UnlockedTile> unlocked) {
         if (!plugin.config.teamCompletionBanner() || !plugin.config.bingoUnlockPopups()) return;
+        var ordinary = new ArrayList<UnlockedTile>();
+        for (var tile : unlocked) {
+            if (tile.timing != null && tile.timing.mission) {
+                plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":unlock:" + tile.id,
+                    tile.name, event.team, "Surprise mission · " + tile.timing.points + " pts",
+                    false, () -> {}, tile.item_id, tile.icon_path, tile.skill));
+            } else ordinary.add(tile);
+        }
+        if (ordinary.isEmpty()) return;
+        unlocked = ordinary;
         var first = unlocked.get(0);
         String detail = unlocked.size() == 1 ? "Now available on your board"
             : unlocked.size() == 2 ? unlocked.get(1).name
@@ -360,6 +446,23 @@ final class BingoCompletionMonitor {
         var names = new ArrayList<String>();
         for (var tile : unlocked) names.add(tile.name);
         plugin.sendChatMessage(ChatPalette.Tone.DONE, "Unlocked: " + String.join(", ", names));
+    }
+
+    private void showRaceUpdate(EventSummary event, RaceUpdate update) {
+        boolean won = "won".equals(update.kind);
+        boolean release = "released".equals(update.kind) || "reopened".equals(update.kind);
+        if (won ? !permits(update.self) : !plugin.config.teamCompletionBanner()) return;
+        if (release && !plugin.config.bingoUnlockPopups()) return;
+        var tile = update.tile;
+        String points = String.format(Locale.ROOT, "%,d pts", tile.timing.points);
+        String detail = won ? "Mission won · " + points
+            : "claimed".equals(update.kind) ? tile.timing.raceLabel() + " · " + points
+            : ("reopened".equals(update.kind) ? "Mission reopened · " : "Surprise mission · ")
+                + "First to complete · " + points;
+        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":race:" + tile.id,
+            tile.name, event.team, detail, won,
+            won ? () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.COMPLETION) : () -> {},
+            tile.item_id, tile.icon_path, tile.skill));
     }
 
     private void showTeamFinish(EventSummary event) {

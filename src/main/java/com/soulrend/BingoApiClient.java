@@ -295,6 +295,7 @@ public class BingoApiClient {
     static final class UnlockedTile {
         int id, item_id;
         String name, icon_path, skill;
+        ObjectiveTiming timing;
     }
     static final class ProgressTile {
         int id;
@@ -364,10 +365,38 @@ public class BingoApiClient {
         Boolean own_deathless;
     }
     static final class ObjectiveTiming {
-        boolean mission, expired;
+        boolean mission, expired, exclusive, submission_closed;
         int points, first_bonus, point_delta;
         Integer step_minutes;
-        String expires_at, release_at;
+        String expires_at, release_at, mission_status, mission_label;
+        MissionWinner winner;
+
+        boolean competitive() {
+            return mission && exclusive && mission_status != null
+                && java.util.Set.of("available", "in_review", "won", "claimed", "expired").contains(mission_status);
+        }
+        boolean closed() {
+            return competitive() && (submission_closed || expired
+                || "won".equals(mission_status) || "claimed".equals(mission_status));
+        }
+        String raceLabel() {
+            if (!competitive()) return null;
+            switch (mission_status) {
+                case "won": return "Won by your team";
+                case "claimed": return winner == null || winner.team == null || winner.team.isBlank()
+                    ? "Mission claimed" : "Claimed by " + Ui.plainText(winner.team);
+                case "expired": return "Expired";
+                case "in_review": return "In review";
+                default: return "Available";
+            }
+        }
+        String rewardLabel() {
+            return (competitive() ? "First to complete · " : mission ? "Mission · " : "") + points + " pts";
+        }
+    }
+    static final class MissionWinner {
+        long participation_id;
+        String team, received_at;
     }
     static final class NpcRequirement {
         String name;
@@ -393,8 +422,8 @@ public class BingoApiClient {
         boolean credited;
         String label() {
             if ("hidden".equals(status)) return "Hidden tile";
-            if ("locked".equals(status)) return "Locked tile";
-            return name + " · " + status + (target == null ? "" : " · " + value + "/" + target + unitSuffix(unit) + " " + scope);
+            if ("locked".equals(status) && !(timing != null && timing.competitive())) return "Locked tile";
+            return name + " · " + (timing != null && timing.competitive() ? timing.raceLabel() : status) + (target == null ? "" : " · " + value + "/" + target + unitSuffix(unit) + " " + scope);
         }
     }
     static String unitSuffix(String unit) {
@@ -1166,7 +1195,8 @@ public class BingoApiClient {
         }
         for (var tile : board.tiles) {
             if (tile == null || tile.id != tileId || tile.name == null
-                || "hidden".equals(tile.status) || "locked".equals(tile.status)) continue;
+                || "hidden".equals(tile.status) || "locked".equals(tile.status)
+                || tile.timing != null && tile.timing.closed()) continue;
             var p = new TileTracker.Progress();
             p.canonical = true;
             p.phase = "active";
