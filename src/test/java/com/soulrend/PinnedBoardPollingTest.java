@@ -60,6 +60,18 @@ public class PinnedBoardPollingTest {
         assertTrue(requests.get(1).url().encodedPath().contains("/20/board"));
     }
 
+    @Test public void missionAppearsOnlyAfterTheServerIncludesItForThisCharacter() {
+        var client = api();
+        assertSame(TileTracker.Progress.GONE, client.fetchTileProgress(10, 9));
+        body = "{\"tiles\":[{\"id\":9,\"name\":\"Released mission\",\"status\":\"available\"}]}";
+        var released = client.fetchTileProgress(10, 9);
+        assertEquals(9, released.tileId);
+        assertEquals("Released mission", released.label);
+        duringResponse = () -> client.setCurrentRsn("Other");
+        assertNull(client.fetchTileProgress(10, 9));
+        assertEquals(3, requests.size());
+    }
+
     @Test public void uploadBatchRefreshesOnlyAffectedPinsOncePerEvent() {
         var api = api();
         var tracker = tracker(api);

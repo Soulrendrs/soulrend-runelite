@@ -64,7 +64,7 @@ public class ActivityRuleEpochsTest {
 
     @Test
     public void multipleActivitiesUseExactIdentitiesAndSameEpoch() {
-        var rule = new com.google.gson.Gson().fromJson("{\"kind\":\"activity\",\"quantity\":1,\"strategy\":\"all\","
+        var rule = new com.google.gson.Gson().fromJson("{\"kind\":\"activity\",\"quantity\":1,\"strategy\":\"all\",\"scope\":\"team\","
             + "\"activity_targets\":[{\"activity\":\"hunter_rumour\",\"quantity\":5},{\"activity\":\"guardians_rift_closed\",\"quantity\":2}]}",
             ObjectiveRule.class);
         assertFalse(rule.matchesActivity(signal(42)));

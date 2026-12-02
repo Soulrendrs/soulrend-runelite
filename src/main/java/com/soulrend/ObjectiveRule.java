@@ -30,6 +30,20 @@ class ObjectiveRule {
     Integer combat_protocol, max_duration_cs, min_raid_level;
     String activity, difficulty, activity_epoch;
 
+    private static boolean stringChoice(JsonElement value, Set<String> choices) {
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+            && choices.contains(value.getAsString());
+    }
+
+    private boolean independentPoolHeader() {
+        return stringChoice(strategy, Set.of("all", "any")) && stringChoice(scope, Set.of("team", "solo"));
+    }
+
+    private boolean unitPoolTarget() {
+        return target != null && target.isJsonPrimitive() && target.getAsJsonPrimitive().isNumber()
+            && "1".equals(target.getAsString());
+    }
+
     ActivityTarget[] activity_targets;
 
     static final class ActivityTarget {
@@ -43,8 +57,7 @@ class ObjectiveRule {
         if (activity_targets == null)
             return activity != null && ActivityObjectiveSignals.IDS.containsKey(activity) && activity.equals(signal.activity);
         if (quantity != 1 || activity_targets.length < 2 || activity_targets.length > ActivityObjectiveSignals.IDS.size()
-                || strategy == null || !strategy.isJsonPrimitive() || !strategy.getAsJsonPrimitive().isString()
-                || !Set.of("all", "any").contains(strategy.getAsString())) return false;
+                || !independentPoolHeader()) return false;
         var seen = new java.util.HashSet<String>();
         for (var target : activity_targets) {
             if (target == null || target.activity == null || !ActivityObjectiveSignals.IDS.containsKey(target.activity)
@@ -75,7 +88,10 @@ class ObjectiveRule {
     boolean combatRule() {
         if (!"combat_clear".equals(kind) || !Integer.valueOf(1).equals(combat_protocol)) return false;
         if (combat_targets != null) {
-            if (combat_targets.length < 1 || combat_targets.length > 16) return false;
+            // The server exposes only automatically supported children. A mixed
+            // manual/automatic pool can therefore have exactly one child here.
+            if (combat_targets.length < 1 || combat_targets.length > 16
+                    || !independentPoolHeader() || !unitPoolTarget()) return false;
             var seen = new java.util.HashSet<String>();
             for (var child : combat_targets)
                 if (child == null || !child.valid() || !seen.add(child.activity + ":" + child.difficulty)) return false;
@@ -87,7 +103,8 @@ class ObjectiveRule {
     }
 
     boolean matchesCombat(CombatCompletionParser.Completion completion) {
-        if (!combatRule() || completion == null) return false;
+        if (!combatRule() || completion == null || completion.counter <= 0
+                || completion.durationCs <= 0 || completion.durationCs > 8640000) return false;
         if (combat_targets != null) {
             for (var child : combat_targets) if (child.matches(completion)) return true;
             return false;
@@ -170,7 +187,7 @@ class ObjectiveRule {
     Integer matchingTaskId(String task, boolean repeat) {
         if (!"ca".equals(kind) || task == null || task.isBlank()) return null;
         if (ca_targets != null) {
-            if (ca_targets.length < 2 || ca_targets.length > 16) return null;
+            if (ca_targets.length < 2 || ca_targets.length > 16 || !independentPoolHeader()) return null;
             var ids = new java.util.HashSet<Integer>();
             var names = new java.util.HashSet<String>();
             Integer result = null;
