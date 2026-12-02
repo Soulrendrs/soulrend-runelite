@@ -203,7 +203,7 @@ public class BingoSidebarLayoutTest {
     public void independentPoolContributionsUseCreditedUnitsNotRequirements() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var tile = new com.google.gson.Gson().fromJson(
-                "{\"scope\":\"team\",\"status\":\"open\",\"value\":\"0\",\"target\":\"1\","
+                "{\"name\":\"NPC pool\",\"scope\":\"team\",\"status\":\"open\",\"value\":\"0\",\"target\":\"1\","
                 + "\"unit\":\"requirements\",\"value_amount\":0,\"target_amount\":1,\"personal_useful_units\":12,"
                 + "\"collaboration\":{\"minimum_players\":2,\"qualifying_players\":1,\"minimum_each\":1,"
                 + "\"maximum_each\":15,\"mode\":\"independent_units\",\"contribution_unit\":\"kills\"}}",
