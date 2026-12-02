@@ -502,6 +502,8 @@ public class TileTracker {
 		boolean planningReleased;
 		String status, scope, unit;
 		Long projected, maximumEach;
+		BingoApiClient.CollaborationProgress collaboration;
+		String npcStrategy;
 		boolean numeric;
 		String note;
 		List<BingoApiClient.ObjectiveStage> composition;
@@ -686,6 +688,10 @@ public class TileTracker {
 				else if ("pending".equals(p.status)) lines.add(LineComponent.builder().left("Pending approval").leftColor(GOLD).build());
 				if (p.maximumEach != null && p.maximumEach > 0)
 					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach)).build());
+				if ("team".equals(p.scope) && p.collaboration != null) {
+					String collaboration = p.collaboration.summary(p.unit);
+					if (collaboration != null) lines.add(LineComponent.builder().left(collaboration).build());
+				}
 				if (!compact && p.trackedRequirements != null) {
 					int shown = 0;
 					for (var requirement : p.trackedRequirements) {
@@ -698,6 +704,8 @@ public class TileTracker {
 					}
 				}
 				if (!compact && p.npcRequirements != null) {
+					if ("quantity".equals(p.npcStrategy) && p.maximumEach != null && p.maximumEach > 0)
+						lines.add(LineComponent.builder().left("Observed kills (before caps)").build());
 					int shown = 0;
 					for (var requirement : p.npcRequirements) {
 						if (requirement == null || requirement.name == null || requirement.value < 0) continue;

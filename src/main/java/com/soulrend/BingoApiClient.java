@@ -340,6 +340,17 @@ public class BingoApiClient {
         Integer minimum_players, qualifying_players;
         Long minimum_each, maximum_each;
         String mode;
+
+        String summary(String unit) {
+            if (minimum_players == null || qualifying_players == null
+                || minimum_players < 2 || minimum_players > 100 || qualifying_players < 0) return null;
+            if ("useful_items".equals(mode)) {
+                return String.format(java.util.Locale.ROOT, "%d / %d teammates · item each", qualifying_players, minimum_players);
+            }
+            if (minimum_each == null || minimum_each < 1) return null;
+            return String.format(java.util.Locale.ROOT, "%d / %d teammates · %,d each",
+                qualifying_players, minimum_players, minimum_each) + unitSuffix(unit);
+        }
     }
     static final class ObjectiveStage {
         int number, needed;
@@ -1188,6 +1199,8 @@ public class BingoApiClient {
             p.projected = tile.projected_amount;
             p.numeric = tile.target_amount != null && tile.value_amount != null;
             p.maximumEach = tile.collaboration == null ? null : tile.collaboration.maximum_each;
+            p.collaboration = tile.collaboration;
+            p.npcStrategy = tile.npc_strategy;
             p.note = tile.notes;
             p.composition = tile.composition;
             p.npcRequirements = tile.npc_requirements;

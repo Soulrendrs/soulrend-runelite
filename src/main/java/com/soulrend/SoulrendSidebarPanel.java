@@ -1339,6 +1339,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
             text += "\n\n" + ("sets".equals(tile.npc_strategy) ? "All NPCs required"
                 : "any".equals(tile.npc_strategy) ? "Any one NPC requirement" : "Shared kill target");
             if ("solo".equals(tile.scope)) text += " · Solo best";
+            if ("quantity".equals(tile.npc_strategy) && contributionCapText(tile) != null)
+                text += "\nObserved kills before teammate caps:";
             for (var requirement : tile.npc_requirements) {
                 if (requirement == null || requirement.name == null || requirement.value < 0) continue;
                 text += "\n" + Ui.plainText(requirement.name) + " · " + String.format(Locale.ROOT, "%,d", requirement.value)
@@ -1438,17 +1440,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
     static String collaborationProgressText(BingoApiClient.BoardTile tile) {
         var rule = tile.collaboration;
         if (!"team".equals(tile.scope) || "hidden".equals(tile.status) || "locked".equals(tile.status)
-                || rule == null || rule.minimum_players == null || rule.qualifying_players == null
-                || rule.minimum_players < 2 || rule.minimum_players > 100
-                || rule.qualifying_players < 0) return null;
-        if ("useful_items".equals(rule.mode)) {
-            return String.format(Locale.ROOT, "%d / %d teammates · item each",
-                rule.qualifying_players, rule.minimum_players);
-        }
-        if (rule.minimum_each == null || rule.minimum_each < 1) return null;
-        return String.format(Locale.ROOT, "%d / %d teammates · %,d each",
-            rule.qualifying_players, rule.minimum_players, rule.minimum_each)
-            + BingoApiClient.unitSuffix(tile.unit);
+                || rule == null) return null;
+        return rule.summary(tile.unit);
     }
 
     static boolean hasPersonalProgress(BingoApiClient.BoardTile tile) {
