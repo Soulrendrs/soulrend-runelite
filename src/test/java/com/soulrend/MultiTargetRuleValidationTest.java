@@ -89,4 +89,41 @@ public class MultiTargetRuleValidationTest {
             + "\"activity\":\"vorkath\",\"difficulty\":\"normal\",\"own_deathless\":false}", ObjectiveRule.class);
         assertTrue(combat.matchesCombat(new CombatCompletionParser.Completion("vorkath:normal", 6000, 1)));
     }
+
+    @Test
+    public void npcPoolMatchesWebsiteQuantityScopeAndStrategyContract() {
+        var rule = gson.fromJson("{\"kind\":\"npc_kill\",\"scope\":\"team\",\"strategy\":\"sets\","
+            + "\"quantity\":1,\"npc_id\":10,\"npc_ids\":[10,11,20],\"npc_targets\":["
+            + "{\"npc_id\":10,\"npc_ids\":[10,11],\"npc_name\":\"Man\",\"quantity\":2},"
+            + "{\"npc_id\":20,\"npc_ids\":[20],\"npc_name\":\"Goblin\",\"quantity\":3}]}", ObjectiveRule.class);
+        assertTrue(rule.matchesNpc(11));
+        assertTrue(rule.matchesNpc(20));
+        assertFalse(rule.matchesNpc(21));
+        assertEquals("Man", rule.npcNameFor(11));
+        rule.scope = null;
+        assertFalse(rule.matchesNpc(11));
+        rule.scope = new JsonPrimitive(true);
+        assertFalse(rule.matchesNpc(11));
+        rule.scope = new JsonPrimitive("solo");
+        rule.strategy = new JsonPrimitive("all");
+        assertFalse(rule.matchesNpc(11));
+        rule.strategy = new JsonPrimitive("any");
+        assertTrue(rule.matchesNpc(11));
+        rule.quantity = 2;
+        assertFalse(rule.matchesNpc(11));
+        rule.strategy = new JsonPrimitive("quantity");
+        assertFalse(rule.matchesNpc(11));
+        rule.npc_targets[0].quantity = 1;
+        rule.npc_targets[1].quantity = 1;
+        assertTrue(rule.matchesNpc(11));
+        assertTrue(rule.matchesNpc(20));
+        rule.quantity = null;
+        assertFalse(rule.matchesNpc(11));
+        rule.quantity = 0;
+        assertFalse(rule.matchesNpc(11));
+        var legacy = gson.fromJson("{\"kind\":\"npc_kill\",\"npc_id\":10,\"npc_ids\":[10,11]}", ObjectiveRule.class);
+        assertTrue(legacy.matchesNpc(11));
+        assertFalse(legacy.matchesNpc(20));
+    }
+
 }

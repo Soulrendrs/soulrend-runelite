@@ -129,12 +129,18 @@ class ObjectiveRule {
 
     private NpcTarget npcTarget(int observedNpcId) {
         if (npc_targets == null || npc_targets.length < 2 || npc_targets.length > 16
-            || npc_ids == null || npc_ids.length < 2 || npc_ids.length > 128) return null;
+            || npc_ids == null || npc_ids.length < 2 || npc_ids.length > 128
+            || !stringChoice(scope, Set.of("team", "solo"))
+            || !stringChoice(strategy, Set.of("sets", "any", "quantity"))
+            || quantity == null || quantity <= 0) return null;
+        boolean sharedQuantity = "quantity".equals(strategy.getAsString());
+        if (!sharedQuantity && quantity != 1) return null;
         var seen = new java.util.HashSet<Integer>();
         NpcTarget match = null;
         for (NpcTarget target : npc_targets) {
             if (target == null || target.npc_id == null || target.npc_id <= 0
                 || target.quantity == null || target.quantity <= 0
+                || (sharedQuantity && target.quantity != 1)
                 || target.npc_name == null || target.npc_name.isBlank() || target.npc_name.length() > 120
                 || target.npc_ids == null || target.npc_ids.length == 0 || target.npc_ids.length > 128) return null;
             boolean primary = false;
