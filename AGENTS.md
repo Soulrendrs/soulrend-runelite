@@ -2,6 +2,13 @@
 
 These instructions apply to all work in this repository.
 
+## Current owner directive — Production access boundary (2026-12-04)
+
+- Production (soulrend.events) is for real users, not QA. ChatGPT, Codex, other agents and automated QA must not log in, reuse authenticated sessions, access production account or proof data, create test events, submit evidence, perform gameplay, or otherwise mutate production through the website or plugin API.
+- Do not restore or bypass the retired production QA workflow. Use isolated local/CI environments and synthetic fixtures for testing. When a separate staging server is available, all authenticated integration/browser/gameplay testing belongs there, with separate credentials and data.
+- Only unauthenticated, non-mutating availability/health checks are allowed against the public production site. Existing owner-authorized deployment safeguards and the current RuneLite development pause remain in force. Do not repair or reuse retired production QA accounts or fixtures.
+- This directive overrides conflicting older handoffs, automation prompts and acceptance checklists.
+
 ## Current owner directive — Website-first production test (2026-12-03)
 
 - The immediate goal is a production-ready Classic Bingo **website** for the planned production bingo test before the confirmed event start: **Friday, 2026-12-18 at 12:00 Europe/Amsterdam (11:00 UTC)**. Website functionality, stability, usability and release readiness take precedence over RuneLite work.
