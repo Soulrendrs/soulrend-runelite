@@ -237,7 +237,7 @@ final class SoulrendNotificationPanel extends JPanel {
         if (path == null || !path.startsWith("/") || path.startsWith("//")
             || path.indexOf('\\') >= 0 || path.indexOf('\n') >= 0 || path.indexOf('\r') >= 0)
             return null;
-        return BingoApiClient.CANONICAL_SITE + path;
+        return BingoApiClient.site() + path;
     }
 
     static String relative(String date) {

@@ -23,7 +23,7 @@ final class BingoStartReminder {
 
     static boolean enabled(SoulrendPlugin plugin) {
         return plugin.execLive() && plugin.apiClient != null && plugin.loggedIn() && !plugin.statsAreArtificial()
-            && BingoApiClient.CANONICAL_SITE.equals(BingoApiClient.site()) && !plugin.apiClient.needsSignIn()
+            && BingoApiClient.knownSite() && !plugin.apiClient.needsSignIn()
             && !plugin.apiClient.isAccountPaused();
     }
 

@@ -59,7 +59,7 @@ final class BingoCompletionMonitor {
     boolean enabled() {
         return plugin.config != null && (plugin.config.selfTileBanner() || plugin.config.teamCompletionBanner())
             && plugin.apiClient != null && !plugin.apiClient.needsSignIn()
-            && !plugin.apiClient.isAccountPaused() && BingoApiClient.CANONICAL_SITE.equals(BingoApiClient.site())
+            && !plugin.apiClient.isAccountPaused() && BingoApiClient.knownSite()
             && plugin.loggedIn() && !plugin.statsAreArtificial();
     }
 

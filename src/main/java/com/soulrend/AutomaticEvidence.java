@@ -132,7 +132,7 @@ final class AutomaticEvidence {
         return plugin.config != null && plugin.configManager != null && plugin.apiClient != null
             && EvidenceConsent.enabled(plugin.config.automaticEvidence(), plugin.apiClient.playerToken,
                 plugin.cfgGet(EvidenceConsent.KEY))
-            && BingoApiClient.CANONICAL_SITE.equals(BingoApiClient.site())
+            && BingoApiClient.knownSite()
             && !plugin.apiClient.needsSignIn() && !plugin.apiClient.isAccountPaused();
     }
 
