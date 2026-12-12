@@ -552,7 +552,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		shownAccountRow = row;
 		// Shown whenever this computer is signed in — it is also where Sign out lives.
 		accountRowPanel.setVisible(!api.needsSignIn());
-		if (BingoApiClient.CANONICAL_SITE.equals(BingoApiClient.site()) &&
+		if (BingoApiClient.knownSite() &&
 			(row == null || row.state == AccountRow.State.TRACKING)) {
 			String website = connectedWebsiteUser == null ? "Soulrend account connected"
 				: "Soulrend account: <b>" + esc(connectedWebsiteUser) + "</b>";
@@ -1098,7 +1098,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                         rows.add(fullWidthButton("Saved proofs", "Show local manual-only evidence files",
                             () -> showSavedProofs(event.id, token, character)));
                         rows.add(fullWidthButton("Open event on website", "Open the full event, standings and administration on Soulrend",
-                            () -> LinkBrowser.browse(BingoApiClient.CANONICAL_SITE + "/events/" + event.id + "/")));
+                            () -> LinkBrowser.browse(BingoApiClient.site() + "/events/" + event.id + "/")));
                     }
                     if (list.registration_events != null && !list.registration_events.isEmpty()) {
                         rows.add(boardText("Upcoming registration", BOLD, WHITE));

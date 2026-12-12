@@ -65,7 +65,7 @@ public class BingoApiClient {
 	}
 
 	static boolean isDeviceRevocation(Request r) {
-		return "POST".equals(r.method()) && allowedOrigin(r.url(), HttpUrl.parse(CANONICAL_SITE))
+		return "POST".equals(r.method()) && allowedOrigin(r.url(), HttpUrl.parse(site()))
 			&& "/api/runelite/v1/session/revoke".equals(r.url().encodedPath()) && r.url().query() == null;
 	}
 
@@ -85,7 +85,7 @@ public class BingoApiClient {
 		.addInterceptor(chain -> {
 			var url = chain.request().url();
 			if (!allowedOrigin(url, HttpUrl.parse(site()))
-				|| (CANONICAL_SITE.equals(site()) && !productionRequestAllowed(url, chain.request().method()))
+				|| (knownSite() && !productionRequestAllowed(url, chain.request().method()))
 				|| (isBingoIconPath(url.encodedPath()) && !"GET".equals(chain.request().method())))
 				throw new IOException("Legacy plugin routes are disabled until Soulrend implements them.");
 			return chain.proceed(chain.request());
@@ -110,7 +110,7 @@ public class BingoApiClient {
 
 	/** Default-deny every production route and verb that is not part of the reviewed API. */
 	static boolean productionRequestAllowed(HttpUrl url, String method) {
-		if (!allowedOrigin(url, HttpUrl.parse(CANONICAL_SITE))) return false;
+		if (!allowedOrigin(url, HttpUrl.parse(site()))) return false;
 		String path = url.encodedPath();
 		boolean get = "GET".equals(method), post = "POST".equals(method);
 		if (isBingoIconPath(path)) return get && url.query() == null;
@@ -128,7 +128,10 @@ public class BingoApiClient {
 		return path.matches("/api/runelite/v1/events/[1-9][0-9]*/evidence") && (get || post);
 	}
 
-	static boolean productionMode() { return CANONICAL_SITE.equals(site()); }
+	static boolean productionMode() { return knownSite(); }
+
+	/** True on a first-party Soulrend site (production or staging); false for an ad-hoc dev URL. */
+	static boolean knownSite() { String s = site(); return CANONICAL_SITE.equals(s) || STAGING_SITE.equals(s); }
 
 	static boolean allowedOrigin(HttpUrl url, HttpUrl expected) {
 		return url != null && expected != null && url.scheme().equals(expected.scheme())
@@ -208,6 +211,9 @@ public class BingoApiClient {
 	 * resulting Account Token.
 	 */
 	public static final String CANONICAL_SITE = "https://soulrend.events";
+
+	/** The staging site, for testing the plugin against unreleased website changes with test accounts. */
+	public static final String STAGING_SITE = "https://staging.soulrend.events";
 
 	/**
 	 * The site in use. Always {@link #CANONICAL_SITE} in a hub build: nothing in the plugin can change
@@ -756,8 +762,8 @@ public class BingoApiClient {
     static Request soulrendLiveRequest(String token, String character) {
         if (token == null || !token.matches("srp_[A-Za-z0-9_-]{43}")
             || character == null || !character.matches("[A-Za-z0-9 _-]{1,12}")) return null;
-        return plainRequest(CANONICAL_SITE + "/api/runelite/v1/live")
-            .header("Origin", CANONICAL_SITE)
+        return plainRequest(site() + "/api/runelite/v1/live")
+            .header("Origin", site())
             .header("Authorization", "Bearer " + token)
             .header("X-Soulrend-Character", character).build();
     }
@@ -955,7 +961,7 @@ public class BingoApiClient {
 	String siteLink(String path) {
 		var base = HttpUrl.parse(getApiUrl().isEmpty() ? site() : getApiUrl());
 		var url = base == null ? null : base.resolve(path);
-		return url == null ? CANONICAL_SITE : url.toString();
+		return url == null ? site() : url.toString();
 	}
 
 	static final int THUMB_MAX_BYTES = 2 * 1024 * 1024;

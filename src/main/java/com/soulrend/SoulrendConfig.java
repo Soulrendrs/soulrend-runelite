@@ -20,7 +20,9 @@ public interface SoulrendConfig extends Config {
 
 	// ---- Setup ----
 
-	// No Site URL: the plugin only talks to https://soulrend.events (BingoApiClient.CANONICAL_SITE).
+	@ConfigItem(keyName = "server", name = "Server", position = 1,
+		description = "Which Soulrend site to use. Production is the real site; Staging is for testing with test accounts. Switching signs you out (a token only works on the site that issued it).")
+	default SoulrendServer server() { return SoulrendServer.PRODUCTION; }
 
 	@ConfigItem(
 		keyName = "playerToken",

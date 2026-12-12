@@ -858,6 +858,12 @@ public class SoulrendPlugin extends Plugin {
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
+		// A token belongs to the site that issued it: switching Server signs out locally. Setting the
+		// token re-enters here as a "playerToken" change, which resets the rest.
+		if ("server".equals(key) && !Objects.equals(event.getOldValue(), event.getNewValue())
+			&& !config.playerToken().isEmpty()) {
+			configManager.unsetConfiguration("soulrendbingo", "playerToken");
+		}
 		if ("playerToken".equals(key) || "automaticEvidence".equals(key) || EvidenceConsent.KEY.equals(key)) {
             pendingPet = null;
             npcKillEvidenceSignals.clear();
@@ -1444,7 +1450,7 @@ public class SoulrendPlugin extends Plugin {
 
 	/** " (host)" for the unreachable message. */
 	String configuredHostSuffix() {
-		return " (" + BingoApiClient.CANONICAL_SITE.replaceFirst("^https?://", "") + ")";
+		return " (" + BingoApiClient.site().replaceFirst("^https?://", "") + ")";
 	}
 
 
@@ -1837,6 +1843,10 @@ public class SoulrendPlugin extends Plugin {
 
 
 	void configureApiClient() {
+		// A -Dsoulrend.site dev override wins; otherwise the Server setting picks the site.
+		if (System.getProperty("soulrend.site", System.getenv("SOULREND_SITE")) == null) {
+			BingoApiClient.useDevSite(config.server() == null ? BingoApiClient.CANONICAL_SITE : config.server().url);
+		}
 		apiClient.configure(config.playerToken());
 	}
 
