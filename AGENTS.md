@@ -2,6 +2,13 @@
 
 These instructions apply to all work in this repository.
 
+## Current owner directive — RuneLite work resumed, staging-first (2026-12-12)
+
+- The owner has resumed RuneLite plugin development. This supersedes the "RuneLite will not be used" pause in the 2026-12-03 directive below; the website-first priority for the 2026-12-18 event still applies to website work.
+- All authenticated plugin testing (sign-in, boards, evidence, gameplay) happens against staging: https://staging.soulrend.events with seeded test accounts. Pick it with the plugin's **Server** setting (Production default, Staging optional) or the dev launcher's `-Dsoulrend.site`. Production stays off-limits per the production access boundary below.
+- Do not build certificate workarounds into the plugin; staging must serve a publicly trusted certificate.
+- CI: GitHub-hosted minutes are nearly used up. Build and test locally (`./gradlew test`) before pushing, keep PRs draft while iterating and batch small changes.
+
 ## Current owner directive — Production access boundary (2026-12-04)
 
 - Production (soulrend.events) is for real users, not QA. ChatGPT, Codex, other agents and automated QA must not log in, reuse authenticated sessions, access production account or proof data, create test events, submit evidence, perform gameplay, or otherwise mutate production through the website or plugin API.
