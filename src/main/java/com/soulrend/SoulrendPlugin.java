@@ -52,7 +52,7 @@ import java.util.regex.*;
 @Slf4j
 @PluginDescriptor(
 		name = "Soulrend",
-		description = "Soulrend Bingo companion. Connects to soulrend.events and shares linked character data, activity and enabled screenshot uploads.",
+		description = "Soulrend event companion. Connects to soulrend.events and shares linked character data, activity and enabled screenshot uploads.",
 		tags = {"soulrend", "bingo", "overlay", "drops", "loot", "clan", "event"},
 		// Required by getPluginDirectory(), which throws without it — the directory is named after it.
 		internalName = "soulrend-bingo"

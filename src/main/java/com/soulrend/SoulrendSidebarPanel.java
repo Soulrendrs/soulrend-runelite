@@ -648,7 +648,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			setAccountLabel(connectedWebsiteUser == null ? "Completing Soulrend connection…" :
 				"Connected as <b>" + esc(connectedWebsiteUser) + "</b>" +
 				(connectedDeviceName == null ? "" : " · " + esc(connectedDeviceName)),
-				"Connected to Soulrend. Bingo tracking and board sync are not available yet.", false);
+				"Connected to Soulrend. Event tracking is not available yet.", false);
 			accountLink.setVisible(false);
 			setAccountStatus("");
 			accountRowPanel.repaint();
@@ -881,7 +881,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         refreshAccountRow();
         if (api.needsSignIn()) { setContent(firstRunCard()); return; }
         if (character == null) {
-            setContent(boardText("Enter the game to see bingos for your RuneScape character."));
+            setContent(boardText("Enter the game to see events for your RuneScape character."));
             return;
         }
         if (api.isAccountPaused()) { setContent(boardText("Paused for this character")); return; }
@@ -946,7 +946,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 if (list == null || list.events == null) {
                     rows.add(boardText(api.lastBingoHttpStatus == 401
                         ? "Soulrend session expired or revoked. Sign out and connect again."
-                        : "Unable to load bingos — check your connection or reconnect to Soulrend"));
+                        : "Unable to load events — check your connection or reconnect to Soulrend"));
                 }
                 else {
                     connectedWebsiteUser = list.username;
@@ -955,9 +955,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
                     sessionStatsLabel.setToolTipText("Local session observations only; not bingo score.");
                     rows.add(sessionStatsLabel);
                     if (list.events.isEmpty()) {
-                        rows.add(boardText(list.rename_check_available
-                            ? "Character not verified yet. If you changed your name, approve it on Wise Old Man. Soulrend will check again automatically."
-                            : "No eligible bingos for this character."));
+                        if (list.rename_check_available) {
+                            rows.add(boardText("Character not verified yet. If you changed your name, approve it on Wise Old Man. Soulrend will check again automatically."));
+                        } else if (list.registration_events == null || list.registration_events.isEmpty()) {
+                            rows.add(boardText(budgetPilotRow.isVisible()
+                                ? "No eligible events in this list. Check Lower the Better above for capture pilots."
+                                : "No eligible events for this character."));
+                        }
                     }
                     for (var e : list.events) {
                         if (e.id == selectedEvent) {
@@ -1658,7 +1662,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		var card = column();
 		addAll(card, small("New here?", BRAND_ORANGE), gap(6));
 		card.setBorder(createEmptyBorder(8, 0, 0, 0));
-		card.add(note("Connect your Soulrend account to see your bingo events, team progress and notifications in RuneLite."));
+		card.add(note("Connect your Soulrend account to see your events, progress and notifications in RuneLite."));
 		var site = styleLink(new ClipLabel(BingoApiClient.site().replaceFirst("^https?://", "")), "Open Soulrend in your browser",
 			() -> LinkBrowser.browse(BingoApiClient.site()));
 		site.setIcon(new GlyphIcon(EXTERNAL, 11));
