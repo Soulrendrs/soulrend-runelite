@@ -1,0 +1,222 @@
+package com.soulrend.overhaul.navigation;
+
+import com.soulrend.overhaul.*;
+import java.awt.*;
+import java.util.*;
+import java.util.List;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+
+/** EDT-only presentation shell. The coordinator owns identity, transport and legacy actions. */
+public final class CompanionPanel extends JPanel {
+    public enum State {
+        LOADING("Loading events", "Checking the event catalog."),
+        READY("No events available", "Check again later or refresh."),
+        UNLINKED("Character not linked", "Link your character using Account."),
+        INELIGIBLE("No eligible character", "Check your character and event requirements."),
+        OFFLINE("Server unavailable", "Refresh when your connection returns."),
+        EXPIRED("Session expired", "Reconnect using Account."),
+        PAUSED("Character paused", "Check your account controls."),
+        INCOMPATIBLE("Plugin version incompatible", "Update through your approved plugin channel.");
+        final String title, message;
+        State(String title, String message) { this.title = title; this.message = message; }
+    }
+    private static final Color BG = new Color(0x16171C), SURFACE = new Color(0x202127),
+        GOLD = new Color(0xD4AF69), TEXT = new Color(0xF1EEE8), MUTED = new Color(0xB4B1BC);
+    private final EventActions actions;
+    private final EventRendererRegistry registry;
+    private final JPanel body = column(BG), account = column(SURFACE), list = column(BG);
+    private final JScrollPane scroll = new JScrollPane(list);
+    private JTextArea connection = wrap("Disconnected", MUTED);
+    private final JPanel connectionRow = column(BG);
+    private final JButton inbox, refresh;
+    private final JPanel tabs = new JPanel(new GridLayout(1, 3, 3, 0));
+    private final Map<EventKey, EventDescriptor> rows = new LinkedHashMap<>();
+    private final Set<EventKey> pending = new HashSet<>(), retryBlocked = new HashSet<>();
+    private final Map<EventKey, String> feedback = new HashMap<>();
+    private final JComponent activity, profile;
+    private State state = State.LOADING;
+    private EventKey selected;
+    private EventRenderer renderer;
+    private EventDescriptor renderedDescriptor;
+    private String tab = "Events";
+    private boolean completedExpanded, visible = true, disposed;
+    private long identityGeneration, viewGeneration;
+    private int listScroll, detailScroll;
+
+    public CompanionPanel(EventActions actions, EventRendererRegistry registry, JComponent activity,
+                          JComponent profile, Runnable onRefresh, Runnable onInbox, Runnable onSettings,
+                          Runnable onAccount) {
+        super(new BorderLayout(0, 6));
+        edt();
+        this.actions = Objects.requireNonNull(actions); this.registry = Objects.requireNonNull(registry);
+        this.activity = Objects.requireNonNull(activity); this.profile = Objects.requireNonNull(profile);
+        setBackground(BG); setBorder(new EmptyBorder(6, 6, 6, 6));
+        JPanel header = column(BG);
+        JLabel title = label("Soulrend", GOLD); title.setFont(title.getFont().deriveFont(Font.BOLD, 19f));
+        header.add(title);
+        JPanel controls = new JPanel(new GridLayout(1, 3, 3, 0)); controls.setOpaque(false); controls.setAlignmentX(LEFT_ALIGNMENT);
+        refresh = button("", "Refresh events", onRefresh); refresh.setIcon(new HeaderIcon(0, false));
+        inbox = button("", "Notifications", onInbox); inbox.setIcon(new HeaderIcon(1, false));
+        controls.add(refresh); controls.add(inbox); JButton settings = button("", "Settings", onSettings); settings.setIcon(new HeaderIcon(2, false)); controls.add(settings);
+        header.add(controls); connectionRow.add(connection); header.add(connectionRow);
+        account.setBorder(new EmptyBorder(6, 6, 6, 6));
+        account.add(wrap("No character linked", TEXT));
+        JButton accountAction = button("Account", "Manage account", onAccount);
+        account.add(accountAction);
+        header.add(Box.createVerticalStrut(6)); header.add(account);
+        tabs.setOpaque(false); tabs.setAlignmentX(LEFT_ALIGNMENT);
+        for (String name : List.of("Events", "Activity", "Profile")) tabs.add(button(name, name, () -> navigate(name)));
+        header.add(Box.createVerticalStrut(6)); header.add(tabs); add(header, BorderLayout.NORTH);
+        scroll.setBorder(null); scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.getVerticalScrollBar().setUnitIncrement(16); body.add(scroll); add(body, BorderLayout.CENTER);
+        render();
+    }
+    public void updateAccount(String character, Icon accountType, String websiteAccount, String status, int unread) {
+        edt(); if (disposed) return;
+        account.remove(0);
+        JPanel summary = column(SURFACE);
+        JLabel type = label(accountType == null ? "Character" : "Account type", MUTED); type.setIcon(accountType);
+        summary.add(type); summary.add(wrap(character == null || character.isBlank() ? "No character linked" : character, TEXT));
+        if (websiteAccount != null && !websiteAccount.isBlank()) summary.add(wrap("Soulrend: " + websiteAccount, MUTED));
+        account.add(summary, 0); account.revalidate(); account.repaint();
+        connectionRow.removeAll(); connection = wrap(status == null ? "Disconnected" : status, MUTED); connectionRow.add(connection); connectionRow.revalidate(); connectionRow.repaint();
+        inbox.setIcon(new HeaderIcon(1, unread > 0)); inbox.setToolTipText(unread > 0 ? "Notifications: " + unread + " unread" : "Notifications");
+        inbox.getAccessibleContext().setAccessibleName(inbox.getToolTipText());
+    }
+    /** READY is the only state in which a snapshot may be used. No cached actions on failure. */
+    public void showSnapshot(State next, List<EventDescriptor> events) {
+        edt(); if (disposed) return;
+        Objects.requireNonNull(next); Objects.requireNonNull(events);
+        Map<EventKey, EventDescriptor> replacement = new LinkedHashMap<>();
+        if (next == State.READY) for (EventDescriptor row : events) {
+            if (replacement.putIfAbsent(row.key(), row) != null) { next = State.OFFLINE; replacement.clear(); break; }
+        }
+        saveScroll(); state = next; rows.clear(); rows.putAll(replacement);
+        if (state == State.READY) {
+            pending.removeIf(key -> !rows.containsKey(key) || rows.get(key).registration() != EventDescriptor.Registration.OPEN);
+            feedback.keySet().retainAll(rows.keySet()); retryBlocked.clear();
+            if (selected != null && !rows.containsKey(selected)) selected = null;
+        }
+        render();
+    }
+    /** Must be called before any site, bearer session or character change. */
+    public void clearIdentity() {
+        edt(); if (disposed) return;
+        identityGeneration++; rows.clear(); pending.clear(); retryBlocked.clear(); feedback.clear(); selected = null;
+        listScroll = 0; detailScroll = 0; completedExpanded = false; state = State.LOADING; tab = "Events";
+        updateAccount(null, null, null, "Disconnected", 0); render();
+    }
+    private void navigate(String next) { if (disposed) return; saveScroll(); tab = next; render(); }
+    private void saveScroll() {
+        if (!"Events".equals(tab) || state != State.READY) return;
+        if (selected == null) listScroll = scroll.getVerticalScrollBar().getValue();
+        else detailScroll = scroll.getVerticalScrollBar().getValue();
+    }
+    private void render() {
+        long generation = ++viewGeneration;
+        refresh.setEnabled(state != State.LOADING);
+        for (Component component : tabs.getComponents()) if (component instanceof JButton) {
+            JButton b = (JButton) component; b.setEnabled(!b.getText().equals(tab));
+        }
+        EventDescriptor detail = state == State.READY && "Events".equals(tab) ? rows.get(selected) : null;
+        if (renderer != null && (detail == null || !detail.key().equals(renderedDescriptor.key()) || !registry.find(detail).isPresent())) releaseRenderer();
+        body.removeAll(); list.removeAll();
+        if (!"Events".equals(tab)) body.add("Activity".equals(tab) ? activity : profile);
+        else {
+            body.add(scroll);
+            if (state != State.READY || rows.isEmpty()) addState(state);
+            else if (detail != null) detail(detail);
+            else {
+                group("Active events", EventDescriptor.Phase.ACTIVE, true);
+                group("Upcoming events", EventDescriptor.Phase.UPCOMING, true);
+                group("Completed events", EventDescriptor.Phase.COMPLETED, completedExpanded);
+                group("Other events", EventDescriptor.Phase.CANCELLED, true);
+                group("Status unavailable", EventDescriptor.Phase.UNKNOWN, true);
+            }
+        }
+        body.revalidate(); body.repaint();
+        SwingUtilities.invokeLater(() -> {
+            if (!disposed && generation == viewGeneration && "Events".equals(tab)) scroll.getVerticalScrollBar().setValue(selected == null ? listScroll : detailScroll);
+        });
+    }
+    private void addState(State value) { list.add(card(value.title, value.message)); }
+    private void group(String title, EventDescriptor.Phase phase, boolean expanded) {
+        List<EventDescriptor> events = new ArrayList<>();
+        for (EventDescriptor row : rows.values()) if (row.phase() == phase) events.add(row);
+        if (events.isEmpty()) return;
+        if (phase == EventDescriptor.Phase.COMPLETED) list.add(button((expanded ? "− " : "+ ") + title + " (" + events.size() + ")", title, () -> { saveScroll(); completedExpanded = !completedExpanded; render(); }));
+        else list.add(label(title + " (" + events.size() + ")", GOLD));
+        if (expanded) for (EventDescriptor row : events) {
+            JPanel card = eventCard(row);
+            card.add(Box.createVerticalStrut(4)); card.add(button("View event", "View " + row.name(), () -> { if (!disposed && state == State.READY && rows.containsKey(row.key())) { saveScroll(); selected = row.key(); detailScroll = 0; render(); } }));
+            list.add(card); list.add(Box.createVerticalStrut(6));
+        }
+    }
+    private JPanel eventCard(EventDescriptor row) {
+        JPanel card = card(row.name(), type(row.key()) + " · " + readable(row.phase()));
+        card.add(Box.createVerticalStrut(3)); card.add(wrap("Registration: " + readable(row.registration()), MUTED));
+        card.add(wrap("Eligibility: " + readable(row.eligibility()), MUTED));
+        if (row.phase() == EventDescriptor.Phase.UPCOMING) card.add(wrap("Event not started", MUTED));
+        return card;
+    }
+    private void detail(EventDescriptor row) {
+        list.add(button("‹ Events", "Back to event list", () -> { selected = null; render(); }));
+        JPanel card = eventCard(row); list.add(card);
+        if (row.allows(EventDescriptor.Capability.REQUEST_REGISTRATION)) {
+            JButton register = button("Request registration", "Request event registration", () -> register(row.key()));
+            register.setEnabled(!pending.contains(row.key()) && !retryBlocked.contains(row.key())); card.add(register);
+        }
+        if (feedback.containsKey(row.key())) card.add(wrap(feedback.get(row.key()), MUTED));
+        Optional<EventRenderer.Factory> factory = registry.find(row);
+        if (factory.isPresent()) {
+            if (renderer == null) { renderer = factory.get().create(row, actions); renderer.onVisibilityChanged(visible); }
+            else renderer.update(row);
+            renderedDescriptor = row; list.add(renderer.component());
+        } else card.add(wrap("Detailed view unavailable. Event actions require server authorization.", MUTED));
+    }
+    private void register(EventKey key) {
+        EventDescriptor row = rows.get(key);
+        if (disposed || state != State.READY || row == null || !key.equals(selected) || !"Events".equals(tab)
+            || !row.allows(EventDescriptor.Capability.REQUEST_REGISTRATION) || retryBlocked.contains(key) || !pending.add(key)) return;
+        long generation = identityGeneration;
+        feedback.put(key, "Submitting registration…"); saveScroll(); render();
+        actions.requestRegistration(key, outcome -> {
+            edt(); if (disposed || generation != identityGeneration || !pending.contains(key)) return;
+            if (outcome == EventActions.Outcome.SUCCESS) feedback.put(key, "Request received. Refresh for organizer status.");
+            else { pending.remove(key); retryBlocked.add(key); feedback.put(key, "Registration not confirmed. Refresh before retrying."); }
+            saveScroll(); render();
+        });
+    }
+    public void setCompanionVisible(boolean value) { edt(); visible = value; if (renderer != null) renderer.onVisibilityChanged(value); }
+    public void dispose() { edt(); if (disposed) return; clearIdentity(); disposed = true; releaseRenderer(); removeAll(); }
+    private void releaseRenderer() { if (renderer != null) { renderer.onVisibilityChanged(false); renderer.dispose(); renderer = null; renderedDescriptor = null; } }
+    private static void edt() { if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("EDT required"); }
+    private static String type(EventKey key) { return EventKey.CLASSIC_BINGO.equals(key.type()) ? "Classic Bingo" : EventKey.LOWER_THE_BETTER.equals(key.type()) ? "Lower the Better" : "Other event"; }
+    private static String readable(Enum<?> value) { String s = value.name().toLowerCase(Locale.ROOT).replace('_', ' '); return Character.toUpperCase(s.charAt(0)) + s.substring(1); }
+    private static JPanel column(Color color) { JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setBackground(color); p.setAlignmentX(LEFT_ALIGNMENT); return p; }
+    private static JLabel label(String value, Color color) { JLabel l = new JLabel(); l.putClientProperty("html.disable", Boolean.TRUE); l.setText(value); l.setForeground(color); l.setAlignmentX(LEFT_ALIGNMENT); return l; }
+    private static JTextArea wrap(String value, Color color) { return wrap(value, color, false); }
+    private static JTextArea wrap(String value, Color color, boolean bold) {
+        JTextArea t = new JTextArea(value, 0, 12); t.setBorder(null); t.setFont(UIManager.getFont("Label.font").deriveFont(bold ? Font.BOLD : Font.PLAIN)); t.setEditable(false); t.setOpaque(false); t.setForeground(color); t.setLineWrap(true); t.setWrapStyleWord(true); t.setFocusable(false); t.setAlignmentX(LEFT_ALIGNMENT);
+        t.setSize(138, Short.MAX_VALUE); Dimension d = t.getPreferredSize(); t.setPreferredSize(new Dimension(138, d.height)); t.setMaximumSize(new Dimension(Integer.MAX_VALUE, d.height)); return t;
+    }
+    private static JPanel card(String title, String subtitle) { JPanel p = new JPanel() { @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); } }; p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setBackground(SURFACE); p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 2, 0, 0, GOLD), new EmptyBorder(8, 6, 8, 8))); p.setAlignmentX(LEFT_ALIGNMENT); p.add(wrap(title, TEXT, true)); p.add(Box.createVerticalStrut(3)); p.add(wrap(subtitle, MUTED));  return p; }
+    private static final class HeaderIcon implements Icon {
+        final int kind; final boolean unread;
+        HeaderIcon(int kind, boolean unread) { this.kind = kind; this.unread = unread; }
+        public int getIconWidth() { return 18; }
+        public int getIconHeight() { return 18; }
+        public void paintIcon(Component c, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                g.translate(x, y); g.setColor(c.getForeground()); g.setStroke(new BasicStroke(1.6f));
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                if (kind == 0) { g.drawArc(3, 3, 12, 12, 35, 285); g.drawLine(15, 2, 15, 7); g.drawLine(15, 7, 10, 7); }
+                else if (kind == 1) { g.drawArc(5, 3, 8, 10, 0, 180); g.drawLine(5, 8, 3, 13); g.drawLine(13, 8, 15, 13); g.drawLine(3, 13, 15, 13); g.fillOval(8, 15, 3, 2); if (unread) { g.setColor(GOLD); g.fillOval(13, 1, 5, 5); } }
+                else { g.drawOval(5, 5, 8, 8); g.drawOval(8, 8, 2, 2); for (int i = 0; i < 8; i++) { g.rotate(Math.PI / 4, 9, 9); g.drawLine(9, 2, 9, 5); } }
+            } finally { g.dispose(); }
+        }
+    }
+    private static JButton button(String text, String description, Runnable action) { JButton b = new JButton(text); b.putClientProperty("html.disable", Boolean.TRUE); b.setMargin(new Insets(4, 4, 4, 4)); b.setBackground(new Color(0x292B33)); b.setForeground(TEXT); b.setAlignmentX(LEFT_ALIGNMENT); b.setToolTipText(description); b.getAccessibleContext().setAccessibleName(description); b.addActionListener(e -> action.run()); return b; }
+}
