@@ -39,6 +39,21 @@ public final class PlayerExperienceChecks {
         }
         return null;
     }
+    private static void layout(Container root) {
+        root.doLayout();
+        for (Component child : root.getComponents()) if (child instanceof Container) layout((Container) child);
+    }
+    private static boolean fits(Container root) {
+        for (Component child : root.getComponents()) {
+            if (!child.isVisible()) continue;
+            if (child.getX() < 0 || child.getY() < 0 || child.getX() + child.getWidth() > root.getWidth()
+                || child.getY() + child.getHeight() > root.getHeight()) return false;
+            if (child instanceof JTextArea && child.getPreferredSize().height > child.getHeight()) return false;
+            // Inspect authored panels, not the LAF's internal spinner/editor children.
+            if (child instanceof JPanel && !fits((Container) child)) return false;
+        }
+        return true;
+    }
     private static Diagnostics state(Verification verification, Connection connection) {
         return new Diagnostics("0.1.0-dev", Environment.STAGING, connection,
             Transport.UNAVAILABLE, Transport.ACTIVE, verification, Instant.parse("2026-12-14T12:00:00Z"), 2L);
@@ -63,6 +78,14 @@ public final class PlayerExperienceChecks {
         check(consent != null && consent.isEnabled(), "existing consent action");
         consent.doClick(0);
         check(review[0] == 1, "explicit review callback");
+        for (int width : new int[]{200, 225, 260, 320}) {
+            for (JComponent panel : List.of(ui.profilePanel(), ui.awardsPanel(), ui.settingsPanel(), ui.privacyPanel(), ui.diagnosticsPanel())) {
+                panel.setSize(width, 1);
+                panel.setSize(width, panel.getPreferredSize().height);
+                layout(panel);
+                check(fits(panel), "panel fits width " + width);
+            }
+        }
         long second = ui.invalidate();
         check(!text(ui.profilePanel()).contains("Fixture A") && !text(ui.awardsPanel()).contains("Trial participant"), "clear on switch");
         check(!text(ui.privacyPanel()).contains("Classic trial"), "privacy clear on switch");
