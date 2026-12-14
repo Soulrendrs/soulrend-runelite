@@ -1,6 +1,7 @@
 package com.soulrend;
 
 import com.google.gson.JsonObject;
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -178,6 +179,21 @@ final class BudgetPilotController {
         }
     }
 
+    interface CaptureCall { JsonObject call() throws IOException; }
+
+    /**
+     * QA-12: an ambiguous loss (no HTTP response) is replayed exactly once with the same payload,
+     * so a write the server already applied is acknowledged instead of abandoning a valid attempt.
+     * A second loss, or any refusal, still fails closed.
+     */
+    static JsonObject replayOnceIfLost(CaptureCall call) throws IOException {
+        try {
+            return call.call();
+        } catch (BudgetPilotTransport.LostResponse lost) {
+            return call.call();
+        }
+    }
+
     static boolean acknowledges(JsonObject reply, int id, int number, int next, String state) {
         if (id <= 0 || number <= 0 || next < 0 || state == null) return false;
         try {
@@ -216,7 +232,7 @@ final class BudgetPilotController {
     private void send(Run current, List<BudgetAttemptCapture.Sample> batch) {
         try {
             synchronized (this) { if (run != current) return; }
-            JsonObject response = current.transport.append(current.attemptId, batch);
+            JsonObject response = replayOnceIfLost(() -> current.transport.append(current.attemptId, batch));
             int next = batch.get(batch.size() - 1).sequence + 1;
             if (!acknowledges(response, current.attemptId, current.number, next, "capturing")) {
                 throw new IllegalStateException("Capture acknowledgement mismatch");
@@ -240,7 +256,7 @@ final class BudgetPilotController {
     private void finish(Run current) {
         try {
             synchronized (this) { if (run != current) return; }
-            JsonObject response = current.transport.finish(current.attemptId, current.nextSequence);
+            JsonObject response = replayOnceIfLost(() -> current.transport.finish(current.attemptId, current.nextSequence));
             if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
                 throw new IllegalStateException("Capture not sealed");
             synchronized (this) {
@@ -258,8 +274,9 @@ final class BudgetPilotController {
     private void sendKill(Run current) {
         try {
             synchronized (this) { if (run != current) return; }
-            JsonObject response = current.transport.kill(current.attemptId, current.nextSequence,
-                current.tracker.npc(), current.killTick, current.tracker.killCount());
+            int npc = current.tracker.npc(), count = current.tracker.killCount();
+            JsonObject response = replayOnceIfLost(() -> current.transport.kill(current.attemptId,
+                current.nextSequence, npc, current.killTick, count));
             if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
                 throw new IllegalStateException("Kill not recorded");
             String verification = strictString(response, "verification");
