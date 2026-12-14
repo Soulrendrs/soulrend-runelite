@@ -10,7 +10,8 @@ import javax.swing.*;
 
 /** EDT-owned, snapshot-fed activity centre. No polling, timers or server calls. */
 public final class ActivityPanel extends JPanel {
-    private static final Color BACK = new Color(0x16171C), TEXT = new Color(0xF1EEE8);
+    private static final Color BACK = new Color(0x16171C), TEXT = new Color(0xF1EEE8),
+            SURFACE = new Color(0x202127), SELECTED = new Color(0x3B3D46);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd MMM HH:mm:ss");
     private final JComboBox<Object> event = new JComboBox<>(), type = new JComboBox<>(),
             kind = new JComboBox<>(), status = new JComboBox<>();
@@ -31,7 +32,7 @@ public final class ActivityPanel extends JPanel {
         for (EventActivity.Kind k : EventActivity.Kind.values()) kind.addItem(k);
         for (EventActivity.Status s : EventActivity.Status.values()) status.addItem(s);
         add(filters, BorderLayout.NORTH);
-        rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
+        rows.setLayout(new GridBagLayout());
         rows.setBackground(BACK);
         JScrollPane scroll = new JScrollPane(rows);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -41,12 +42,24 @@ public final class ActivityPanel extends JPanel {
     }
 
     private void addFilter(JPanel filters, JComboBox<Object> box, String label) {
+        box.setBackground(SURFACE);
+        box.setForeground(TEXT);
         box.setRenderer(new DefaultListCellRenderer() {
             @Override public Component getListCellRendererComponent(JList<?> list, Object value,
                     int index, boolean selected, boolean focus) {
                 // Treat server-provided names as plain text; Swing HTML can load external images.
                 putClientProperty("html.disable", Boolean.TRUE);
-                return super.getListCellRendererComponent(list, value, index, selected, focus);
+                Object label = value;
+                if (value instanceof Enum<?>) {
+                    String plain = ((Enum<?>) value).name().toLowerCase(Locale.ROOT).replace('_', ' ');
+                    label = Character.toUpperCase(plain.charAt(0)) + plain.substring(1);
+                } else if (value instanceof String) {
+                    label = ((String) value).replace('_', ' ');
+                }
+                super.getListCellRendererComponent(list, label, index, selected, focus);
+                setForeground(TEXT);
+                setBackground(selected ? SELECTED : SURFACE);
+                return this;
             }
         });
         box.addItem(label);
@@ -89,6 +102,13 @@ public final class ActivityPanel extends JPanel {
         rows.removeAll();
         Object e = event.getSelectedItem(), t = type.getSelectedItem(),
                 k = kind.getSelectedItem(), s = status.getSelectedItem();
+        GridBagConstraints rowConstraints = new GridBagConstraints();
+        rowConstraints.gridx = 0;
+        rowConstraints.gridy = 0;
+        rowConstraints.weightx = 1;
+        rowConstraints.fill = GridBagConstraints.HORIZONTAL;
+        rowConstraints.anchor = GridBagConstraints.NORTHWEST;
+        rowConstraints.insets = new Insets(0, 0, 3, 0);
         for (EventActivity a : data) {
             if (e instanceof EventChoice && !((EventChoice) e).key.equals(a.event)) continue;
             if (type.getSelectedIndex() > 0 && !Objects.equals(t, a.event.type())) continue;
@@ -99,9 +119,16 @@ public final class ActivityPanel extends JPanel {
                     + TIME.format(a.timestamp.atZone(ZoneId.systemDefault()))
                     + (a.status == EventActivity.Status.CONFIRMED && !a.detail.isEmpty() ? "\n" + a.detail : ""));
             row.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-            rows.add(row);
+            rows.add(row, rowConstraints);
+            rowConstraints.gridy++;
         }
-        if (rows.getComponentCount() == 0) rows.add(text("No activity matches these filters."));
+        if (rows.getComponentCount() == 0) {
+            rows.add(text("No activity matches these filters."), rowConstraints);
+            rowConstraints.gridy++;
+        }
+        rowConstraints.weighty = 1;
+        rowConstraints.fill = GridBagConstraints.BOTH;
+        rows.add(Box.createGlue(), rowConstraints);
         rows.revalidate();
         rows.repaint();
     }
@@ -111,7 +138,7 @@ public final class ActivityPanel extends JPanel {
         area.setEditable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
-        area.setBackground(BACK);
+        area.setBackground(SURFACE);
         area.setForeground(TEXT);
         area.setColumns(14);
         return area;
