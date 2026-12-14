@@ -2,6 +2,9 @@ package com.soulrend.overhaul.notifications;
 
 import com.soulrend.overhaul.EventKey;
 import java.awt.*;
+import java.awt.font.LineBreakMeasurer;
+import java.awt.font.TextAttribute;
+import java.text.AttributedString;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -37,6 +40,11 @@ public final class ActivityPanel extends JPanel {
         JScrollPane scroll = new JScrollPane(rows);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(null);
+        scroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                rows.revalidate();
+            }
+        });
         add(scroll, BorderLayout.CENTER);
         render();
     }
@@ -134,13 +142,36 @@ public final class ActivityPanel extends JPanel {
     }
 
     private static JTextArea text(String value) {
-        JTextArea area = new JTextArea(value);
+        JTextArea area = new JTextArea(value) {
+            @Override public Dimension getPreferredSize() {
+                // GridBagLayout asks for preferred height before assigning the new row width.
+                // Measure wrapped paragraphs against the actual parent width, not text columns.
+                Insets insets = getInsets();
+                int width = getParent() != null && getParent().getWidth() > 0
+                        ? getParent().getWidth() : 180;
+                int available = Math.max(20, width - insets.left - insets.right - 4);
+                FontMetrics metrics = getFontMetrics(getFont());
+                int lines = 0;
+                for (String paragraph : getText().split("\\n", -1)) {
+                    if (paragraph.isEmpty()) { lines++; continue; }
+                    AttributedString attributed = new AttributedString(paragraph);
+                    attributed.addAttribute(TextAttribute.FONT, getFont());
+                    LineBreakMeasurer measurer = new LineBreakMeasurer(attributed.getIterator(),
+                            metrics.getFontRenderContext());
+                    while (measurer.getPosition() < paragraph.length()) {
+                        measurer.nextLayout(available);
+                        lines++;
+                    }
+                }
+                return new Dimension(150, lines * metrics.getHeight() + insets.top + insets.bottom + 2);
+            }
+        };
         area.setEditable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
         area.setBackground(SURFACE);
         area.setForeground(TEXT);
-        area.setColumns(14);
+
         return area;
     }
 
