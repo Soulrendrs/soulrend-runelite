@@ -49,7 +49,7 @@ public class SoulrendScenarioPlugin extends Plugin
 {
 	private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SoulrendScenarioPlugin.class);
 	private static final String TAG = "<col=ff5fd7>[soulrend-lab]</col> ";
-	private static final String CFG_GROUP = "soulrendbingo";
+	private static final String CFG_GROUP = com.soulrend.SoulrendBuild.CONFIG_GROUP;
 
 	@Inject
 	private Client client;
@@ -233,7 +233,7 @@ public class SoulrendScenarioPlugin extends Plugin
 		}
 		if (!bridge.overridden())
 		{
-			print("WARNING: no site override — this replay reaches soulrend.events (production). ::soulrend site <url>");
+			print("No site override supplied; the staging build remains locked to staging.");
 		}
 		List<JsonObject> steps;
 		try
