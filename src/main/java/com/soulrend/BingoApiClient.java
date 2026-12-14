@@ -446,6 +446,25 @@ public class BingoApiClient {
         }
     }
 
+    /** Staging-only negotiated read; status belongs to this response, never the shared legacy status. */
+    CompanionCatalogResponse companionCatalog(String token, String character) {
+        if (!SoulrendBuild.STAGING_ONLY || !STAGING_SITE.equals(site()))
+            return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.INCOMPATIBLE);
+        if (!trackerIdentityMatches(token, character))
+            return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.PAUSED);
+        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events")).newBuilder()
+            .addQueryParameter("view", "sidebar").addQueryParameter("companion_schema", "1")
+            .addQueryParameter("character", character).build().toString();
+        try {
+            return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token).get(),
+                (response, body) -> trackerIdentityMatches(token, character)
+                    ? CompanionCatalogResponse.parse(response.code(), body)
+                    : CompanionCatalogResponse.failure(CompanionCatalogResponse.State.PAUSED));
+        } catch (IOException | RuntimeException e) {
+            return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.OFFLINE);
+        }
+    }
+
     int registrationRequest(int eventId, String token, String character) {
         if (!trackerIdentityMatches(token, character)) return 0;
         var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/registration")).newBuilder()
