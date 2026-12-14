@@ -18,8 +18,7 @@ concurrency:
 jobs:
   isolation:
     name: Config, source isolation and license
-    # Hosted Actions minutes are reserved; use the organization's self-hosted pool.
-    runs-on: [self-hosted, Linux, X64, core]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +30,7 @@ jobs:
   gradle:
     name: Java compile and unit tests
     needs: isolation
-    runs-on: [self-hosted, Linux, X64, build]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
