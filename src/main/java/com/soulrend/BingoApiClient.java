@@ -86,6 +86,8 @@ public class BingoApiClient {
 			var url = chain.request().url();
 			if (!allowedOrigin(url, HttpUrl.parse(site()))
 				|| (knownSite() && !productionRequestAllowed(url, chain.request().method()))
+                || (url.encodedPath().startsWith("/api/runelite/v1/lower-the-better/")
+                    && !stagingBudgetRequestAllowed(url, chain.request().method()))
 				|| (isBingoIconPath(url.encodedPath()) && !"GET".equals(chain.request().method())))
 				throw new IOException("Legacy plugin routes are disabled until Soulrend implements them.");
 			return chain.proceed(chain.request());
@@ -113,6 +115,7 @@ public class BingoApiClient {
 		if (!allowedOrigin(url, HttpUrl.parse(site()))) return false;
 		String path = url.encodedPath();
 		boolean get = "GET".equals(method), post = "POST".equals(method);
+		if (path.startsWith("/api/runelite/v1/lower-the-better/")) return stagingBudgetRequestAllowed(url, method);
 		if (isBingoIconPath(path)) return get && url.query() == null;
 		if (path.equals("/api/runelite/v1/device/start") || path.equals("/api/runelite/v1/device/poll")
 			|| path.equals("/api/runelite/v1/session/revoke") || path.equals("/api/runelite/v1/character/verify")) return post;
@@ -127,6 +130,13 @@ public class BingoApiClient {
             && url.queryParameter("character").length() <= 12;
 		return path.matches("/api/runelite/v1/events/[1-9][0-9]*/evidence") && (get || post);
 	}
+
+	/** Explicit staging origin and exact capture path; never production or arbitrary dev hosts. */
+    static boolean stagingBudgetRequestAllowed(HttpUrl url, String method) {
+        return STAGING_SITE.equals(site()) && allowedOrigin(url, HttpUrl.parse(STAGING_SITE))
+            && "POST".equals(method) && url.query() == null
+            && url.encodedPath().matches("/api/runelite/v1/lower-the-better/pilots/[1-9][0-9]*/capture");
+    }
 
 	static boolean productionMode() { return knownSite(); }
 
