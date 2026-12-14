@@ -29,7 +29,7 @@ import java.time.*;
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class TileTracker {
 	static final int MAX_PINS = 3;
-	static final String CFG_PINS = "trackedTiles", G = "soulrendbingo";
+	static final String CFG_PINS = "trackedTiles", G = SoulrendBuild.CONFIG_GROUP;
 	static final Color GOLD = new Color(255, 215, 0);
 	/** The blank line between pins in the shared panel; one instance serves every gap. */
 	static final LineComponent GAP = LineComponent.builder().build();
