@@ -58,6 +58,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final ItemManager items;
 	final SkillIconManager skills;
 	final JButton refreshButton = new JButton("Refresh");
+    final JButton budgetPilotButton = new JButton("Lower the Better · Pilot");
+    final JLabel budgetPilotStatus = small("", MUTED);
+    final JPanel budgetPilotRow = new JPanel(new BorderLayout(0, 3));
+    final Timer budgetPilotTimer = new Timer(1000, e -> refreshBudgetPilot());
 	final JButton inboxButton = new JButton(new GlyphIcon(BELL, 15));
 	long nextNotificationCountAt;
 
@@ -236,8 +240,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		accountRowPanel.add(accountStatus, SOUTH);
 		left(accountRowPanel).setVisible(false);
 
-		var top = column();
-		addAll(top, titleRow, gap(6), signInRow, accountRowPanel);
+		styleFlatButton(budgetPilotButton, BRAND_ORANGE);
+        budgetPilotButton.addActionListener(e -> budgetPilotAction());
+        budgetPilotRow.setOpaque(false);
+        budgetPilotRow.add(budgetPilotButton, NORTH);
+        budgetPilotRow.add(budgetPilotStatus, SOUTH);
+        budgetPilotRow.setVisible(false);
+        var top = column();
+        addAll(top, titleRow, gap(6), signInRow, accountRowPanel, budgetPilotRow);
 		header.add(top, NORTH);
 
 		return header;
@@ -260,6 +270,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	// ---- Lifecycle (Activatable) — poll only while the panel is on screen -------------------------
 
 	public void onActivate() {
+        refreshBudgetPilot();
+        budgetPilotTimer.start();
 		onScreen = true;
 		if (signInInFlight) {
 			updateSignInCountdown();
@@ -273,6 +285,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
 	public void onDeactivate() {
+        budgetPilotTimer.stop();
         generation++;
         reading = false;
         liveReadPending = false;
@@ -283,6 +296,47 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		autoRefresh.stop();
 		observedGainsTimer.stop();
 	}
+
+    private void refreshBudgetPilot() {
+        BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
+        boolean visible = pilot != null && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
+            && !api.needsSignIn();
+        budgetPilotRow.setVisible(visible);
+        if (visible) {
+            budgetPilotButton.setText(pilot.active() ? "Manage capture" : "Lower the Better · Pilot");
+            budgetPilotStatus.setText(pilot.status());
+            budgetPilotStatus.setToolTipText(pilot.status());
+        }
+    }
+
+    private void budgetPilotAction() {
+        BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
+        if (pilot == null || !BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())) return;
+        if (pilot.active()) {
+            Object[] choices = {"Seal capture", "Abort capture", "Keep recording"};
+            int selection = JOptionPane.showOptionDialog(this,
+                "Sealing saves an unverified capture, not a boss kill or ranking.",
+                "Lower the Better · Staging", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.PLAIN_MESSAGE, null, choices, choices[2]);
+            if (selection == 0) pilot.seal();
+            else if (selection == 1) pilot.abort();
+        } else {
+            String id = JOptionPane.showInputDialog(this,
+                "Enter the staging pilot ID supplied by staff. Starting sends inventory and worn equipment item IDs, quantities, game ticks, character name and your IP address to staging.soulrend.events until you seal or abort. No screenshots or chat. This is not a ranked attempt.");
+            if (id == null) return;
+            try {
+                int value = Integer.parseInt(id.trim());
+                if (value <= 0) throw new NumberFormatException();
+                int consent = JOptionPane.showConfirmDialog(this,
+                    "Start the timed staging capture now?", "Lower the Better · Staging",
+                    JOptionPane.OK_CANCEL_OPTION);
+                if (consent == JOptionPane.OK_OPTION) pilot.start(value);
+            } catch (NumberFormatException e) {
+                JOptionPane.showMessageDialog(this, "Enter a positive pilot ID.");
+            }
+        }
+        refreshBudgetPilot();
+    }
 
 	// ---- Device sign-in (DeviceSignIn) ------------------------------------------------------
 
