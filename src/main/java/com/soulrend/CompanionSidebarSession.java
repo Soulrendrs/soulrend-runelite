@@ -67,7 +67,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         return !closed && Objects.equals(this.token, token) && Objects.equals(this.character, character);
     }
     private boolean valid() {
-        return !closed && owner.onScreen && owner.companionSession == this
+        return !closed && owner.onScreen && owner.companionSession == this && owner.companionPreviewEnabled()
             && api.trackerIdentityMatches(token, character);
     }
 
@@ -258,7 +258,8 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                 JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
             callback.accept(Outcome.UNAVAILABLE); refresh(true); return;
         }
-        if (!valid() || reading || writing || !catalog.allows(key, EventDescriptor.Capability.REQUEST_REGISTRATION)) {
+        if (!valid() || reading || writing || current == null || current.details.get(key) != detail
+                || !catalog.allows(key, EventDescriptor.Capability.REQUEST_REGISTRATION)) {
             callback.accept(Outcome.UNAVAILABLE); return;
         }
         writing = true;
