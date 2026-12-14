@@ -230,13 +230,16 @@ public class BingoApiClient {
 	 * it. Only the dev launcher in the test sources (SoulrendPluginTest, never packaged) points it at
 	 * beta, so an unreleased site can be tried with the dev client.
 	 */
-	static volatile String site = CANONICAL_SITE;
+	static volatile String site = SoulrendBuild.STAGING_ONLY ? STAGING_SITE : CANONICAL_SITE;
 
 	static String site() {
-		return site;
+		return SoulrendBuild.STAGING_ONLY ? STAGING_SITE : site;
 	}
 
 	static void useDevSite(String url) {
+		if (SoulrendBuild.STAGING_ONLY && !STAGING_SITE.equals(url)) {
+			throw new IllegalArgumentException("Staging development build requires the staging origin");
+		}
 		site = url;
 	}
 
@@ -971,7 +974,7 @@ public class BingoApiClient {
 	String siteLink(String path) {
 		var base = HttpUrl.parse(getApiUrl().isEmpty() ? site() : getApiUrl());
 		var url = base == null ? null : base.resolve(path);
-		return url == null ? site() : url.toString();
+		return url == null || (SoulrendBuild.STAGING_ONLY && !allowedOrigin(url, HttpUrl.parse(STAGING_SITE))) ? site() : url.toString();
 	}
 
 	static final int THUMB_MAX_BYTES = 2 * 1024 * 1024;
