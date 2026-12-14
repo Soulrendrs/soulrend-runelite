@@ -45,7 +45,7 @@ final class CompanionCatalogResponse {
         if (status == 429) return failure(State.RATE_LIMITED);
         if (status != 200) return failure(State.OFFLINE);
         try {
-            JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+            JsonObject root = new JsonParser().parse(body).getAsJsonObject();
             if (!root.has("companion_schema")) return failure(State.INCOMPATIBLE);
             long schema = integer(root.get("companion_schema"));
             if (schema != 1) return failure(State.INCOMPATIBLE);
