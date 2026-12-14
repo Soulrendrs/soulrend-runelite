@@ -17,18 +17,28 @@ final class CompanionCatalogResponse {
             this.buyIn = buyIn; this.outsideClan = outsideClan; this.start = start; this.end = end;
         }
     }
+    /** Snapshot rows have no stable server occurrence ID. Never use them for alerts/replay. */
+    static final class ProofActivity {
+        final EventKey key;
+        final String status;
+        final long epoch;
+        ProofActivity(EventKey key, String status, long epoch) {
+            this.key = key; this.status = status; this.epoch = epoch;
+        }
+    }
     final State state;
     final List<EventDescriptor> events;
     final Map<EventKey, Detail> details;
     final String username;
     final boolean truncated;
+    final List<ProofActivity> activity;
     private CompanionCatalogResponse(State state, List<EventDescriptor> events, Map<EventKey, Detail> details,
-                                     String username, boolean truncated) {
+                                     String username, boolean truncated, List<ProofActivity> activity) {
         this.state = state; this.events = List.copyOf(events); this.details = Map.copyOf(details);
-        this.username = username; this.truncated = truncated;
+        this.username = username; this.truncated = truncated; this.activity = List.copyOf(activity);
     }
     static CompanionCatalogResponse failure(State state) {
-        return new CompanionCatalogResponse(state, List.of(), Map.of(), null, false);
+        return new CompanionCatalogResponse(state, List.of(), Map.of(), null, false, List.of());
     }
     static CompanionCatalogResponse parse(int status, String body) {
         if (status == 401 || status == 403) return failure(State.EXPIRED);
@@ -86,7 +96,22 @@ final class CompanionCatalogResponse {
                     epoch(row.get("start_at_epoch")), epoch(row.get("end_at_epoch"))));
             }
             String username = optionalString(root.get("username"), 300);
-            return new CompanionCatalogResponse(State.READY, events, details, username, truncated);
+            List<ProofActivity> activity = new ArrayList<>();
+            JsonArray proofs = root.getAsJsonArray("companion_activity");
+            if (proofs == null || proofs.size() > 20) throw new IllegalArgumentException();
+            for (JsonElement element : proofs) {
+                JsonObject proof = element.getAsJsonObject();
+                EventKey key = new EventKey(string(proof.get("type"), 64), integer(proof.get("id")));
+                String kind = string(proof.get("kind"), 40), outcome = string(proof.get("status"), 40);
+                Long at = epoch(proof.get("at_epoch"));
+                if (at != null && EventKey.CLASSIC_BINGO.equals(key.type())
+                        && "evidence_result".equals(kind) && Set.of("pending", "approved", "rejected").contains(outcome)
+                        && events.stream().anyMatch(event -> event.key().equals(key)
+                            && event.allows(EventDescriptor.Capability.VIEW_BOARD))) {
+                    activity.add(new ProofActivity(key, outcome, at));
+                }
+            }
+            return new CompanionCatalogResponse(State.READY, events, details, username, truncated, activity);
         } catch (RuntimeException invalid) {
             return failure(State.MALFORMED);
         }
