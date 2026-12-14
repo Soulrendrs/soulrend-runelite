@@ -53,9 +53,9 @@ public class BudgetPilotRouteTest {
     public void rejectsCoercedAndMalformedAcknowledgements() {
         for (String field : new String[] {"attempt_id", "attempt_number", "next_sequence"}) {
             for (String bad : new String[] {"null", "true", "\"1\"", "1.5", "1.0", "1e0", "-1", "4294967297", "9223372036854775808", "[]", "{}"}) {
-                com.google.gson.JsonObject reply = com.google.gson.JsonParser.parseString(
+                com.google.gson.JsonObject reply = new com.google.gson.JsonParser().parse(
                     "{\"attempt_id\":1,\"attempt_number\":1,\"next_sequence\":1,\"status\":\"capturing\"}").getAsJsonObject();
-                reply.add(field, com.google.gson.JsonParser.parseString(bad));
+                reply.add(field, new com.google.gson.JsonParser().parse(bad));
                 assertFalse(field + ": " + bad, BudgetPilotController.acknowledges(reply, 1, 1, 1, "capturing"));
                 reply.remove(field);
                 assertFalse(BudgetPilotController.acknowledges(reply, 1, 1, 1, "capturing"));
@@ -76,7 +76,7 @@ public class BudgetPilotRouteTest {
     public void rejectsMalformedValuation() {
         for (String bad : new String[] {"-1", "1.5", "1e0", "\"100\"", "null", "true", "9223372036854775808"}) {
             com.google.gson.JsonObject reply = new com.google.gson.JsonObject();
-            reply.add("gp", com.google.gson.JsonParser.parseString(bad));
+            reply.add("gp", new com.google.gson.JsonParser().parse(bad));
             try {
                 BudgetPilotController.nonNegativeLong(reply, "gp");
                 fail("Accepted " + bad);
