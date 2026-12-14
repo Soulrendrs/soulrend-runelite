@@ -7,6 +7,7 @@ import static org.junit.Assert.*;
 public class BudgetPilotRouteTest {
     @Test
     public void captureRouteIsStagingOnlyPostWithoutQuery() {
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
         String previous = BingoApiClient.site();
         String path = "/api/runelite/v1/lower-the-better/pilots/12/capture";
         try {

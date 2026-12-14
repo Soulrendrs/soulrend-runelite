@@ -27,6 +27,7 @@ public class DiskFilesTest
 	@Before
 	public void setUp() throws Exception
 	{
+		org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
 		previousSite = BingoApiClient.site();
 		BingoApiClient.useDevSite("http://127.0.0.1:9");
 		tmp = Files.createTempDirectory("soulrend-diskfiles");
@@ -40,9 +41,9 @@ public class DiskFilesTest
 	public void tearDown() throws Exception
 	{
 		try {
-			root.deleteRecursively();
+			if (root != null) root.deleteRecursively();
 		} finally {
-			BingoApiClient.useDevSite(previousSite);
+			if (previousSite != null) BingoApiClient.useDevSite(previousSite);
 		}
 	}
 

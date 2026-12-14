@@ -24,6 +24,7 @@ public class DuplicateReviewTest {
         assertNull(h.inferCandidate("Reader", "token-a", 20, true));
     }
     @Test public void olderServersCannotReceiveInferredCaptureAsOrdinaryDrop() {
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
         String base = BingoApiClient.CANONICAL_SITE + "/api/runelite/v1/events/42/inferred-evidence";
         assertTrue(BingoApiClient.productionRequestAllowed(okhttp3.HttpUrl.parse(base + "?character=Reader"), "POST"));
         assertFalse(BingoApiClient.productionRequestAllowed(okhttp3.HttpUrl.parse(base + "?character=Reader"), "GET"));

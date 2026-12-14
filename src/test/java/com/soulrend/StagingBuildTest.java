@@ -115,6 +115,20 @@ public class StagingBuildTest {
         assertEquals(1, transports.get());
     }
 
+    @Test public void stagingLiveSocketTargetsStagingEvenWhenSiteFieldIsTampered() {
+        Assume.assumeTrue("Run with -PstagingBuild", SoulrendBuild.STAGING_ONLY);
+        String original = BingoApiClient.site;
+        try {
+            BingoApiClient.site = BingoApiClient.CANONICAL_SITE;
+            Request live = BingoApiClient.soulrendLiveRequest("srp_" + "b".repeat(43), "Fixture Hero");
+            assertNotNull(live);
+            assertEquals("staging.soulrend.events", live.url().host());
+            assertEquals(BingoApiClient.STAGING_SITE, live.header("Origin"));
+        } finally {
+            BingoApiClient.site = original;
+        }
+    }
+
     @Test public void defaultBuildRetainsExistingConfigurationIdentity() {
         Assume.assumeFalse(SoulrendBuild.STAGING_ONLY);
         assertEquals("soulrendbingo", SoulrendConfig.class.getAnnotation(ConfigGroup.class).value());
