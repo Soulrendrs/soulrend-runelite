@@ -84,6 +84,37 @@ public class StagingBuildTest {
         assertFalse(api.readClient.followSslRedirects());
     }
 
+    @Test public void stagingCatalogUsesNegotiatedScopedReadAndNeverWrites() {
+        Assume.assumeTrue("Run with -PstagingBuild", SoulrendBuild.STAGING_ONLY);
+        AtomicInteger transports = new AtomicInteger();
+        String token = "srp_" + "a".repeat(43);
+        OkHttpClient fixture = new OkHttpClient.Builder().addInterceptor(chain -> {
+            Request request = chain.request();
+            transports.incrementAndGet();
+            assertEquals("GET", request.method());
+            assertEquals("staging.soulrend.events", request.url().host());
+            assertEquals("https", request.url().scheme());
+            assertEquals("/api/runelite/v1/events", request.url().encodedPath());
+            assertEquals("1", request.url().queryParameter("companion_schema"));
+            assertEquals("sidebar", request.url().queryParameter("view"));
+            assertEquals("Fixture Hero", request.url().queryParameter("character"));
+            assertEquals("Bearer " + token, request.header("Authorization"));
+            return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK")
+                .body(ResponseBody.create(MediaType.parse("application/json"),
+                    "{\"companion_schema\":1,\"companion_state\":\"no_available_events\","
+                    + "\"companion_events\":[],\"companion_activity\":[],\"companion_truncated\":false}")).build();
+        }).build();
+        BingoApiClient api = new BingoApiClient(new Gson(), fixture);
+        api.configure(token);
+        api.setCurrentRsn("Fixture Hero");
+        assertEquals(CompanionCatalogResponse.State.READY, api.companionCatalog(token, "Fixture Hero").state);
+        assertEquals(1, transports.get());
+        assertEquals(CompanionCatalogResponse.State.PAUSED, api.companionCatalog(token, "Other Hero").state);
+        assertEquals(CompanionCatalogResponse.State.PAUSED, api.companionCatalog("other-token", "Fixture Hero").state);
+        assertEquals(1, transports.get());
+    }
+
     @Test public void defaultBuildRetainsExistingConfigurationIdentity() {
         Assume.assumeFalse(SoulrendBuild.STAGING_ONLY);
         assertEquals("soulrendbingo", SoulrendConfig.class.getAnnotation(ConfigGroup.class).value());
