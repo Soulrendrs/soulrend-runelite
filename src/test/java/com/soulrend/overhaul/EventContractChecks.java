@@ -16,7 +16,7 @@ public final class EventContractChecks {
     }
     public static void main(String[] args) {
         run();
-        System.out.println("Event contract checks passed (20 assertions)");
+        System.out.println("Event contract checks passed (26 assertions)");
     }
     public static void run() {
         EventKey bingo = new EventKey(EventKey.CLASSIC_BINGO, 7);
@@ -41,6 +41,7 @@ public final class EventContractChecks {
         check(!new EventDescriptor(bingo, "Future", UPCOMING, OPEN, INELIGIBLE, Set.of(REQUEST_REGISTRATION)).allows(REQUEST_REGISTRATION), "character gate");
         check(!new EventDescriptor(budget, "Done", COMPLETED, ACCEPTED, ELIGIBLE, Set.of(RECORD_ATTEMPT)).allows(RECORD_ATTEMPT), "completed capture denied");
         EventCatalog catalog = new EventCatalog();
+        check(!catalog.publish(0, List.of(classic)), "unsolicited snapshot denied");
         long old = catalog.beginRefresh();
         long current = catalog.beginRefresh();
         check(!catalog.publish(old, List.of(classic)), "out of order result");
@@ -54,5 +55,17 @@ public final class EventContractChecks {
         catalog.invalidate();
         check(!catalog.publish(pending, List.of(classic)), "old identity result rejected");
         check(catalog.snapshot().isEmpty() && !catalog.isFresh(), "identity reset");
+        EventRenderer.Factory factory = new EventRenderer.Factory() {
+            public String eventType() { return EventKey.CLASSIC_BINGO; }
+            public EventRenderer create(EventDescriptor descriptor, EventActions actions) { throw new AssertionError("lookup must not create UI"); }
+        };
+        EventRendererRegistry registry = new EventRendererRegistry(List.of(factory));
+        EventDescriptor viewable = new EventDescriptor(bingo, "Classic", ACTIVE, ACCEPTED, ELIGIBLE, Set.of(VIEW_DETAILS));
+        check(registry.find(viewable).orElseThrow() == factory, "exact renderer match");
+        check(registry.find(ltb).isEmpty(), "no cross-type renderer");
+        check(registry.find(unknown).isEmpty(), "unknown type uses fallback");
+        check(registry.find(classic).isEmpty(), "missing view grant");
+        try { new EventRendererRegistry(List.of(factory, factory)); throw new AssertionError("duplicate renderer accepted"); }
+        catch (IllegalArgumentException expected) { }
     }
 }
