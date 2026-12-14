@@ -1,0 +1,56 @@
+# Independent QA findings and release gate — Session 8
+Date: 2026-12-14. Status: NO-GO; pre-integration only.
+
+## Scope and reproducibility
+Raw plugin d081b7ed83e45a9a4e7ca692dac720114385fbf7; website 3a38a8de19fcd391a39306965b828502d90e913b; immutable Java contract baseline b9f097ebbb777902f9d2f9f6ff8f74d355586e62. Both integration refs are overhaul/integration; coordinator PRs plugin #114, website #1016. Plugin #115 owns budget, #116 notifications. No staging access, deployment or production access. No feature source changes. Do not merge this draft until coordinator review.
+
+## Findings register
+| ID | Severity | Owner | Evidence and acceptance |
+|---|---|---|---|
+| QA-01 | Critical release gate | 1 | Raw SoulrendConfig.server defaults to PRODUCTION; status.md acknowledges isolation missing. Test clean and existing config, override, redirect, token and queued proof origins; staging build never contacts production even if explicitly misconfigured. |
+| QA-02 | Critical release gate | 1 | Deployed staging SHA, runner, DB/Redis/media/credential separation not verified. deploy-staging.yml is manual and resolves ref but does not check exact-head CI. Require coordinator-recorded checks and no production volumes/keys. |
+| QA-03 | High | 5 | Reproduced BudgetKillTracker: first matching KC message outside the window permanently occupies count; later in-window KC ignored. Synthetic test: chat tick 80, death 100, correct chat 101 -> confirmed=false. Define bounded matching policy; verify both orderings, stale and duplicate messages and no unsupported attribution. |
+| QA-04 | Medium | 5 | Reproduced BudgetKillTracker permissive comma grouping: synthetic message count 1,,2, confirms as 12. Reject malformed groups, overflow, negative and ambiguous counts. Game-chat provenance means exploitability not established. |
+| QA-05 | High review | 5 | BudgetPilotController.acknowledges uses Gson getAsInt coercions; validate exact integral positive values, strict types/status and nonnegative valuation before accepting. Test malformed, fractional, overflow, string and missing fields. Source finding, not executed. |
+| QA-06 | High review | 2 | Website lower_the_better/pilot.py kill lines 354-357: closed attempt retry matches kill_tick and presence of stored count only, not NPC/count/final_sequence. Conflicting replay can receive success without changing stored score. Require exact replay identity (account for server-normalized test target count), return conflict for changed payload; test race/retry. Source finding only. |
+| QA-07 | High compliance gate | 1/2/5 | Capture responses advertise ranking_enabled=false, but standings.py has ranking calculation, verification moderation and visibility helpers. Do not equate transport flag with all presentation routes being disabled. Audit all callers/templates/direct URLs and enforce default-deny across staff/member/API; no unapproved rankings. Exposure not established. |
+| QA-08 | High | 2/5 | Server values cumulative added holdings against frozen prices in pilot.py append, not maximum concurrent setup alone. This is a rule choice requiring explicit agreement and fixture tests for consumed/reacquired items, bank/trade/ground swaps, zero/untradeable prices and loot boundary. No claim of exploit or policy mismatch until rules confirmed. |
+| QA-09 | High compliance gate | 1/5 | Per-tick inventory/equipment export and server-supplied boss ID adapter require RuneLite review; death/KC telemetry is not attestation. Keep capture/ranking disabled pending review and staging gating; test no recording on selection and no other-player collection. |
+| QA-10 | High release gate | 1/2 | Java contract not wired into runtime; additive HTTP proposal not finalized. Test legacy payload unchanged, exact type+ID, capabilities never grant server access, stale identity responses, unsupported schema fallback. |
+| QA-11 | Medium performance review | 2 | pilot.py discover loops candidates up to 50 and calls member.attempts.count() per row; potential N+1. Measure query count with 1, 10, 50 pilots; bound query growth. No measurement yet. |
+| QA-12 | Medium review | 2/5 | Lost begin/append/kill acknowledgements need explicit reconciliation: client fails closed, server may already have sealed an attempt. Test exact replay, no duplicate score and truthful status. No blind write retries. |
+
+Source references (immutable):
+- https://github.com/Soulrendrs/soulrend-runelite/blob/d081b7ed83e45a9a4e7ca692dac720114385fbf7/src/main/java/com/soulrend/BudgetKillTracker.java
+- https://github.com/Soulrendrs/soulrend-runelite/blob/d081b7ed83e45a9a4e7ca692dac720114385fbf7/src/main/java/com/soulrend/BudgetPilotController.java
+- https://github.com/Soulrendrs/soulrend-bingos/blob/3a38a8de19fcd391a39306965b828502d90e913b/lower_the_better/pilot.py
+- https://github.com/Soulrendrs/soulrend-bingos/blob/3a38a8de19fcd391a39306965b828502d90e913b/lower_the_better/standings.py
+- https://github.com/Soulrendrs/soulrend-bingos/blob/3a38a8de19fcd391a39306965b828502d90e913b/.github/workflows/deploy-staging.yml
+
+## Executed locally
+git ls-remote https://github.com/Soulrendrs/soulrend-runelite.git HEAD -> exit 128 (DNS failure). No full clone. Copied five source files from authenticated GitHub reads and compared git hash-object to exact remote blob SHAs: EventKey 6175f0502cf67caa970b9776610c3b2e0d5feb82; EventDescriptor adab43dab0d6c83254f003c2b67b3db81ef1a81f; EventCatalog 8c21d840727d95e4bbb9fa7b1be7524fd5d6a9cf; BudgetAttemptCapture 8f894d1805e4b39188f875704594b7e4788e6c55; BudgetKillTracker 53874451ee7109658ba7eee091fa9a19adc8626b.
+javac --release 11 -d classes $(find src -name '*.java') -> exit 0 (JDK 21).
+java -Djava.awt.headless=true -cp classes com.soulrend.IndependentReleaseChecks -> exit 0, 3823 assertions passed. 3780 matrix assertions plus 43 catalog/capture/kill assertions. This is the contract matrix as currently specified, not proof of correct product rules or server security. Test blob 0b870cf432075558a1bf2f6791840aee0bdfac12 verified identical on feature branch.
+Independent synthetic probe compiled and ran; QA-03 and QA-04 reproduced. These known failures are documented separately rather than introducing a knowingly failing CI test; owner should add regression on fix.
+JUnit wrapper added; full JUnit/Gradle not executed locally. No Django, migrations, live client, browser, performance benchmarks, screenshot or CI success claimed.
+
+## Acceptance matrix — all pending unless stated
+Use two synthetic accounts with two characters each; one staff reviewer; one unlinked/revoked device; matching Classic and LTB numeric IDs; unknown event type; hidden board; upcoming/active/completed/cancelled events; explicit eligibility/registration permutations; two environments with disjoint fixture tokens and queues. No production credentials. For every run record exact website and plugin SHA, UTC timestamps, OS/JDK/client versions, test case, expected/observed result and redacted evidence.
+
+| Area | Acceptance cases |
+|---|---|
+| Classic blocking | Discovery and registration, correct team membership, board access and hidden tiles, objective progress and pins, manual/automatic proofs and moderation, consent and redaction, paused queue/resume, completion/unlock popups, sounds/start reminders, WebSocket disconnect and HTTP fallback, switch character/account and legacy configuration. Confirm website-only play unchanged. |
+| LTB authorization | Eligibility, activation, start/end expiry, explicit start, consent withdrawal, unsupported adapters, identity/device binding, death/hop/loading/disconnect, prohibited interactions, no false verified kill. |
+| LTB protocol | Contiguous tick/sequence, overflow/invalid stacks, inventory/worn transfer, additions/removals/consumption, duplicate/lost/conflicting requests, concurrency, slow server, queue cap, frozen price valuation, invalid/unsupported signals, kill window, staff reject/reinstate, ranking gate. |
+| Security | Anonymous/revoked/wrong-account/device/character, direct hidden event access, unauthorized registration and replay, token origin/storage boundaries, queue origin binding, invalid image/mime/size and server JSON, diagnostics no secrets, retention/withdrawal and redaction. |
+| Visual | Actual RuneLite fixed/resizable, 160/220/300px available sidebar where supported, Windows 100/125/150/200% scaling, light/dark where applicable, keyboard focus, long text and unicode, clipping, scrolling, loading/empty/error/offline, contrast, all animation profiles and image fallback. Synthetic screenshot evidence only. |
+| Performance | Same machine, client version, scene, GPU/non-GPU and FPS cap for raw baseline vs RC. Record client-thread and EDT p50/p95/p99 latency, frame time, heap/allocation, cache bounds, HTTP count, queue depth, executor saturation, 30 min representative and 2h soak; activate/deactivate 20 times and hide sidebar. Compare matched workloads and report sample sizes. No numerical target declared met without measurements. |
+| CI | Plugin ./gradlew --no-daemon --stacktrace clean test build; scripts/check_isolation.py, check_compliance.py, check_jar_compliance.py; website python manage.py check, makemigrations --check --dry-run, Django targeted + full suites using isolated DB; API compatibility + concurrency on PostgreSQL; confirm exact-head required checks. Do not bypass CI or run migrations against staging without coordinator. |
+
+## Official compliance snapshot
+Checked 2026-12-14: https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features (edited Dec 9 2026); https://github.com/runelite/runelite/wiki/Plugin-Hub-Review ; https://github.com/runelite/runelite/wiki/Information-about-the-Plugin-Hub ; https://secure.runescape.com/m=news/third-party-client-guidelines?oldschool=1 ; https://legal.jagex.com/docs/rules/macro-and-client-features-not-permitted ; https://legal.jagex.com/docs/policies/fan-content-policy .
+Confirmed: external data disclosures, restrictions on excessive player telemetry, crowdsourcing other players, unofficial hiscores, unrestricted ID-based plugins, prohibited game input/combat assistance, runtime code downloading and restricted Java APIs. RuneLite review does not certify performance or correctness.
+Needs explicit clarification: continuous own equipment/inventory data, server-configured adapter scope, private event rankings, live price display during combat, redacted screenshot contents and retention. Keep uncertain functionality disabled. Only local/authorized assets, retain attribution and verify redistribution terms for every bundled artwork/sound; use native authorized runtime assets where appropriate. Asset inventory and reviewer approval not yet verified.
+
+## Coordinator handoff
+No shared-file edits made. Requests: coordinator owns origin lock, scope invalidation and all runtime wiring; website owner verify all rankings and strict replay; budget owner address QA-03/04/05, reconciliation and capture permissions. Do not claim approval or readiness from local pure Java checks. After all relevant PRs are integrated by coordinator, run exact-head CI, confirm isolation and staging release SHA, then execute acceptance matrix. Only coordinator can authorize remediation branch, deployment and staging migrations. Production remains frozen.
