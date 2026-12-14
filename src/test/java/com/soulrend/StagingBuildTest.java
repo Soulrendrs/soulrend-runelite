@@ -3,6 +3,15 @@ package com.soulrend;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.plugins.PluginDescriptor;
 import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import okhttp3.Protocol;
+import okhttp3.MediaType;
+import com.google.gson.Gson;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Assume;
 import org.junit.Test;
 
@@ -40,6 +49,39 @@ public class StagingBuildTest {
         } finally {
             BingoApiClient.site = original;
         }
+    }
+
+    @Test public void stagingHttpGateRejectsProductionBeforeTransport() throws Exception {
+        Assume.assumeTrue("Run with -PstagingBuild", SoulrendBuild.STAGING_ONLY);
+        BingoApiClient api = new BingoApiClient(new Gson(), new OkHttpClient());
+        AtomicInteger transports = new AtomicInteger();
+        // This terminal interceptor is installed AFTER the production route/origin gate.
+        // Every allowed request is satisfied here: the test never contacts a network.
+        OkHttpClient offline = api.readClient.newBuilder().addInterceptor(chain -> {
+            transports.incrementAndGet();
+            return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK")
+                .body(ResponseBody.create(MediaType.parse("application/json"), "{}")).build();
+        }).build();
+        String[] denied = {
+            BingoApiClient.CANONICAL_SITE + "/api/runelite/v1/me",
+            BingoApiClient.CANONICAL_SITE + "/api/runelite/v1/events/1/evidence",
+            "https://staging.soulrend.events.evil.test/api/runelite/v1/me"
+        };
+        for (String url : denied) {
+            try (Response ignored = offline.newCall(new Request.Builder().url(url).build()).execute()) {
+                fail("Off-origin request reached transport");
+            } catch (IOException expected) { }
+        }
+        assertEquals(0, transports.get());
+        try (Response response = offline.newCall(new Request.Builder()
+                .url(BingoApiClient.STAGING_SITE + "/api/runelite/v1/me").build()).execute()) {
+            assertEquals(200, response.code());
+        }
+        assertEquals(1, transports.get());
+        assertEquals(BingoApiClient.STAGING_SITE, api.siteLink(BingoApiClient.CANONICAL_SITE + "/events/1/"));
+        assertFalse(api.readClient.followRedirects());
+        assertFalse(api.readClient.followSslRedirects());
     }
 
     @Test public void defaultBuildRetainsExistingConfigurationIdentity() {
