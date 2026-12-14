@@ -2,6 +2,10 @@ package com.soulrend.overhaul.profile;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.Insets;
+import java.awt.LayoutManager;
+import java.awt.Rectangle;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.time.Instant;
@@ -274,9 +278,15 @@ public final class PlayerExperience {
             if (value instanceof Boolean) {
                 JCheckBox box = new JCheckBox("", (Boolean) value);
                 box.getAccessibleContext().setAccessibleName(key.label);
-                JPanel row = new JPanel(new BorderLayout(4, 0));
+                JTextArea label = text(key.label);
+                JPanel row = new JPanel(new BorderLayout(4, 0)) {
+                    @Override public Dimension getPreferredSize() {
+                        int width = Math.max(1, getWidth() - box.getPreferredSize().width - 4);
+                        return new Dimension(getWidth(), Math.max(measure(label, width), box.getPreferredSize().height));
+                    }
+                };
                 row.setOpaque(false); row.setAlignmentX(Component.LEFT_ALIGNMENT);
-                row.add(text(key.label), BorderLayout.CENTER); row.add(box, BorderLayout.EAST);
+                row.add(label, BorderLayout.CENTER); row.add(box, BorderLayout.EAST);
                 settings.add(row);
                 box.addActionListener(e -> {
                     if (row.getParent() == settings) save(key, box.isSelected(), () -> {
@@ -315,9 +325,49 @@ public final class PlayerExperience {
     private static void edt() {
         if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("EDT required");
     }
+    private static int measure(Component child, int width) {
+        Dimension old = child.getSize();
+        try {
+            child.setSize(width, child instanceof JTextArea ? Short.MAX_VALUE : old.height);
+            return child.getPreferredSize().height;
+        } finally { child.setSize(old); }
+    }
+
+    /** Local layout: measure wrapped text at actual sidebar width; never stretch rows vertically. */
+    private static final class WidthStack implements LayoutManager {
+        @Override public void addLayoutComponent(String name, Component child) { }
+        @Override public void removeLayoutComponent(Component child) { }
+        private int width(Container parent) { return parent.getWidth() > 0 ? parent.getWidth() : 225; }
+        @Override public Dimension preferredLayoutSize(Container parent) {
+            Insets in = parent.getInsets();
+            int width = width(parent), inner = Math.max(1, width - in.left - in.right);
+            int y = in.top + in.bottom;
+            for (Component child : parent.getComponents()) if (child.isVisible()) y += measure(child, inner);
+            return new Dimension(width, y);
+        }
+        @Override public Dimension minimumLayoutSize(Container parent) { return new Dimension(0, 0); }
+        @Override public void layoutContainer(Container parent) {
+            Insets in = parent.getInsets();
+            int inner = Math.max(1, parent.getWidth() - in.left - in.right), y = in.top;
+            for (Component child : parent.getComponents()) if (child.isVisible()) {
+                int height = measure(child, inner);
+                child.setBounds(in.left, y, inner, height);
+                y += height;
+            }
+        }
+    }
+    private static final class ScrollColumn extends JPanel implements Scrollable {
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 16; }
+        @Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(16, (orientation == SwingConstants.VERTICAL ? visible.height : visible.width) - 16);
+        }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+    }
     private static JPanel column() {
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        JPanel panel = new ScrollColumn();
+        panel.setLayout(new WidthStack());
         panel.setBorder(new EmptyBorder(8, 8, 8, 8));
         panel.setAlignmentX(Component.LEFT_ALIGNMENT);
         return panel;
