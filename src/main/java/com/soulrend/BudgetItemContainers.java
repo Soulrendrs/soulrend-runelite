@@ -3,7 +3,7 @@ package com.soulrend;
 import java.util.HashMap;
 import java.util.Map;
 import net.runelite.api.Client;
-import net.runelite.api.InventoryID;
+import net.runelite.api.gameval.InventoryID;
 
 /** Read-only adapter for the two real RuneLite containers; no collection when idle. */
 final class BudgetItemContainers {
@@ -12,8 +12,8 @@ final class BudgetItemContainers {
     static BudgetAttemptCapture.Sample capture(Client client, BudgetAttemptCapture attempt) {
         try {
             return attempt.sample(client.getTickCount(),
-                    counts(client, InventoryID.INVENTORY.getId()),
-                    counts(client, InventoryID.WORN.getId()));
+                    counts(client, InventoryID.INV),
+                    counts(client, InventoryID.WORN));
         } catch (RuntimeException e) {
             attempt.invalidate();
             throw e;
