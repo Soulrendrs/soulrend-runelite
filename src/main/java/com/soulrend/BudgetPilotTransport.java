@@ -77,8 +77,10 @@ final class BudgetPilotTransport {
                     npcIds[i] = ids.get(i).getAsInt();
                     if (npcIds[i] <= 0) throw new IOException("Invalid boss adapter");
                 }
-                killLabel = adapter.getAsJsonObject().get("kill_count_label").getAsString();
-                if (killLabel.isBlank() || killLabel.length() > 40) throw new IOException("Invalid boss adapter");
+                var label = adapter.getAsJsonObject().get("kill_count_label");
+                // Staging test targets (e.g. cows) have no kill-count message: an empty label.
+                killLabel = label == null || label.isJsonNull() ? "" : label.getAsString();
+                if (killLabel.length() > 40) throw new IOException("Invalid boss adapter");
             }
             choices.add(new PilotChoice(id, name + " · " + boss, npcIds, killLabel));
         }

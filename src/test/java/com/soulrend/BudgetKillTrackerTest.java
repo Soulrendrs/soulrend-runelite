@@ -43,4 +43,13 @@ public class BudgetKillTrackerTest {
     public void adapterIsRequired() {
         new BudgetKillTracker(new int[0], "Sarachnis");
     }
+
+    @Test
+    public void stagingTestTargetConfirmsOnDeathOnly() {
+        var tracker = new BudgetKillTracker(new int[] {2790}, "");
+        assertFalse(tracker.npcDied(2792, 10));
+        assertTrue(tracker.npcDied(2790, 10));
+        assertTrue(tracker.confirmed());
+        assertEquals(1, tracker.killCount());
+    }
 }

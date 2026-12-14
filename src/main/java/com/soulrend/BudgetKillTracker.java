@@ -21,7 +21,7 @@ final class BudgetKillTracker {
     private int deathNpc, deathTick = -1, count, countTick = -1;
 
     BudgetKillTracker(int[] npcIds, String label) {
-        if (npcIds == null || npcIds.length == 0 || label == null || label.isBlank())
+        if (npcIds == null || npcIds.length == 0 || label == null)
             throw new IllegalArgumentException("Boss adapter required");
         for (int id : npcIds) this.npcIds.add(id);
         this.label = label.trim();
@@ -36,7 +36,7 @@ final class BudgetKillTracker {
     }
 
     void chat(String message, int tick) {
-        if (message == null || count > 0) return;
+        if (message == null || count > 0 || label.isEmpty()) return;
         Matcher matcher = KILL_COUNT.matcher(message.trim());
         if (!matcher.matches() || !label.equalsIgnoreCase(matcher.group(1).trim())) return;
         try {
@@ -52,7 +52,9 @@ final class BudgetKillTracker {
 
     boolean died() { return deathNpc > 0; }
 
+    /** Staging test targets without a kill-count message confirm on the death alone. */
     boolean confirmed() {
+        if (label.isEmpty()) return deathNpc > 0;
         return deathNpc > 0 && count > 0 && Math.abs(countTick - deathTick) <= WINDOW_TICKS;
     }
 
@@ -61,5 +63,5 @@ final class BudgetKillTracker {
     }
 
     int npc() { return deathNpc; }
-    int killCount() { return count; }
+    int killCount() { return label.isEmpty() ? 1 : count; }
 }
