@@ -944,6 +944,8 @@ public class SoulrendPlugin extends Plugin {
 	 */
 	@Subscribe
 	void onWorldChanged(WorldChanged event) {
+		var pilot = budgetPilot;
+		if (pilot != null) pilot.abort();
 		stampWorld();
 		// Hopping between the main game and a separate save swaps the whole stat table: baseline
 		// again, or one character's levels would read as the other's level-ups.
@@ -999,6 +1001,12 @@ public class SoulrendPlugin extends Plugin {
 		for (Widget[] kids : new Widget[][]{w.getChildren(), w.getDynamicChildren(), w.getStaticChildren(), w.getNestedChildren()}) {
 			if (kids != null) for (var k : kids) walk(k, visit, seen);
 		}
+	}
+
+	@Subscribe
+	void onActorDeath(ActorDeath event) {
+		var pilot = budgetPilot;
+		if (pilot != null && event.getActor() == client.getLocalPlayer()) pilot.abort();
 	}
 
 	@Subscribe
