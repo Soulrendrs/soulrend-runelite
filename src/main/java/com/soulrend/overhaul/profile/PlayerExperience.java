@@ -20,6 +20,7 @@ import javax.swing.border.EmptyBorder;
  * the existing local configuration adapter; never infer identity or consent here.
  */
 public final class PlayerExperience {
+    private final com.soulrend.overhaul.visual.VisualTheme theme;
     public enum Verification { UNKNOWN, VERIFIED, PAUSED, OTHER_ACCOUNT, SIGNED_OUT }
     public enum Capture { UNKNOWN, INACTIVE, CLASSIC_ACTIVE, COMPETITION_ACTIVE }
     public enum Consent { UNKNOWN, NOT_REVIEWED, DECLINED, ENABLED }
@@ -128,7 +129,13 @@ public final class PlayerExperience {
     private boolean awaiting, disposed;
 
     public PlayerExperience(Settings store, Runnable reviewConsent, Runnable refreshConnection) {
+        this(store, reviewConsent, refreshConnection, com.soulrend.overhaul.visual.VisualTheme.OBSIDIAN);
+    }
+
+    public PlayerExperience(Settings store, Runnable reviewConsent, Runnable refreshConnection,
+                            com.soulrend.overhaul.visual.VisualTheme theme) {
         edt();
+        this.theme = Objects.requireNonNull(theme);
         this.store = Objects.requireNonNull(store);
         this.reviewConsent = reviewConsent;
         this.refreshConnection = refreshConnection;
@@ -241,7 +248,7 @@ public final class PlayerExperience {
         }
         action(diagnostics, "Refresh connection status", refreshConnection, true);
         for (JPanel panel : List.of(profile, awards, privacy, diagnostics)) {
-            panel.revalidate(); panel.repaint();
+            applyTheme(panel); panel.revalidate(); panel.repaint();
         }
     }
 
@@ -252,7 +259,7 @@ public final class PlayerExperience {
         reset(settings, "Settings");
         heading(settings, "General"); add(settings, "Account and server: use the existing connection controls.");
         heading(settings, "Appearance"); controls(Preference.POPUP_ANIMATIONS);
-        add(settings, "Theme, animation profile, reduced motion and compact mode await shared configuration.");
+        add(settings, "Theme, animation profile and reduced motion are in Companion appearance.");
         heading(settings, "Events"); add(settings, "Event artwork controls await shared configuration.");
         heading(settings, "Classic Bingo"); controls(Preference.CAPTURE_POPUP);
         heading(settings, "Competitions"); add(settings, "No independent competition settings are available yet.");
@@ -267,7 +274,17 @@ public final class PlayerExperience {
         heading(settings, "Advanced"); add(settings, "Connection information is in diagnostics.");
         saveStatus.setText("");
         settings.add(saveStatus);
+        applyTheme(settings);
         settings.revalidate(); settings.repaint();
+    }
+
+    private void applyTheme(Component component) {
+        component.setForeground(theme.text);
+        if (component instanceof JPanel) component.setBackground(theme.background);
+        else if (component instanceof AbstractButton || component instanceof JComboBox || component instanceof JSpinner)
+            component.setBackground(theme.raised);
+        if (component instanceof Container)
+            for (Component child : ((Container)component).getComponents()) applyTheme(child);
     }
 
     private void controls(Preference... keys) {

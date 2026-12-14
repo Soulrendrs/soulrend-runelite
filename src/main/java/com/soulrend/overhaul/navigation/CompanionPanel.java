@@ -1,6 +1,7 @@
 package com.soulrend.overhaul.navigation;
 
 import com.soulrend.overhaul.*;
+import com.soulrend.overhaul.visual.*;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
@@ -23,14 +24,17 @@ public final class CompanionPanel extends JPanel {
         final String title, message;
         State(String title, String message) { this.title = title; this.message = message; }
     }
-    private static final Color BG = new Color(0x16171C), SURFACE = new Color(0x202127),
-        GOLD = new Color(0xD4AF69), TEXT = new Color(0xF1EEE8), MUTED = new Color(0xB4B1BC);
+    private final Color BG, SURFACE, GOLD, TEXT, MUTED;
+    private final VisualComponents visuals;
+    private final VisualMotion.Profile motion;
+    private final boolean reducedMotion;
+    private RevealPanel reveal;
     private final EventActions actions;
     private final EventRendererRegistry registry;
-    private final JPanel body = column(BG), account = column(SURFACE), list = column(BG);
-    private final JScrollPane scroll = new JScrollPane(list);
-    private JTextArea connection = wrap("Disconnected", MUTED);
-    private final JPanel connectionRow = column(BG);
+    private final JPanel body, account, list;
+    private final JScrollPane scroll;
+    private JTextArea connection;
+    private final JPanel connectionRow;
     private final JButton inbox, refresh;
     private final JPanel tabs = new JPanel(new GridLayout(1, 3, 3, 0));
     private final Map<EventKey, EventDescriptor> rows = new LinkedHashMap<>();
@@ -50,8 +54,23 @@ public final class CompanionPanel extends JPanel {
     public CompanionPanel(EventActions actions, EventRendererRegistry registry, JComponent activity,
                           JComponent profile, Runnable onRefresh, Runnable onInbox, Runnable onSettings,
                           Runnable onAccount) {
+        this(actions, registry, activity, profile, onRefresh, onInbox, onSettings, onAccount,
+            VisualTheme.OBSIDIAN, VisualMotion.Profile.BALANCED, true);
+    }
+    public CompanionPanel(EventActions actions, EventRendererRegistry registry, JComponent activity,
+                          JComponent profile, Runnable onRefresh, Runnable onInbox, Runnable onSettings,
+                          Runnable onAccount, VisualTheme theme, VisualMotion.Profile motion, boolean reducedMotion) {
         super(new BorderLayout(0, 6));
         edt();
+        BG = theme.background; SURFACE = theme.surface; GOLD = theme.gold; TEXT = theme.text; MUTED = theme.muted;
+        this.motion = Objects.requireNonNull(motion); this.reducedMotion = reducedMotion;
+        Font font = UIManager.getFont("Label.font");
+        if (font == null) font = new Font(Font.DIALOG, Font.PLAIN, 12);
+        visuals = new VisualComponents(theme, new VisualTheme.Fonts(font, font.deriveFont(11f), font.deriveFont(Font.BOLD)));
+        body = new JPanel(new BorderLayout()); body.setBackground(BG);
+        account = column(SURFACE); list = visuals.stack();
+        scroll = new JScrollPane(list); connection = wrap("Disconnected", MUTED);
+        connectionRow = column(BG);
         this.actions = Objects.requireNonNull(actions); this.registry = Objects.requireNonNull(registry);
         this.activity = Objects.requireNonNull(activity); this.profile = Objects.requireNonNull(profile);
         setBackground(BG); setBorder(new EmptyBorder(6, 6, 6, 6));
@@ -176,9 +195,16 @@ public final class CompanionPanel extends JPanel {
         if (feedback.containsKey(row.key())) card.add(wrap(feedback.get(row.key()), MUTED));
         Optional<EventRenderer.Factory> factory = registry.find(row);
         if (factory.isPresent()) {
-            if (renderer == null) { renderer = factory.get().create(row, actions); renderer.onVisibilityChanged(visible); }
-            else renderer.update(row);
-            renderedDescriptor = row; list.add(renderer.component());
+            if (renderer == null) {
+                renderer = factory.get().create(row, actions);
+                renderer.onVisibilityChanged(visible);
+                reveal = new RevealPanel(renderer.component(), RevealPanel.Transition.FADE, motion, reducedMotion, false);
+                RevealPanel opening = reveal;
+                SwingUtilities.invokeLater(() -> {
+                    if (!disposed && reveal == opening && visible) opening.showContent(true);
+                });
+            } else renderer.update(row);
+            renderedDescriptor = row; list.add(reveal);
         } else card.add(wrap("Detailed view unavailable. Event actions require server authorization.", MUTED));
     }
     private void register(EventKey key) {
@@ -212,19 +238,30 @@ public final class CompanionPanel extends JPanel {
     }
     public void setCompanionVisible(boolean value) { edt(); visible = value; if (renderer != null) renderer.onVisibilityChanged(value); }
     public void dispose() { edt(); if (disposed) return; clearIdentity(); disposed = true; releaseRenderer(); removeAll(); }
-    private void releaseRenderer() { if (renderer != null) { renderer.onVisibilityChanged(false); renderer.dispose(); renderer = null; renderedDescriptor = null; } }
+    private void releaseRenderer() {
+        if (renderer != null) {
+            if (reveal != null) { reveal.close(); reveal = null; }
+            renderer.onVisibilityChanged(false); renderer.dispose(); renderer = null; renderedDescriptor = null;
+        }
+    }
     private static void edt() { if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("EDT required"); }
     private static String type(EventKey key) { return EventKey.CLASSIC_BINGO.equals(key.type()) ? "Classic Bingo" : EventKey.LOWER_THE_BETTER.equals(key.type()) ? "Lower the Better" : "Other event"; }
     private static String readable(Enum<?> value) { String s = value.name().toLowerCase(Locale.ROOT).replace('_', ' '); return Character.toUpperCase(s.charAt(0)) + s.substring(1); }
     private static JPanel column(Color color) { JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setBackground(color); p.setAlignmentX(LEFT_ALIGNMENT); return p; }
     private static JLabel label(String value, Color color) { JLabel l = new JLabel(); l.putClientProperty("html.disable", Boolean.TRUE); l.setText(value); l.setForeground(color); l.setAlignmentX(LEFT_ALIGNMENT); return l; }
-    private static JTextArea wrap(String value, Color color) { return wrap(value, color, false); }
-    private static JTextArea wrap(String value, Color color, boolean bold) {
-        JTextArea t = new JTextArea(value, 0, 12); t.setBorder(null); t.setFont(UIManager.getFont("Label.font").deriveFont(bold ? Font.BOLD : Font.PLAIN)); t.setEditable(false); t.setOpaque(false); t.setForeground(color); t.setLineWrap(true); t.setWrapStyleWord(true); t.setFocusable(false); t.setAlignmentX(LEFT_ALIGNMENT);
-        t.setSize(138, Short.MAX_VALUE); Dimension d = t.getPreferredSize(); t.setPreferredSize(new Dimension(138, d.height)); t.setMaximumSize(new Dimension(Integer.MAX_VALUE, d.height)); return t;
+    private JTextArea wrap(String value, Color color) { return wrap(value, color, false); }
+    private JTextArea wrap(String value, Color color, boolean bold) {
+        JTextArea text = visuals.body(value);
+        text.setForeground(color);
+        if (bold) text.setFont(text.getFont().deriveFont(Font.BOLD));
+        return text;
     }
-    private static JPanel card(String title, String subtitle) { JPanel p = new JPanel() { @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); } }; p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setBackground(SURFACE); p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 2, 0, 0, GOLD), new EmptyBorder(8, 6, 8, 8))); p.setAlignmentX(LEFT_ALIGNMENT); p.add(wrap(title, TEXT, true)); p.add(Box.createVerticalStrut(3)); p.add(wrap(subtitle, MUTED));  return p; }
-    private static final class HeaderIcon implements Icon {
+    private JPanel card(String title, String subtitle) {
+        JPanel p = visuals.card();
+        p.add(wrap(title, TEXT, true)); p.add(Box.createVerticalStrut(3)); p.add(wrap(subtitle, MUTED));
+        return p;
+    }
+    private final class HeaderIcon implements Icon {
         final int kind; final boolean unread;
         HeaderIcon(int kind, boolean unread) { this.kind = kind; this.unread = unread; }
         public int getIconWidth() { return 18; }
@@ -240,5 +277,9 @@ public final class CompanionPanel extends JPanel {
             } finally { g.dispose(); }
         }
     }
-    private static JButton button(String text, String description, Runnable action) { JButton b = new JButton(text); b.putClientProperty("html.disable", Boolean.TRUE); b.setMargin(new Insets(4, 4, 4, 4)); b.setBackground(new Color(0x292B33)); b.setForeground(TEXT); b.setAlignmentX(LEFT_ALIGNMENT); b.setToolTipText(description); b.getAccessibleContext().setAccessibleName(description); b.addActionListener(e -> action.run()); return b; }
+    private JButton button(String text, String description, Runnable action) {
+        JButton b = visuals.button(text, action);
+        b.setToolTipText(description); b.getAccessibleContext().setAccessibleName(description);
+        return b;
+    }
 }

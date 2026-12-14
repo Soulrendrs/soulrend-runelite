@@ -1,6 +1,7 @@
 package com.soulrend.overhaul.notifications;
 
 import com.soulrend.overhaul.EventKey;
+import com.soulrend.overhaul.visual.VisualTheme;
 import java.awt.*;
 import java.awt.font.LineBreakMeasurer;
 import java.awt.font.TextAttribute;
@@ -13,8 +14,7 @@ import javax.swing.*;
 
 /** EDT-owned, snapshot-fed activity centre. No polling, timers or server calls. */
 public final class ActivityPanel extends JPanel {
-    private static final Color BACK = new Color(0x16171C), TEXT = new Color(0xF1EEE8),
-            SURFACE = new Color(0x202127), SELECTED = new Color(0x3B3D46);
+    private final Color BACK, TEXT, SURFACE, SELECTED;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd MMM HH:mm:ss");
     private final JComboBox<Object> event = new JComboBox<>(), type = new JComboBox<>(),
             kind = new JComboBox<>(), status = new JComboBox<>();
@@ -22,8 +22,11 @@ public final class ActivityPanel extends JPanel {
     private List<EventActivity> data = Collections.emptyList();
     private boolean updating;
 
-    public ActivityPanel() {
+    public ActivityPanel() { this(VisualTheme.OBSIDIAN); }
+
+    public ActivityPanel(VisualTheme theme) {
         requireEdt();
+        BACK = theme.background; TEXT = theme.text; SURFACE = theme.surface; SELECTED = theme.border;
         setLayout(new BorderLayout(0, 8));
         setBackground(BACK);
         JPanel filters = new JPanel(new GridLayout(4, 1, 0, 4));
@@ -141,7 +144,7 @@ public final class ActivityPanel extends JPanel {
         rows.repaint();
     }
 
-    private static JTextArea text(String value) {
+    private JTextArea text(String value) {
         JTextArea area = new JTextArea(value) {
             @Override public Dimension getPreferredSize() {
                 // GridBagLayout asks for preferred height before assigning the new row width.
