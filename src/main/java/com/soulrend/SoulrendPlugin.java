@@ -52,10 +52,10 @@ import java.util.regex.*;
 @Slf4j
 @PluginDescriptor(
 		name = "Soulrend",
-		description = "Soulrend event companion. Connects to soulrend.events and shares linked character data, activity and enabled screenshot uploads.",
+		description = "Soulrend event companion. Connects to " + SoulrendBuild.SITE_HOST + " and shares linked character data, activity and enabled screenshot uploads.",
 		tags = {"soulrend", "bingo", "overlay", "drops", "loot", "clan", "event"},
 		// Required by getPluginDirectory(), which throws without it — the directory is named after it.
-		internalName = "soulrend-bingo"
+		internalName = SoulrendBuild.INTERNAL_NAME
 )
 
 public class SoulrendPlugin extends Plugin {
@@ -658,11 +658,11 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 	String cfgGet(String key) {
-		return configManager.getConfiguration("soulrendbingo", key);
+		return configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, key);
 	}
 
 	void cfgSet(String key, String value) {
-		configManager.setConfiguration("soulrendbingo", key, value);
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, key, value);
 	}
 
 	/**
@@ -858,7 +858,7 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onConfigChanged(ConfigChanged event) {
-		if (!"soulrendbingo".equals(event.getGroup())) return;
+		if (!SoulrendBuild.CONFIG_GROUP.equals(event.getGroup())) return;
 		var key = event.getKey();
 		if ("server".equals(key) || "playerToken".equals(key)) {
 			var pilot = budgetPilot;
@@ -871,7 +871,7 @@ public class SoulrendPlugin extends Plugin {
 		// token re-enters here as a "playerToken" change, which resets the rest.
 		if ("server".equals(key) && !Objects.equals(event.getOldValue(), event.getNewValue())
 			&& !config.playerToken().isEmpty()) {
-			configManager.unsetConfiguration("soulrendbingo", "playerToken");
+			configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken");
 		}
 		if ("playerToken".equals(key) || "automaticEvidence".equals(key) || EvidenceConsent.KEY.equals(key)) {
             pendingPet = null;
@@ -1874,7 +1874,9 @@ public class SoulrendPlugin extends Plugin {
 
 	void configureApiClient() {
 		// A -Dsoulrend.site dev override wins; otherwise the Server setting picks the site.
-		if (System.getProperty("soulrend.site", System.getenv("SOULREND_SITE")) == null) {
+		if (SoulrendBuild.STAGING_ONLY) {
+			BingoApiClient.useDevSite(BingoApiClient.STAGING_SITE);
+		} else if (System.getProperty("soulrend.site", System.getenv("SOULREND_SITE")) == null) {
 			BingoApiClient.useDevSite(config.server() == null ? BingoApiClient.CANONICAL_SITE : config.server().url);
 		}
 		apiClient.configure(config.playerToken());
