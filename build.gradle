@@ -56,7 +56,7 @@ tasks.register('runClient', JavaExec) {
     // RuneLite refuses to start without -ea; its GPU plugin's ModelUploader assertion crashes a dev
     // client, so assertions stay on everywhere but there.
     jvmArgs = ['-ea', '-da:net.runelite.client.plugins.gpu...']
-    // ./gradlew runClient -Dsoulrend.site=https://beta.soulrend.events — hand it on to the client's JVM
+    // ./gradlew -PstagingBuild runClient — any explicit site override must be the staging origin.
     // (a -D on the gradle line only reaches gradle's own). SOULREND_SITE in the environment works too.
     if (System.getProperty('soulrend.site')) {
         systemProperty 'soulrend.site', System.getProperty('soulrend.site')
@@ -65,7 +65,7 @@ tasks.register('runClient', JavaExec) {
     if (project.hasProperty('experimentalObjectives')) {
         systemProperty 'soulrend.experimentalObjectives', project.property('experimentalObjectives').toString() != 'false' ? 'true' : 'false'
     }
-    // A second account side by side: ./gradlew runClient -Prlhome=$HOME/rl-b
+    // A second account side by side: ./gradlew -PstagingBuild runClient -Prlhome=$HOME/rl-b
     // RuneLite reads ${user.home}/.runelite (config + credentials.properties), so a home holding
     // account B's credentials logs that client into B, with its own settings and Soulrend token.
     if (project.hasProperty('rlhome')) {
