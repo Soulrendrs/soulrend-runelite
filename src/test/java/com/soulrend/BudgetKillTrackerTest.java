@@ -52,4 +52,8 @@ public class BudgetKillTrackerTest {
         assertTrue(tracker.confirmed());
         assertEquals(1, tracker.killCount());
     }
+    @Test
+    public void staleMalformedAndAmbiguousSignals() {
+        BudgetKillTrackerChecks.run();
+    }
 }
