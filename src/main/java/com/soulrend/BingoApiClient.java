@@ -131,11 +131,11 @@ public class BingoApiClient {
 		return path.matches("/api/runelite/v1/events/[1-9][0-9]*/evidence") && (get || post);
 	}
 
-	/** Explicit staging origin and exact capture path; never production or arbitrary dev hosts. */
+	/** Explicit staging origin and exact pilot routes. */
     static boolean stagingBudgetRequestAllowed(HttpUrl url, String method) {
         return STAGING_SITE.equals(site()) && allowedOrigin(url, HttpUrl.parse(STAGING_SITE))
             && "POST".equals(method) && url.query() == null
-            && url.encodedPath().matches("/api/runelite/v1/lower-the-better/pilots/[1-9][0-9]*/capture");
+            && url.encodedPath().matches("/api/runelite/v1/lower-the-better/pilots/(?:discover|[1-9][0-9]*/capture)");
     }
 
 	static boolean productionMode() { return knownSite(); }

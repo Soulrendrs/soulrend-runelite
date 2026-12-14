@@ -16,13 +16,25 @@ import okhttp3.RequestBody;
  */
 final class BudgetPilotTransport {
     private final BingoApiClient api;
-    private final int pilotId;
+    private final String route;
     private final String token, character, accountHash;
 
     BudgetPilotTransport(BingoApiClient api, int pilotId) {
-        this.api = Objects.requireNonNull(api);
+        this(api, captureRoute(pilotId));
+    }
+
+    private static String captureRoute(int pilotId) {
         if (pilotId <= 0) throw new IllegalArgumentException("Invalid pilot ID");
-        this.pilotId = pilotId;
+        return pilotId + "/capture";
+    }
+
+    static BudgetPilotTransport discovery(BingoApiClient api) {
+        return new BudgetPilotTransport(api, "discover");
+    }
+
+    private BudgetPilotTransport(BingoApiClient api, String route) {
+        this.api = Objects.requireNonNull(api);
+        this.route = route;
         token = api.playerToken;
         character = api.getCurrentRsn();
         accountHash = api.getAccountHash();
@@ -41,6 +53,35 @@ final class BudgetPilotTransport {
 
     JsonObject activate() throws IOException { return request("activate", Map.of()); }
     JsonObject begin() throws IOException { return request("begin", Map.of()); }
+
+    List<PilotChoice> discover() throws IOException {
+        var choices = new ArrayList<PilotChoice>();
+        var pilots = request("discover", Map.of()).getAsJsonArray("pilots");
+        if (pilots == null || pilots.size() > 50) throw new IOException("Invalid pilot list");
+        for (var entry : pilots) {
+            var pilot = entry.getAsJsonObject();
+            int id = pilot.get("pilot_id").getAsInt();
+            String name = pilot.get("name").getAsString();
+            String boss = pilot.get("boss").getAsString();
+            if (id <= 0 || !Rsn.same(character, pilot.get("character").getAsString())) {
+                throw new IOException("Invalid pilot choice");
+            }
+            choices.add(new PilotChoice(id, "Pilot · " + name + " · " + boss));
+        }
+        return List.copyOf(choices);
+    }
+
+    static final class PilotChoice {
+        final int id;
+        private final String label;
+
+        private PilotChoice(int id, String label) {
+            this.id = id;
+            this.label = label;
+        }
+
+        @Override public String toString() { return label; }
+    }
 
     JsonObject append(int attemptId, List<BudgetAttemptCapture.Sample> samples) throws IOException {
         if (attemptId <= 0 || samples == null || samples.isEmpty() || samples.size() > 10)
@@ -67,7 +108,7 @@ final class BudgetPilotTransport {
         Map<String, Object> payload = new LinkedHashMap<>(fields);
         payload.put("action", action);
         payload.put("character", character);
-        var url = BingoApiClient.STAGING_SITE + "/api/runelite/v1/lower-the-better/pilots/" + pilotId + "/capture";
+        var url = BingoApiClient.STAGING_SITE + "/api/runelite/v1/lower-the-better/pilots/" + route;
         var request = BingoApiClient.plainRequest(url)
             .header("Authorization", "Bearer " + token)
             .post(RequestBody.create(BingoApiClient.JSON, api.gson.toJson(payload)));

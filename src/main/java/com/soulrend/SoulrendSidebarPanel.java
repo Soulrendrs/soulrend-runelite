@@ -321,21 +321,48 @@ public class SoulrendSidebarPanel extends PluginPanel {
             if (selection == 0) pilot.seal();
             else if (selection == 1) pilot.abort();
         } else {
-            String id = JOptionPane.showInputDialog(this,
-                "Enter the staging pilot ID supplied by staff. Starting sends inventory and worn equipment item IDs, quantities, game ticks, character name and your IP address to staging.soulrend.events until you seal or abort. No screenshots or chat. This is not a ranked attempt.");
-            if (id == null) return;
-            try {
-                int value = Integer.parseInt(id.trim());
-                if (value <= 0) throw new NumberFormatException();
-                int consent = JOptionPane.showConfirmDialog(this,
-                    "Start the timed staging capture now?", "Lower the Better · Staging",
-                    JOptionPane.OK_CANCEL_OPTION);
-                if (consent == JOptionPane.OK_OPTION) pilot.start(value);
-            } catch (NumberFormatException e) {
-                JOptionPane.showMessageDialog(this, "Enter a positive pilot ID.");
-            }
+            chooseBudgetPilot(pilot);
         }
         refreshBudgetPilot();
+    }
+
+    private void chooseBudgetPilot(BudgetPilotController pilot) {
+        try {
+            var discovery = BudgetPilotTransport.discovery(api);
+            budgetPilotButton.setEnabled(false);
+            api.interactiveExecutor().execute(() -> {
+                List<BudgetPilotTransport.PilotChoice> choices;
+                try {
+                    choices = discovery.discover();
+                } catch (Exception e) {
+                    invokeLater(() -> {
+                        budgetPilotButton.setEnabled(true);
+                        if (discovery.sameIdentity() && isShowing()) {
+                            JOptionPane.showMessageDialog(this, "Could not load staging pilots.");
+                        }
+                    });
+                    return;
+                }
+                invokeLater(() -> {
+                    budgetPilotButton.setEnabled(true);
+                    if (!discovery.sameIdentity() || !isShowing()) return;
+                    if (choices.isEmpty()) {
+                        JOptionPane.showMessageDialog(this, "No active pilots for this character and device.");
+                        return;
+                    }
+                    var choice = (BudgetPilotTransport.PilotChoice) JOptionPane.showInputDialog(this,
+                        "Starting sends inventory and worn equipment IDs, quantities, game ticks, character name and your IP address to staging.soulrend.events until you seal or abort. No screenshots or chat are sent. The capture is unranked.",
+                        "Lower the Better · Staging", JOptionPane.PLAIN_MESSAGE, null,
+                        choices.toArray(), choices.get(0));
+                    if (choice != null && discovery.sameIdentity()
+                            && data.fromPlugin(p -> p.budgetPilot, null) == pilot) pilot.start(choice.id);
+                    refreshBudgetPilot();
+                });
+            });
+        } catch (RuntimeException e) {
+            budgetPilotButton.setEnabled(true);
+            JOptionPane.showMessageDialog(this, "Sign into staging on a linked character and try again.");
+        }
     }
 
 	// ---- Device sign-in (DeviceSignIn) ------------------------------------------------------
