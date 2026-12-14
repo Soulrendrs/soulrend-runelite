@@ -867,6 +867,10 @@ public class SoulrendPlugin extends Plugin {
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
+        if ("companionPreview".equals(key)) {
+            if (sidebarPanel != null) invokeLater(() -> sidebarPanel.refresh(true));
+            return;
+        }
 		// A token belongs to the site that issued it: switching Server signs out locally. Setting the
 		// token re-enters here as a "playerToken" change, which resets the rest.
 		if ("server".equals(key) && !Objects.equals(event.getOldValue(), event.getNewValue())
