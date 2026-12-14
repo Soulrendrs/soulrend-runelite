@@ -39,6 +39,11 @@ public interface SoulrendConfig extends Config {
 		return "";
 	}
 
+	@ConfigItem(keyName = "companionPreview", name = "Event companion preview", position = 3,
+        hidden = !SoulrendBuild.STAGING_ONLY,
+        description = "Try the unified event sidebar in the isolated development build. Existing bingo controls remain available.")
+    default boolean companionPreview() { return false; }
+
 	// ---- Bingo ----
 
 	@ConfigItem(
