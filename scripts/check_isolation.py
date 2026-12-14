@@ -26,8 +26,20 @@ license = file("LICENSE")
 ensure("plugins=com.soulrend.SoulrendPlugin" in manifest, "Plugin Hub entry class")
 ensure("displayName=Soulrend\n" in manifest, "Plugin Hub displayName")
 ensure('name = "Soulrend",' in plugin, "RuneLite sidebar plugin descriptor name")
-ensure('internalName = "soulrend-bingo"' in plugin, "RuneLite internal name")
-ensure('@ConfigGroup("soulrendbingo")' in config, "unique config group")
+ensure('internalName = SoulrendBuild.INTERNAL_NAME' in plugin, "RuneLite internal name")
+ensure('@ConfigGroup(SoulrendBuild.CONFIG_GROUP)' in config, "unique config group")
+normal_build = file("src/main/java/com/soulrend/SoulrendBuild.java")
+staging_build = file("src/staging/java/SoulrendBuild.java")
+for source, locked, group, name, host in (
+    (normal_build, "false", "soulrendbingo", "soulrend-bingo", "soulrend.events"),
+    (staging_build, "true", "soulrendbingo-staging", "soulrend-bingo-staging", "staging.soulrend.events"),
+):
+    ensure(f"STAGING_ONLY = {locked};" in source, "immutable build environment")
+    ensure(f'CONFIG_GROUP = "{group}";' in source, "isolated config identity")
+    ensure(f'INTERNAL_NAME = "{name}";' in source, "isolated disk identity")
+    ensure(f'SITE_HOST = "{host}";' in source, "build disclosure host")
+ensure('SoulrendBuild.STAGING_ONLY ? STAGING_SITE : site' in api, "staging origin is locked")
+ensure('SoulrendBuild.STAGING_ONLY && !STAGING_SITE.equals(url)' in api, "staging rejects foreign site override")
 ensure('CANONICAL_SITE = "https://soulrend.events"' in api, "fixed Soulrend destination")
 ensure("BSD 2-Clause License" in license and "Copyright (c) 2026, AhmedFathy2001" in license, "upstream BSD copyright")
 ensure(not (ROOT / "scripts/import_anvil.py").exists(), "retired upstream importer must not return")
