@@ -41,6 +41,14 @@ public final class ActivityPanel extends JPanel {
     }
 
     private void addFilter(JPanel filters, JComboBox<Object> box, String label) {
+        box.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value,
+                    int index, boolean selected, boolean focus) {
+                // Treat server-provided names as plain text; Swing HTML can load external images.
+                putClientProperty("html.disable", Boolean.TRUE);
+                return super.getListCellRendererComponent(list, value, index, selected, focus);
+            }
+        });
         box.addItem(label);
         box.setToolTipText(label);
         box.getAccessibleContext().setAccessibleName(label);

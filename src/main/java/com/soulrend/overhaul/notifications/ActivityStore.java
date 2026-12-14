@@ -23,6 +23,7 @@ public final class ActivityStore {
     private Scope scope;
     private boolean ready, enabled, competitionFeedback, saturated;
     private final Set<Identity> seen = new HashSet<>();
+    private final Map<Identity, EventActivity> latest = new HashMap<>();
     private final Deque<EventActivity> history = new ArrayDeque<>();
     private final Deque<EventActivity> queue = new ArrayDeque<>();
 
@@ -52,6 +53,7 @@ public final class ActivityStore {
         ready = false;
         saturated = false;
         seen.clear();
+        latest.clear();
         history.clear();
         queue.clear();
     }
@@ -131,12 +133,24 @@ public final class ActivityStore {
     }
 
     private void remember(EventActivity a) {
+        latest.put(new Identity(a.event, a.subject), a);
         if (history.size() == HISTORY_LIMIT) history.removeLast();
         history.addFirst(a);
     }
 
+    /** Recheck before every visible frame or sound; a superseded card fails closed. */
+    public synchronized boolean isCurrent(Scope expected, EventActivity activity) {
+        return expected != null && expected == scope && ready && !saturated && activity != null
+                && latest.get(new Identity(activity.event, activity.subject)) == activity;
+    }
+
     public synchronized EventActivity poll(Scope expected) {
-        return expected != null && expected == scope && ready && !saturated ? queue.pollFirst() : null;
+        if (expected == null || expected != scope || !ready || saturated) return null;
+        while (!queue.isEmpty()) {
+            EventActivity next = queue.removeFirst();
+            if (isCurrent(expected, next)) return next;
+        }
+        return null;
     }
 
     public synchronized List<EventActivity> snapshot(Scope expected) {

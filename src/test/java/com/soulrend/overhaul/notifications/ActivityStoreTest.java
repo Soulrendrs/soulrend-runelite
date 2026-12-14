@@ -66,7 +66,9 @@ public class ActivityStoreTest {
         assertTrue(complete.achievement());
         store.accept(scope, complete);
         EventActivity invalid = item(BINGO, "invalid", EventActivity.Kind.OBJECTIVE_COMPLETED, EventActivity.Status.INVALIDATED);
+        assertTrue(store.isCurrent(scope, complete));
         store.accept(scope, invalid);
+        assertFalse(store.isCurrent(scope, complete));
         assertSame(invalid, store.poll(scope));
         assertNull(store.poll(scope));
         assertFalse(invalid.achievement());
@@ -81,7 +83,9 @@ public class ActivityStoreTest {
         ActivityStore store = new ActivityStore();
         ActivityStore.Scope scope = start(store, false);
         for (int i = 0; i < ActivityStore.DEDUP_LIMIT; i++)
-            store.accept(scope, item(BINGO, "n" + i, EventActivity.Kind.EVENT_STARTED, EventActivity.Status.CONFIRMED));
+            store.accept(scope, new EventActivity(BINGO, "Event", "n" + i, "subject" + i,
+                    EventActivity.Kind.EVENT_STARTED, EventActivity.Status.CONFIRMED,
+                    Instant.EPOCH, "Update", "", -1));
         int count = 0;
         while (store.poll(scope) != null) count++;
         assertEquals(ActivityStore.QUEUE_LIMIT, count);
