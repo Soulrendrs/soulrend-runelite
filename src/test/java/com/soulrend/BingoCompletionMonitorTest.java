@@ -116,6 +116,24 @@ public class BingoCompletionMonitorTest {
     }
 
     @Test
+    public void progressAfterResetToZeroIsAnnouncedButOldReceiptsStaySilent() {
+        var monitor = new BingoCompletionMonitor(null);
+        var first = feed(10);
+        monitor.observe(5, first);
+        first.progress = List.of(progress(7, 100, 3));
+        monitor.observeProgress(5, first);
+        first.progress = List.of();
+        assertTrue(monitor.observeProgress(5, first).isEmpty());
+        first.progress = List.of(progress(7, 100, 3));
+        assertTrue(monitor.observeProgress(5, first).isEmpty());
+        first.progress = List.of();
+        monitor.observeProgress(5, first);
+        var fresh = progress(7, 102, 1);
+        first.progress = List.of(fresh);
+        assertEquals(List.of(fresh), monitor.observeProgress(5, first));
+    }
+
+    @Test
     public void teamChangeDoesNotRetainOldUploadedCompletion() {
         var monitor = new BingoCompletionMonitor(null);
         monitor.observe(5, feed(10));

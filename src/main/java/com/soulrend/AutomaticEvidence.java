@@ -310,6 +310,12 @@ final class AutomaticEvidence {
                     if (plugin.tileTracker != null && plugin.tileTracker.tracks(proof.tileId)) changedPins.add(proof.tileId);
                     held--;
                 }
+                if (status == 409) {
+                    // The team's uploads are paused for now (site sends 409 uploads_paused).
+                    // Keep every queued capture and try again later (issue #106).
+                    uploadRetryAfter = System.currentTimeMillis() + 120_000L;
+                    break;
+                }
                 if (status == 401 || status == 403 || status == 429 || status >= 500) {
                     uploadRetryAfter = System.currentTimeMillis() + 60_000L;
                     break;
