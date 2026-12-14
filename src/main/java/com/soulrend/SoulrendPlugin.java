@@ -86,6 +86,7 @@ public class SoulrendPlugin extends Plugin {
 	SoulrendSidebarPanel sidebarPanel;
 
 	NavigationButton sidebarNavButton;
+	volatile BudgetPilotController budgetPilot;
 
 	@Inject
 	BingoClogBannerOverlay clogBanner;
@@ -513,6 +514,7 @@ public class SoulrendPlugin extends Plugin {
 	/** Identity has been stamped for the current login; reset on logout or credential changes. */
 	volatile boolean identityStamped;
 	protected void startUp() {
+		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor());
 		// A capture cut short by the last shutdown must not keep every overlay hidden.
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
@@ -675,6 +677,9 @@ public class SoulrendPlugin extends Plugin {
 
 
 	protected void shutDown() {
+		var pilot = budgetPilot;
+		budgetPilot = null;
+		if (pilot != null) pilot.abort();
 		bingoCompletions.clear();
 		automaticEvidence.clear();
 		npcKillEvidenceSignals.clear();
@@ -855,6 +860,10 @@ public class SoulrendPlugin extends Plugin {
 	void onConfigChanged(ConfigChanged event) {
 		if (!"soulrendbingo".equals(event.getGroup())) return;
 		var key = event.getKey();
+		if ("server".equals(key) || "playerToken".equals(key)) {
+			var pilot = budgetPilot;
+			if (pilot != null) pilot.abort();
+		}
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
@@ -994,6 +1003,8 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onGameTick(GameTick event) {
+		var pilot = budgetPilot;
+		if (pilot != null && loggedIn()) pilot.tick(client);
 		automaticEvidence.finishCombatTick(client.getTickCount());
 		automaticEvidence.finishDuplicateTick(client.getTickCount());
 		automaticEvidence.checkTrackingHealth();
@@ -1072,6 +1083,8 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onGameStateChanged(GameStateChanged event) {
+		var pilot = budgetPilot;
+		if (pilot != null && event.getGameState() != GameState.LOGGED_IN) pilot.abort();
 		// Game-value counters: a loading zone pauses reads (same account, values persist); leaving the
 		// session forgets the baselines — the next account's balances are not this one's.
 		var gs = event.getGameState();
