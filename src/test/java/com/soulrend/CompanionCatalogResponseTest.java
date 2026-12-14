@@ -16,7 +16,7 @@ public class CompanionCatalogResponseTest {
     }
     private static String catalog(String state, String rows) {
         return "{\"companion_schema\":1,\"companion_state\":\""+state+"\",\"companion_truncated\":false,"
-            +"\"username\":\"fixture\",\"companion_events\":["+rows+"]}";
+            +"\"username\":\"fixture\",\"companion_activity\":[],\"companion_events\":["+rows+"]}";
     }
     @Test public void typedIdentityAndAllowedActions() {
         var result = CompanionCatalogResponse.parse(200, catalog("available",
