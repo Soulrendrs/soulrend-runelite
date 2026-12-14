@@ -869,6 +869,10 @@ public class SoulrendPlugin extends Plugin {
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
+        if (Set.of("companionTheme", "companionMotion", "companionReducedMotion").contains(key)) {
+            if (sidebarPanel != null) invokeLater(sidebarPanel::companionPreferencesChanged);
+            return;
+        }
         if ("companionPreview".equals(key)) {
             if (sidebarPanel != null) invokeLater(() -> sidebarPanel.refresh(true));
             return;

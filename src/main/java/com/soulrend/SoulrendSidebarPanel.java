@@ -61,6 +61,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     final JButton companionBack = new JButton("Back to events");
     CompanionSidebarSession companionSession;
     private boolean legacyChoice;
+    private boolean companionPreferencesPending;
     private int pendingCompanionClassicId;
     final JButton budgetPilotButton = new JButton("Lower the Better");
     final JLabel budgetPilotStatus = small("", MUTED);
@@ -1643,7 +1644,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
     void liveBingoRefresh() {
         if (!onScreen) return;
-        if (companionSession != null) { refresh(true); return; }
+        if (companionSession != null) { refresh(false); return; }
         if (reading) {
             liveReadPending = true;
             return;
@@ -1655,6 +1656,18 @@ public class SoulrendSidebarPanel extends PluginPanel {
     boolean companionPreviewEnabled() {
         return SoulrendBuild.STAGING_ONLY && configManager != null
             && "true".equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionPreview"));
+    }
+
+    void companionPreferencesChanged() {
+        if (!onScreen || companionSession == null || companionPreferencesPending) return;
+        companionPreferencesPending = true;
+        invokeLater(() -> {
+            companionPreferencesPending = false;
+            if (onScreen && companionSession != null) {
+                closeCompanion();
+                refresh(true);
+            }
+        });
     }
 
     private boolean canMountCompanion(String token, String character) {

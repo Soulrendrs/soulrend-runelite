@@ -44,6 +44,22 @@ public interface SoulrendConfig extends Config {
         description = "Try the unified event sidebar in the isolated development build. Existing bingo controls remain available.")
     default boolean companionPreview() { return false; }
 
+    @ConfigItem(keyName = "companionTheme", name = "Companion theme", position = 4,
+        hidden = !SoulrendBuild.STAGING_ONLY, description = "Colour palette for the event companion.")
+    default com.soulrend.overhaul.visual.VisualTheme companionTheme() {
+        return com.soulrend.overhaul.visual.VisualTheme.OBSIDIAN;
+    }
+
+    @ConfigItem(keyName = "companionMotion", name = "Companion animations", position = 5,
+        hidden = !SoulrendBuild.STAGING_ONLY, description = "Finite native sidebar animation profile.")
+    default com.soulrend.overhaul.visual.VisualMotion.Profile companionMotion() {
+        return com.soulrend.overhaul.visual.VisualMotion.Profile.BALANCED;
+    }
+
+    @ConfigItem(keyName = "companionReducedMotion", name = "Reduce companion motion", position = 6,
+        hidden = !SoulrendBuild.STAGING_ONLY, description = "Disable optional companion transitions.")
+    default boolean companionReducedMotion() { return true; }
+
 	// ---- Bingo ----
 
 	@ConfigItem(

@@ -7,6 +7,7 @@ import com.soulrend.overhaul.notifications.EventActivity;
 import com.soulrend.overhaul.profile.PlayerExperience;
 import com.soulrend.overhaul.visual.VisualComponents;
 import com.soulrend.overhaul.visual.VisualTheme;
+import com.soulrend.overhaul.visual.VisualMotion;
 import net.runelite.client.util.LinkBrowser;
 
 import javax.swing.*;
@@ -25,7 +26,10 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     private final BingoApiClient api;
     private final String token, character;
     private final EventCatalog catalog = new EventCatalog();
-    private final ActivityPanel activity = new ActivityPanel();
+    private final ActivityPanel activity;
+    private final VisualTheme theme;
+    private final VisualMotion.Profile motion;
+    private final boolean reducedMotion;
     private final PlayerExperience profile;
     private final CompanionPanel panel;
     private final VisualComponents visuals;
@@ -40,7 +44,11 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("EDT required");
         Font font = UIManager.getFont("Label.font");
         if (font == null) font = new Font(Font.DIALOG, Font.PLAIN, 12);
-        visuals = new VisualComponents(VisualTheme.OBSIDIAN,
+        theme = preference(VisualTheme.class, "companionTheme", VisualTheme.OBSIDIAN);
+        motion = preference(VisualMotion.Profile.class, "companionMotion", VisualMotion.Profile.BALANCED);
+        reducedMotion = !"false".equals(owner.configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionReducedMotion"));
+        activity = new ActivityPanel(theme);
+        visuals = new VisualComponents(theme,
             new VisualTheme.Fonts(font, font.deriveFont(11f), font.deriveFont(Font.BOLD)));
         profile = new PlayerExperience(new PlayerExperience.Settings() {
             @Override public Object read(PlayerExperience.Preference key) {
@@ -53,13 +61,19 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                 if (!valid()) throw new IllegalStateException("Identity changed");
                 owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, key.key, value);
             }
-        }, () -> { if (valid()) { owner.chooseEvidenceConsent(); refresh(true); } }, () -> refresh(true));
+        }, () -> { if (valid()) { owner.chooseEvidenceConsent(); refresh(true); } }, () -> refresh(true), theme);
         panel = new CompanionPanel(this, new EventRendererRegistry(List.of(
             factory(EventKey.CLASSIC_BINGO), factory(EventKey.LOWER_THE_BETTER))),
             activity, profileView(), () -> refresh(true),
             () -> owner.openLegacyFromCompanion(0, true), this::settings,
-            () -> owner.openLegacyFromCompanion(0, false));
+            () -> owner.openLegacyFromCompanion(0, false), theme, motion, reducedMotion);
         panel.updateAccount(character, null, null, "Checking connection", 0);
+    }
+
+    private <T extends Enum<T>> T preference(Class<T> type, String key, T fallback) {
+        String value = owner.configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, key);
+        try { return value == null ? fallback : Enum.valueOf(type, value); }
+        catch (IllegalArgumentException ex) { return fallback; }
     }
 
     JComponent component() { return panel; }
@@ -127,6 +141,22 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                 "approved".equals(proof.status) ? "Proof approved" : "rejected".equals(proof.status)
                 ? "Proof rejected" : "Proof awaiting review", "", -1));
         }
+        // Authorized own-attempt history is a read-only snapshot, not an alert feed.
+        for (EventDescriptor event : current.events) {
+            var detail = current.details.get(event.key());
+            if (detail == null || detail.budget == null || event.name().replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim().isEmpty()) continue;
+            for (var attempt : detail.budget.attempts) {
+                if ("capturing".equals(attempt.status) || "none".equals(attempt.verification) && !"invalid".equals(attempt.status)) continue;
+                EventActivity.Status status = "invalid".equals(attempt.status) ? EventActivity.Status.INVALIDATED
+                    : "verified".equals(attempt.verification) ? EventActivity.Status.CONFIRMED
+                    : "rejected".equals(attempt.verification) ? EventActivity.Status.REJECTED : EventActivity.Status.UPLOADED;
+                String id = "attempt-snapshot-" + attempt.number;
+                rows.add(new EventActivity(event.key(), event.name(), id, id,
+                    EventActivity.Kind.ATTEMPT_RECORDED, status, Instant.ofEpochSecond(attempt.ended == null ? attempt.started : attempt.ended),
+                    "Attempt " + attempt.number + " reviewed", "", -1));
+            }
+        }
+        rows.sort(Comparator.comparing((EventActivity a) -> a.timestamp).reversed());
         activity.update(rows);
         updateProfile();
     }
@@ -186,10 +216,29 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     private void settings() {
         if (!valid()) return;
         profile.refreshSettings();
-        JScrollPane scroll = new JScrollPane(profile.settingsPanel());
+        JPanel preferences = visuals.card();
+        preferences.add(visuals.heading("Companion appearance"));
+        JComboBox<VisualTheme> themeChoice = new JComboBox<>(VisualTheme.values());
+        themeChoice.setSelectedItem(theme);
+        themeChoice.getAccessibleContext().setAccessibleName("Companion theme");
+        JComboBox<VisualMotion.Profile> motionChoice = new JComboBox<>(VisualMotion.Profile.values());
+        motionChoice.setSelectedItem(motion);
+        motionChoice.getAccessibleContext().setAccessibleName("Animation profile");
+        JCheckBox reduce = new JCheckBox("Reduce motion", reducedMotion);
+        preferences.add(visuals.body("Theme")); preferences.add(themeChoice);
+        preferences.add(visuals.body("Animation profile")); preferences.add(motionChoice);
+        preferences.add(reduce);
+        JPanel settings = visuals.stack();
+        settings.add(preferences); settings.add(profile.settingsPanel());
+        JScrollPane scroll = new JScrollPane(settings);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setPreferredSize(new Dimension(270, 450));
-        JOptionPane.showMessageDialog(panel, scroll, "Soulrend settings", JOptionPane.PLAIN_MESSAGE);
+        if (JOptionPane.showConfirmDialog(panel, scroll, "Soulrend settings",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION && valid()) {
+            owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "companionTheme", ((VisualTheme)themeChoice.getSelectedItem()).name());
+            owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "companionMotion", ((VisualMotion.Profile)motionChoice.getSelectedItem()).name());
+            owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "companionReducedMotion", reduce.isSelected());
+        }
         if (valid()) refresh(true);
     }
 
@@ -210,6 +259,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                                 .withZone(ZoneId.systemDefault());
                             if (detail.start != null) content.add(visuals.body("Starts: " + format.format(Instant.ofEpochSecond(detail.start))));
                             if (detail.end != null) content.add(visuals.body("Ends: " + format.format(Instant.ofEpochSecond(detail.end))));
+                            if (detail.budget != null) renderBudget(content, detail.budget, format);
                             if ("website".equals(detail.registrationChannel)
                                     && event.registration() == EventDescriptor.Registration.OPEN)
                                 content.add(visuals.body("Complete registration and rules acknowledgement on Soulrend."));
@@ -224,6 +274,35 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                 };
             }
         };
+    }
+
+    private void renderBudget(JPanel content, CompanionCatalogResponse.BudgetDetail budget, DateTimeFormatter format) {
+        content.add(Box.createVerticalStrut(8));
+        content.add(visuals.heading("Challenge"));
+        content.add(visuals.body("Boss: " + (budget.boss == null ? "Revealed at kickoff" : budget.boss.replace('_', ' '))));
+        content.add(visuals.body("Personal window: " + budget.challengeMinutes + " minutes"));
+        content.add(visuals.body("Attempts: " + (budget.used == null ? "Not available" : budget.used + " used")
+            + " / " + (budget.maxAttempts == null ? "Unlimited" : budget.maxAttempts)));
+        if (budget.used != null && budget.maxAttempts != null)
+            content.add(visuals.progress((int)Math.min(100, 100.0 * budget.used / budget.maxAttempts)));
+        if (budget.deadline != null)
+            content.add(visuals.body("Personal deadline: " + format.format(Instant.ofEpochSecond(budget.deadline))));
+        content.add(Box.createVerticalStrut(8));
+        content.add(visuals.message("Recording unavailable", "Live competition recording and rankings are disabled pending verification.", VisualComponents.State.WARNING));
+        content.add(Box.createVerticalStrut(8));
+        content.add(visuals.heading("Recent attempts"));
+        if (budget.attempts.isEmpty()) content.add(visuals.body("No authorized attempt history available."));
+        for (var attempt : budget.attempts) {
+            String state = "invalid".equals(attempt.status) ? "Invalidated"
+                : "capturing".equals(attempt.status) ? "Server reports an open attempt"
+                : "verified".equals(attempt.verification) ? "Reviewed · verified"
+                : "pending".equals(attempt.verification) ? "Awaiting staff review"
+                : "rejected".equals(attempt.verification) ? "Rejected" : "Ended without a recorded kill";
+            content.add(visuals.message("Attempt " + attempt.number, state + "\n" + format.format(Instant.ofEpochSecond(attempt.started)),
+                "verified".equals(attempt.verification) ? VisualComponents.State.SUCCESS :
+                "invalid".equals(attempt.status) || "rejected".equals(attempt.verification)
+                ? VisualComponents.State.ERROR : VisualComponents.State.NEUTRAL));
+        }
     }
 
     private void openWebsite(EventKey key) {
