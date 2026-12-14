@@ -22,7 +22,7 @@ final class BudgetPilotController {
         final BudgetPilotTransport transport;
         final BudgetAttemptCapture capture = new BudgetAttemptCapture();
         final ArrayDeque<BudgetAttemptCapture.Sample> pending = new ArrayDeque<>();
-        int attemptId, nextSequence, sentSequence;
+        int attemptId, number, nextSequence, sentSequence;
         boolean inFlight, stopping;
         long gp;
         Run(BudgetPilotTransport transport) { this.transport = transport; }
@@ -42,7 +42,7 @@ final class BudgetPilotController {
         try {
             Run current = new Run(new BudgetPilotTransport(api, pilotId));
             run = current;
-            status = "Activating pilot…";
+            status = "Starting challenge…";
             executor.execute(() -> begin(current));
         } catch (RuntimeException e) {
             run = null;
@@ -67,15 +67,16 @@ final class BudgetPilotController {
                     return;
                 }
                 current.attemptId = attemptId;
-                if (!fresh) {
+                current.number = response.get("attempt_number").getAsInt();
+                if (!fresh || current.number <= 0) {
                     fail(current, "Existing capture cannot be resumed");
                     return;
                 }
-                status = "Capturing · unranked";
+                status = "Capturing #" + current.number + " · unranked";
             }
         } catch (Exception e) {
             synchronized (this) {
-                if (run == current) fail(current, "Pilot start refused or unavailable");
+                if (run == current) fail(current, "Could not start challenge");
                 else if (attemptId > 0) bestEffortAbort(current, attemptId);
             }
         }
@@ -140,13 +141,19 @@ final class BudgetPilotController {
         }
     }
 
+    static boolean acknowledges(JsonObject reply, int id, int number, int next, String state) {
+        return reply.get("attempt_id").getAsInt() == id
+            && reply.get("attempt_number").getAsInt() == number
+            && reply.get("next_sequence").getAsInt() == next
+            && state.equals(reply.get("status").getAsString());
+    }
+
     private void send(Run current, List<BudgetAttemptCapture.Sample> batch) {
         try {
             synchronized (this) { if (run != current) return; }
             JsonObject response = current.transport.append(current.attemptId, batch);
             int next = batch.get(batch.size() - 1).sequence + 1;
-            if (response.get("next_sequence").getAsInt() != next
-                    || !"capturing".equals(response.get("status").getAsString())) {
+            if (!acknowledges(response, current.attemptId, current.number, next, "capturing")) {
                 throw new IllegalStateException("Capture acknowledgement mismatch");
             }
             long gp = response.get("provisional_gp").getAsLong();
@@ -155,7 +162,7 @@ final class BudgetPilotController {
                 current.sentSequence = next;
                 current.gp = gp;
                 current.inFlight = false;
-                if (!current.stopping) status = "Unranked · " + gp + " GP";
+                if (!current.stopping) status = "#" + current.number + " · Unranked · " + gp + " GP";
                 pump(current);
             }
         } catch (Exception e) {
@@ -169,7 +176,7 @@ final class BudgetPilotController {
         try {
             synchronized (this) { if (run != current) return; }
             JsonObject response = current.transport.finish(current.attemptId, current.nextSequence);
-            if (!"sealed".equals(response.get("status").getAsString()))
+            if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
                 throw new IllegalStateException("Capture not sealed");
             synchronized (this) {
                 if (run != current) return;

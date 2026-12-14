@@ -35,4 +35,18 @@ public class BudgetPilotRouteTest {
             BingoApiClient.useDevSite(previous);
         }
     }
+
+    @Test
+    public void acknowledgementMustMatchAttemptAndBoundary() {
+        com.google.gson.JsonObject reply = new com.google.gson.JsonObject();
+        reply.addProperty("attempt_id", 71);
+        reply.addProperty("attempt_number", 3);
+        reply.addProperty("next_sequence", 12);
+        reply.addProperty("status", "sealed");
+        assertTrue(BudgetPilotController.acknowledges(reply, 71, 3, 12, "sealed"));
+        assertFalse(BudgetPilotController.acknowledges(reply, 72, 3, 12, "sealed"));
+        assertFalse(BudgetPilotController.acknowledges(reply, 71, 4, 12, "sealed"));
+        assertFalse(BudgetPilotController.acknowledges(reply, 71, 3, 13, "sealed"));
+        assertFalse(BudgetPilotController.acknowledges(reply, 71, 3, 12, "capturing"));
+    }
 }
