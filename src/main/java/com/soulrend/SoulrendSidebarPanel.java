@@ -58,7 +58,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final ItemManager items;
 	final SkillIconManager skills;
 	final JButton refreshButton = new JButton("Refresh");
-    final JButton budgetPilotButton = new JButton("Lower the Better · Pilot");
+    final JButton budgetPilotButton = new JButton("Lower the Better");
     final JLabel budgetPilotStatus = small("", MUTED);
     final JPanel budgetPilotRow = new JPanel(new BorderLayout(0, 3));
     final Timer budgetPilotTimer = new Timer(1000, e -> refreshBudgetPilot());
@@ -303,7 +303,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
             && !api.needsSignIn();
         budgetPilotRow.setVisible(visible);
         if (visible) {
-            budgetPilotButton.setText(pilot.active() ? "Manage capture" : "Lower the Better · Pilot");
+            budgetPilotButton.setText(pilot.active() ? "Current attempt" : "Lower the Better");
             budgetPilotStatus.setText(pilot.status());
             budgetPilotStatus.setToolTipText(pilot.status());
         }
@@ -313,10 +313,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
         BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
         if (pilot == null || !BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())) return;
         if (pilot.active()) {
-            Object[] choices = {"Seal capture", "Abort capture", "Keep recording"};
+            Object[] choices = {"End without kill", "Abandon attempt", "Keep going"};
             int selection = JOptionPane.showOptionDialog(this,
-                "Sealing saves an unverified capture, not a boss kill or ranking.",
-                "Lower the Better · Staging", JOptionPane.DEFAULT_OPTION,
+                "The attempt ends automatically when the boss dies. Ending it now records no result and still uses one attempt.",
+                "Lower the Better", JOptionPane.DEFAULT_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, choices, choices[2]);
             if (selection == 0) pilot.seal();
             else if (selection == 1) pilot.abort();
@@ -338,7 +338,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                     invokeLater(() -> {
                         budgetPilotButton.setEnabled(true);
                         if (discovery.sameIdentity() && isShowing()) {
-                            JOptionPane.showMessageDialog(this, "Could not load staging pilots.");
+                            JOptionPane.showMessageDialog(this, "Could not load your competitions. Check your connection.");
                         }
                     });
                     return;
@@ -347,15 +347,15 @@ public class SoulrendSidebarPanel extends PluginPanel {
                     budgetPilotButton.setEnabled(true);
                     if (!discovery.sameIdentity() || !isShowing()) return;
                     if (choices.isEmpty()) {
-                        JOptionPane.showMessageDialog(this, "No active pilots for this character and device.");
+                        JOptionPane.showMessageDialog(this, "No live competitions for this character and device.");
                         return;
                     }
                     var choice = (BudgetPilotTransport.PilotChoice) JOptionPane.showInputDialog(this,
-                        "Starting sends inventory and worn equipment IDs, quantities, game ticks, character name and your IP address to staging.soulrend.events until you seal or abort. No screenshots or chat are sent. The capture is unranked.",
-                        "Lower the Better · Staging", JOptionPane.PLAIN_MESSAGE, null,
+                        "Starting an attempt sends your inventory and worn equipment (item IDs and quantities), game ticks, boss kill and kill count, character name and your IP address to Soulrend until the boss dies or the attempt ends. No screenshots or other chat are sent. Banking, death, logging out or hopping ends the attempt.",
+                        "Start a Lower the Better attempt", JOptionPane.PLAIN_MESSAGE, null,
                         choices.toArray(), choices.get(0));
                     if (choice != null && discovery.sameIdentity()
-                            && data.fromPlugin(p -> p.budgetPilot, null) == pilot) pilot.start(choice.id);
+                            && data.fromPlugin(p -> p.budgetPilot, null) == pilot) pilot.start(choice);
                     refreshBudgetPilot();
                 });
             });

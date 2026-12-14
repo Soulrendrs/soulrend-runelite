@@ -1006,7 +1006,9 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onActorDeath(ActorDeath event) {
 		var pilot = budgetPilot;
-		if (pilot != null && event.getActor() == client.getLocalPlayer()) pilot.abort();
+		if (pilot == null) return;
+		if (event.getActor() == client.getLocalPlayer()) pilot.abort();
+		else if (event.getActor() instanceof NPC) pilot.npcDied(((NPC) event.getActor()).getId(), client.getTickCount());
 	}
 
 	@Subscribe
@@ -1581,6 +1583,10 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onChatMessage(ChatMessage event) {
+		var ltb = budgetPilot;
+		if (ltb != null && event.getType() == ChatMessageType.GAMEMESSAGE) {
+			ltb.gameMessage(net.runelite.client.util.Text.removeTags(event.getMessage()), client.getTickCount());
+		}
 		var msg = event.getMessage();
 		if (msg == null || msg.isEmpty()) return;
 		var ct = event.getType();
@@ -1687,6 +1693,9 @@ public class SoulrendPlugin extends Plugin {
 	 */
 	@Subscribe
 	void onItemContainerChanged(ItemContainerChanged event) {
+		// Opening the bank ends a Lower the Better attempt: supplies could change unseen.
+		var ltb = budgetPilot;
+		if (ltb != null && event.getContainerId() == InventoryID.BANK) ltb.abort();
 		// Flag inventory OR worn changes; the actual diff runs once on the next onGameTick, after
 		// both containers have settled. Equipping/unequipping touches both in the same tick, so
 		// diffing here per-container would read the unequip's inventory bump as a phantom gain.

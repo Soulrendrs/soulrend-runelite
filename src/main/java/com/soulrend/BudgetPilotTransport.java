@@ -66,7 +66,21 @@ final class BudgetPilotTransport {
             if (id <= 0 || !Rsn.same(character, pilot.get("character").getAsString())) {
                 throw new IOException("Invalid pilot choice");
             }
-            choices.add(new PilotChoice(id, "Pilot · " + name + " · " + boss));
+            int[] npcIds = new int[0];
+            String killLabel = null;
+            var adapter = pilot.get("boss_adapter");
+            if (adapter != null && adapter.isJsonObject()) {
+                var ids = adapter.getAsJsonObject().getAsJsonArray("npc_ids");
+                if (ids == null || ids.size() == 0 || ids.size() > 16) throw new IOException("Invalid boss adapter");
+                npcIds = new int[ids.size()];
+                for (int i = 0; i < ids.size(); i++) {
+                    npcIds[i] = ids.get(i).getAsInt();
+                    if (npcIds[i] <= 0) throw new IOException("Invalid boss adapter");
+                }
+                killLabel = adapter.getAsJsonObject().get("kill_count_label").getAsString();
+                if (killLabel.isBlank() || killLabel.length() > 40) throw new IOException("Invalid boss adapter");
+            }
+            choices.add(new PilotChoice(id, name + " · " + boss, npcIds, killLabel));
         }
         return List.copyOf(choices);
     }
@@ -74,11 +88,18 @@ final class BudgetPilotTransport {
     static final class PilotChoice {
         final int id;
         private final String label;
+        /** Server-owned boss adapter; empty when the boss cannot be verified. */
+        final int[] npcIds;
+        final String killLabel;
 
-        private PilotChoice(int id, String label) {
+        PilotChoice(int id, String label, int[] npcIds, String killLabel) {
             this.id = id;
             this.label = label;
+            this.npcIds = npcIds.clone();
+            this.killLabel = killLabel;
         }
+
+        boolean verifiable() { return npcIds.length > 0 && killLabel != null; }
 
         @Override public String toString() { return label; }
     }
@@ -96,6 +117,13 @@ final class BudgetPilotTransport {
     JsonObject finish(int attemptId, int finalSequence) throws IOException {
         if (attemptId <= 0 || finalSequence <= 0) throw new IllegalArgumentException("Invalid capture end");
         return request("finish", Map.of("attempt_id", attemptId, "final_sequence", finalSequence));
+    }
+
+    JsonObject kill(int attemptId, int finalSequence, int npcId, int killTick, int killCount) throws IOException {
+        if (attemptId <= 0 || finalSequence <= 0 || npcId <= 0 || killTick < 0 || killCount <= 0)
+            throw new IllegalArgumentException("Invalid kill evidence");
+        return request("kill", Map.of("attempt_id", attemptId, "final_sequence", finalSequence,
+            "npc_id", npcId, "kill_tick", killTick, "kill_count", killCount));
     }
 
     JsonObject abort(int attemptId) throws IOException {
