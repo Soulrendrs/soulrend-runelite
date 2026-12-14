@@ -8,13 +8,33 @@ import java.util.*;
 /** Strict, bounded projection of the staging companion v1 response. Never grants capture or ranking. */
 final class CompanionCatalogResponse {
     enum State { READY, UNLINKED, INCOMPATIBLE, MALFORMED, OFFLINE, EXPIRED, PAUSED, RATE_LIMITED }
+    static final class Attempt {
+        final long number;
+        final String status, verification;
+        final Long started, ended;
+        Attempt(long number, String status, String verification, Long started, Long ended) {
+            this.number = number; this.status = status; this.verification = verification;
+            this.started = started; this.ended = ended;
+        }
+    }
+    static final class BudgetDetail {
+        final String boss;
+        final long challengeMinutes;
+        final Long maxAttempts, used, deadline;
+        final List<Attempt> attempts;
+        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, List<Attempt> attempts) {
+            this.boss = boss; this.challengeMinutes = challengeMinutes; this.maxAttempts = maxAttempts;
+            this.used = used; this.deadline = deadline; this.attempts = List.copyOf(attempts);
+        }
+    }
     static final class Detail {
         final String description, registrationChannel, buyIn;
         final boolean outsideClan;
         final Long start, end;
-        Detail(String description, String channel, String buyIn, boolean outsideClan, Long start, Long end) {
+        final BudgetDetail budget;
+        Detail(String description, String channel, String buyIn, boolean outsideClan, Long start, Long end, BudgetDetail budget) {
             this.description = description; this.registrationChannel = channel;
-            this.buyIn = buyIn; this.outsideClan = outsideClan; this.start = start; this.end = end;
+            this.buyIn = buyIn; this.outsideClan = outsideClan; this.start = start; this.end = end; this.budget = budget;
         }
     }
     /** Snapshot rows have no stable server occurrence ID. Never use them for alerts/replay. */
@@ -92,8 +112,10 @@ final class CompanionCatalogResponse {
                     }
                 }
                 events.add(new EventDescriptor(key, name, phase, registration, eligibility, caps));
+                BudgetDetail budget = EventKey.LOWER_THE_BETTER.equals(key.type())
+                    ? budgetDetail(row, requirements, registration, eligibility) : null;
                 details.put(key, new Detail(string(row.get("description"), 2000), channel, buyIn, outside,
-                    epoch(row.get("start_at_epoch")), epoch(row.get("end_at_epoch"))));
+                    epoch(row.get("start_at_epoch")), epoch(row.get("end_at_epoch")), budget));
             }
             String username = optionalString(root.get("username"), 300);
             List<ProofActivity> activity = new ArrayList<>();
@@ -115,6 +137,46 @@ final class CompanionCatalogResponse {
         } catch (RuntimeException invalid) {
             return failure(State.MALFORMED);
         }
+    }
+    private static BudgetDetail budgetDetail(JsonObject row, JsonObject requirements,
+            EventDescriptor.Registration registration, EventDescriptor.Eligibility eligibility) {
+        if (!bool(requirements.get("runelite_required")) || bool(row.get("ranking_enabled")))
+            throw new IllegalArgumentException("Unsupported competition contract");
+        String boss = optionalString(requirements.get("boss_key"), 64);
+        long minutes = integer(requirements.get("challenge_minutes"));
+        if (minutes == 0) throw new IllegalArgumentException();
+        Long max = optionalInteger(requirements.get("max_attempts"));
+        if (max != null && max == 0) throw new IllegalArgumentException();
+        Long used = null, deadline = null;
+        List<Attempt> attempts = new ArrayList<>();
+        if (registration == EventDescriptor.Registration.ACCEPTED
+                && eligibility == EventDescriptor.Eligibility.ELIGIBLE && row.has("progress")) {
+            JsonObject progress = row.getAsJsonObject("progress");
+            used = integer(progress.get("attempts_used"));
+            Long limit = optionalInteger(progress.get("max_attempts"));
+            if (!Objects.equals(max, limit)) throw new IllegalArgumentException();
+            deadline = epoch(progress.get("deadline_at_epoch"));
+            JsonArray history = progress.getAsJsonArray("recent_attempts");
+            if (history == null || history.size() > 5 || history.size() > used) throw new IllegalArgumentException();
+            Set<Long> numbers = new HashSet<>();
+            for (JsonElement element : history) {
+                JsonObject a = element.getAsJsonObject();
+                long n = integer(a.get("number"));
+                String status = string(a.get("status"), 20), verification = string(a.get("verification"), 20);
+                if (n == 0 || !numbers.add(n) || !Set.of("capturing", "sealed", "invalid").contains(status)
+                        || !Set.of("none", "pending", "verified", "rejected").contains(verification))
+                    throw new IllegalArgumentException();
+                Long start = epoch(a.get("started_at_epoch")), end = epoch(a.get("ended_at_epoch"));
+                if (start == null || end != null && end < start) throw new IllegalArgumentException();
+                if (!"sealed".equals(status) && !"none".equals(verification))
+                    throw new IllegalArgumentException();
+                attempts.add(new Attempt(n, status, verification, start, end));
+            }
+        }
+        return new BudgetDetail(boss, minutes, max, used, deadline, attempts);
+    }
+    private static Long optionalInteger(JsonElement value) {
+        return value == null || value.isJsonNull() ? null : integer(value);
     }
     private static String string(JsonElement value, int max) {
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString())

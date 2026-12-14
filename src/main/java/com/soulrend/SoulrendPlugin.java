@@ -514,7 +514,9 @@ public class SoulrendPlugin extends Plugin {
 	/** Identity has been stamped for the current login; reset on logout or credential changes. */
 	volatile boolean identityStamped;
 	protected void startUp() {
-		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor());
+		// Live equipment telemetry is not approved for this candidate. No controller is
+        // installed, including in the legacy sidebar; pure protocol tests remain available.
+        budgetPilot = null;
 		// A capture cut short by the last shutdown must not keep every overlay hidden.
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);

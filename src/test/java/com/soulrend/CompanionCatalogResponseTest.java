@@ -7,12 +7,15 @@ import static org.junit.Assert.*;
 
 public class CompanionCatalogResponseTest {
     private static String row(String type, String id, String channel) {
+        String budget = "lower_the_better".equals(type)
+            ? ",\"runelite_required\":true,\"challenge_minutes\":120,\"max_attempts\":3" : "";
+        String ranking = "lower_the_better".equals(type) ? ",\"ranking_enabled\":false" : "";
         return "{\"type\":\""+type+"\",\"id\":"+id+",\"name\":\"Example\","
             +"\"description\":\"Details\",\"phase\":\"upcoming\",\"registration\":\"open\","
             +"\"eligibility\":\"eligible\",\"registration_channel\":\""+channel+"\",\"registration_open\":true,"
-            +"\"requirements\":{\"buy_in_amount\":\"8M\",\"allow_outside_clan\":false,\"rules_acknowledgement_required\":false},"
+            +"\"requirements\":{\"buy_in_amount\":\"8M\",\"allow_outside_clan\":false,\"rules_acknowledgement_required\":false"+budget+"},"
             +"\"start_at_epoch\":1797638400,\"end_at_epoch\":1797811200,"
-            +"\"capabilities\":[\"view_details\",\"request_registration\",\"record_attempt\",\"submit_evidence\"]}";
+            +"\"capabilities\":[\"view_details\",\"request_registration\",\"record_attempt\",\"submit_evidence\"]"+ranking+"}";
     }
     private static String catalog(String state, String rows) {
         return "{\"companion_schema\":1,\"companion_state\":\""+state+"\",\"companion_truncated\":false,"
@@ -33,6 +36,34 @@ public class CompanionCatalogResponseTest {
         assertFalse(classic.allows(EventDescriptor.Capability.SUBMIT_EVIDENCE));
         assertTrue(budget.allows(EventDescriptor.Capability.VIEW_DETAILS));
     }
+    @Test public void competitionDetailsRespectRevealAndRankingGate() {
+        String budget = row("lower_the_better","7","website");
+        var hidden = CompanionCatalogResponse.parse(200, catalog("available",budget));
+        var detail = hidden.details.get(new EventKey(EventKey.LOWER_THE_BETTER,7)).budget;
+        assertNull(detail.boss);
+        assertEquals(120,detail.challengeMinutes);
+        assertEquals(Long.valueOf(3),detail.maxAttempts);
+        assertTrue(detail.attempts.isEmpty());
+        String revealed = budget.replace("\"challenge_minutes\":120", "\"boss_key\":\"sarachnis\",\"challenge_minutes\":120")
+            .replace("\"registration\":\"open\"", "\"registration\":\"accepted\"");
+        revealed = revealed.substring(0,revealed.length()-1)
+            +",\"progress\":{\"attempts_used\":1,\"max_attempts\":3,\"deadline_at_epoch\":1797700000,"
+            +"\"recent_attempts\":[{\"number\":1,\"status\":\"sealed\",\"verification\":\"pending\","
+            +"\"started_at_epoch\":1797638400,\"ended_at_epoch\":1797638500}]}}";
+        var parsed = CompanionCatalogResponse.parse(200,catalog("available",revealed));
+        assertEquals(CompanionCatalogResponse.State.READY,parsed.state);
+        detail = parsed.details.get(new EventKey(EventKey.LOWER_THE_BETTER,7)).budget;
+        assertEquals("sarachnis",detail.boss);
+        assertEquals(1,detail.attempts.size());
+        assertEquals("pending",detail.attempts.get(0).verification);
+        assertFalse(parsed.events.get(0).allows(EventDescriptor.Capability.RECORD_ATTEMPT));
+        assertEquals(CompanionCatalogResponse.State.MALFORMED,CompanionCatalogResponse.parse(200,
+            catalog("available",revealed.replace("\"ranking_enabled\":false","\"ranking_enabled\":true"))).state);
+        var denied=CompanionCatalogResponse.parse(200,catalog("available",
+            revealed.replace("\"eligibility\":\"eligible\"","\"eligibility\":\"ineligible\"")));
+        assertTrue(denied.details.get(new EventKey(EventKey.LOWER_THE_BETTER,7)).budget.attempts.isEmpty());
+    }
+
     @Test public void invalidAndIncompatibleAreNotEmpty() {
         assertEquals(CompanionCatalogResponse.State.INCOMPATIBLE,CompanionCatalogResponse.parse(200,"{\"events\":[]}").state);
         assertEquals(CompanionCatalogResponse.State.INCOMPATIBLE,CompanionCatalogResponse.parse(200,
