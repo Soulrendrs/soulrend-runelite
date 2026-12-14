@@ -32,11 +32,25 @@ version = file('src/main/resources/com/soulrend/version.txt').text.trim()
 sourceCompatibility = '11'
 targetCompatibility = '11'
 
+// The staging artifact is a separate compile, with immutable origin/config/disk identity.
+def stagingBuild = project.hasProperty('stagingBuild')
+if (stagingBuild) {
+    layout.buildDirectory.set(layout.projectDirectory.dir('build-staging'))
+    sourceSets.main.java {
+        srcDir 'src/staging/java'
+        exclude 'com/soulrend/SoulrendBuild.java'
+    }
+    tasks.named('jar', Jar) { archiveClassifier.set('staging') }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
 tasks.register('runClient', JavaExec) {
+    doFirst {
+        if (!stagingBuild) throw new GradleException('Use ./gradlew -PstagingBuild runClient')
+    }
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.soulrend.SoulrendPluginTest'
     // RuneLite refuses to start without -ea; its GPU plugin's ModelUploader assertion crashes a dev
