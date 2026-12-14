@@ -1,5 +1,6 @@
 package com.soulrend.overhaul.profile;
 
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -143,12 +144,17 @@ public final class PlayerExperience {
         if (disposed) throw new IllegalStateException("Disposed");
         awaiting = true;
         generation++;
-        render(null, Consent.UNKNOWN, Capture.UNKNOWN, null);
+        render(null, Consent.UNKNOWN, Capture.UNKNOWN, null, null);
         return generation;
     }
 
     /** Accept exactly one response for current generation; stale identities are never rendered. */
     public boolean publish(long scope, Profile value, Consent consent, Capture capture, Diagnostics state) {
+        return publish(scope, value, consent, capture, state, null);
+    }
+
+    /** captureEvent is a current, authorized event display name, never a hidden event. */
+    public boolean publish(long scope, Profile value, Consent consent, Capture capture, Diagnostics state, String captureEvent) {
         edt();
         if (disposed || !awaiting || scope != generation) return false;
         Objects.requireNonNull(consent); Objects.requireNonNull(capture);
@@ -156,7 +162,7 @@ public final class PlayerExperience {
         // An unknown or unverified identity never reveals personal history or awards.
         Profile allowed = state != null && state.verification == Verification.VERIFIED
             && state.connection == Connection.CONNECTED ? value : null;
-        render(allowed, consent, capture, state);
+        render(allowed, consent, capture, state, allowed == null ? null : captureEvent);
         return true;
     }
 
@@ -171,7 +177,7 @@ public final class PlayerExperience {
         }
     }
 
-    private void render(Profile value, Consent consent, Capture capture, Diagnostics state) {
+    private void render(Profile value, Consent consent, Capture capture, Diagnostics state, String captureEvent) {
         reset(profile, "Player profile");
         reset(awards, "Achievements & awards");
         reset(privacy, "Privacy centre");
@@ -204,6 +210,8 @@ public final class PlayerExperience {
         heading(privacy, capture == Capture.CLASSIC_ACTIVE || capture == Capture.COMPETITION_ACTIVE
             ? "RECORDING ACTIVE" : capture == Capture.INACTIVE ? "Recording inactive" : "Recording state unknown");
         add(privacy, "Capture type: " + label(capture) + "\nScreenshot consent: " + label(consent));
+        if (capture == Capture.CLASSIC_ACTIVE || capture == Capture.COMPETITION_ACTIVE)
+            add(privacy, "Recording event: " + known(captureEvent));
         add(privacy, "Classic Bingo: matching event activity and proof screenshots may be sent when authorized. "
             + "Existing screenshot redaction and consent apply. Live previews are separately controlled.");
         add(privacy, "Competition attempts: an explicitly started, authorized attempt may collect inventory, worn "
@@ -216,7 +224,6 @@ public final class PlayerExperience {
             && state.connection == Connection.CONNECTED && state.verification == Verification.VERIFIED);
         if (state == null) add(diagnostics, "Connection information unavailable.");
         else {
-            add(diagnostics, state.export());
             if (state.connection == Connection.REVOKED) add(diagnostics, "Reconnect using the existing account menu.");
             if (state.connection == Connection.OFFLINE) add(diagnostics, "Check your network and configured environment.");
             if (state.socket == Transport.UNAVAILABLE) add(diagnostics, "Check fallback status; live updates may be delayed.");
@@ -265,19 +272,28 @@ public final class PlayerExperience {
             try { value = store.read(key); } catch (RuntimeException ex) { value = null; }
             if (!key.valid(value)) { add(settings, key.label + " (unavailable)"); continue; }
             if (value instanceof Boolean) {
-                JCheckBox box = new JCheckBox(key.label, (Boolean) value);
-                // Swing checkbox text does not wrap reliably at sidebar widths.
-                box.setText(""); box.getAccessibleContext().setAccessibleName(key.label);
-                add(settings, key.label);
-                settings.add(box);
-                box.addActionListener(e -> save(key, box.isSelected(), () -> box.setSelected(Boolean.TRUE.equals(store.read(key)))));
+                JCheckBox box = new JCheckBox("", (Boolean) value);
+                box.getAccessibleContext().setAccessibleName(key.label);
+                JPanel row = new JPanel(new BorderLayout(4, 0));
+                row.setOpaque(false); row.setAlignmentX(Component.LEFT_ALIGNMENT);
+                row.add(text(key.label), BorderLayout.CENTER); row.add(box, BorderLayout.EAST);
+                settings.add(row);
+                box.addActionListener(e -> {
+                    if (row.getParent() == settings) save(key, box.isSelected(), () -> {
+                        Object previous = store.read(key);
+                        if (!key.valid(previous)) throw new IllegalStateException();
+                        box.setSelected((Boolean) previous);
+                    });
+                });
             } else {
                 add(settings, key.label);
                 JSpinner spinner = new JSpinner(new SpinnerNumberModel((int) value, key.min, key.max, 1));
                 spinner.getAccessibleContext().setAccessibleName(key.label);
                 spinner.setMaximumSize(new Dimension(Integer.MAX_VALUE, spinner.getPreferredSize().height));
                 settings.add(spinner);
-                spinner.addChangeListener(e -> save(key, spinner.getValue(), () -> spinner.setValue(store.read(key))));
+                spinner.addChangeListener(e -> {
+                    if (spinner.getParent() == settings) save(key, spinner.getValue(), () -> spinner.setValue(store.read(key)));
+                });
             }
         }
     }
@@ -309,7 +325,8 @@ public final class PlayerExperience {
     private static JTextArea text(String value) {
         JTextArea area = new JTextArea(value);
         area.setEditable(false); area.setOpaque(false); area.setLineWrap(true); area.setWrapStyleWord(true);
-        area.setFont(UIManager.getFont("Label.font"));
+        Font font = UIManager.getFont("Label.font");
+        if (font != null) area.setFont(font);
         area.setAlignmentX(Component.LEFT_ALIGNMENT);
         area.setBorder(new EmptyBorder(2, 0, 6, 0));
         return area;
@@ -326,6 +343,7 @@ public final class PlayerExperience {
     }
     private void action(JPanel panel, String name, Runnable callback, boolean enabled) {
         JButton button = new JButton(name);
+        button.setMargin(new java.awt.Insets(4, 5, 4, 5));
         button.setAlignmentX(Component.LEFT_ALIGNMENT);
         button.setEnabled(enabled && callback != null);
         button.addActionListener(e -> { if (!disposed && button.getParent() == panel && callback != null) callback.run(); });
