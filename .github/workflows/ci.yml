@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - overhaul/integration
   pull_request:
   workflow_dispatch:
 
@@ -46,6 +47,11 @@ jobs:
         run: ./gradlew --no-daemon --stacktrace clean test build
       - name: Verify packaged Java bytecode and resources
         run: python3 scripts/check_jar_compliance.py build/libs/*.jar
+      - name: Verify isolated staging build and packaged resources
+        if: github.base_ref == 'overhaul/integration' || github.ref == 'refs/heads/overhaul/integration'
+        run: |
+          ./gradlew --no-daemon --stacktrace -PstagingBuild test --tests com.soulrend.StagingBuildTest jar
+          python3 scripts/check_jar_compliance.py build-staging/libs/*.jar
       - name: Upload Gradle test failure reports
         if: failure()
         uses: actions/upload-artifact@v7
