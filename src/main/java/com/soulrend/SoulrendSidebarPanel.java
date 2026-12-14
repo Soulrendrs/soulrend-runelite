@@ -475,7 +475,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	boolean evidenceConsentReviewed() {
 		return configManager != null && EvidenceConsent.reviewed(api.playerToken,
-			configManager.getConfiguration("soulrendbingo", EvidenceConsent.KEY));
+			configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY));
 	}
 
 	/** One explicit choice. Closing or cancelling never enables evidence or starts a connection. */
@@ -484,7 +484,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		boolean connecting = api.needsSignIn();
 		String token = api.playerToken;
 		Object[] options = {"Enable", "Cancel", "Disable screenshots"};
-		String message = "Sends bingo screenshots, activity and your IP address to soulrend.events, "
+		String message = "Sends bingo screenshots, activity and your IP address to " + SoulrendBuild.SITE_HOST + ", "
 			+ "a third-party server not controlled or verified by RuneLite. Public and clan chat may be visible.";
 		int choice = showOptionDialog(this, message,
 			connecting ? "Connect to Soulrend" : "Automatic evidence",
@@ -501,11 +501,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	/** Apply a decision only to the session for which it was made. Set the switch last. */
 	void saveEvidenceChoice(String token, boolean enable) {
 		if (token == null || token.isBlank()
-			|| !token.equals(configManager.getConfiguration("soulrendbingo", "playerToken"))) return;
-		configManager.setConfiguration("soulrendbingo", "automaticEvidence", false);
-		configManager.setConfiguration("soulrendbingo", EvidenceConsent.KEY, EvidenceConsent.freshMarker(token));
-		if (enable && EvidenceConsent.reviewed(token, configManager.getConfiguration("soulrendbingo", EvidenceConsent.KEY)))
-			configManager.setConfiguration("soulrendbingo", "automaticEvidence", true);
+			|| !token.equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken"))) return;
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY, EvidenceConsent.freshMarker(token));
+		if (enable && EvidenceConsent.reviewed(token, configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY)))
+			configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", true);
 	}
 
 	/** Run the device sign-in (async, every step on the shared executor); on success store the token —
@@ -536,7 +536,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				if (result.outcome == DeviceSignIn.Outcome.SIGNED_IN) {
 					// Storing the token fires the plugin's onConfigChanged → client reconfigure,
 					// identity stamp + greet, and a sidebar refresh.
-					configManager.setConfiguration("soulrendbingo", "automaticEvidence", false);
+					configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
 					setToken(result.token);
 					saveEvidenceChoice(result.token, enableEvidence);
 
@@ -545,7 +545,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 					// to sign in, and nothing explains why. It happens when the config write doesn't
 					// take — a synced RuneLite profile clobbered by a second client, most often — and
 					// it MUST NOT look like the sign-in itself failed. Explain what happened.
-					var stored = configManager.getConfiguration("soulrendbingo", "playerToken");
+					var stored = configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken");
 					if (!Objects.equals(result.token, stored)) {
 						log.warn("Token did not persist");
 						setSignInStatus("Connected, but RuneLite did not save your session. Reconnect or check RuneLite profile settings.");
@@ -556,7 +556,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 							var identity = api.identityForToken(result.token);
 							if (identity != null && identity.username != null)
 								invokeLater(() -> {
-									if (result.token.equals(configManager.getConfiguration("soulrendbingo", "playerToken"))) {
+									if (result.token.equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken"))) {
 										connectedWebsiteUser = identity.username;
 										connectedDeviceName = identity.device != null ? identity.device.name : null;
 										refreshAccountRow();
@@ -579,7 +579,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
 	void setToken(String token) {
-		configManager.setConfiguration("soulrendbingo", "playerToken", token);
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken", token);
 	}
 
 	void showAccountMenu(Component anchor) {
@@ -604,8 +604,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		connectedWebsiteUser = null;
 		connectedDeviceName = null;
 		// Clearing the token fires onConfigChanged, which drops the session state (configureApiClient).
-		configManager.setConfiguration("soulrendbingo", "automaticEvidence", false);
-		configManager.unsetConfiguration("soulrendbingo", EvidenceConsent.KEY);
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
+		configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY);
 		setToken("");
 		refreshSignInRow();
 		refresh();
@@ -1722,7 +1722,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			int value = volume.getValue();
 			volumeLabel.setText("Volume " + value + "%");
 			if (!volume.getValueIsAdjusting() && configManager != null) {
-				configManager.setConfiguration("soulrendbingo", "bannerSoundVolume", value);
+				configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "bannerSoundVolume", value);
 			}
 		});
 		panel.add(volumeLabel);
