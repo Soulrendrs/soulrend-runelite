@@ -2,6 +2,10 @@
 
 These instructions apply to all work in this repository.
 
+## Current owner directive — No production deploys without asking (2026-12-14)
+
+- Do not deploy to production, or run `deploy-production`, unless the owner explicitly asks for it in that moment. Earlier approvals, merges or green CI are not a request to deploy. Staging deploys (`deploy-staging`) are fine.
+
 ## Current owner directive — RuneLite work resumed, staging-first (2026-12-12)
 
 - The owner has resumed RuneLite plugin development. This supersedes the "RuneLite will not be used" pause in the 2026-12-03 directive below; the website-first priority for the 2026-12-18 event still applies to website work.
