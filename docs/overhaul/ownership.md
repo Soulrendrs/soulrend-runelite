@@ -16,3 +16,6 @@ All paths below are relative to each repository. Existing files are read-only to
 Java sources under src/main/java, matching tests under src/test/java. Branch names overhaul/<suffix>; isolate checkouts. Session 2 only writes website feature branch. Others only plugin unless explicitly agreed. All sessions read coordinator contracts from overhaul/coordinator-foundation and branch from the recorded SHA, not moving branch heads. No PRs against main; target overhaul/integration. Draft stays draft. If a contract type is not present at baseline, use isolated fixtures or wait for coordinator to publish a tested foundation SHA; do not duplicate shared classes. Session 8 records defects; owner fixes them.
 
 Existing work: plugin PR 110 owns Budget implementation and three shared files; website PRs 1007/1010 and unrelated 997/998/1000 remain untouched. Existing implementation is the starting point, not permission to change other branches.
+
+## Baseline update
+For plugin sessions requiring the Java contracts use exact commit `b9f097ebbb777902f9d2f9f6ff8f74d355586e62`, superseding the earlier instruction to start from the raw baseline. No editing shared contract sources. Website Session 2 uses original website baseline. See status.md for details.
