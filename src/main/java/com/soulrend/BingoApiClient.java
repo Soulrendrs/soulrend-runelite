@@ -226,9 +226,8 @@ public class BingoApiClient {
 	public static final String STAGING_SITE = "https://staging.soulrend.events";
 
 	/**
-	 * The site in use. Always {@link #CANONICAL_SITE} in a hub build: nothing in the plugin can change
-	 * it. Only the dev launcher in the test sources (SoulrendPluginTest, never packaged) points it at
-	 * beta, so an unreleased site can be tried with the dev client.
+	 * The configured site in a release-compatible build; staging-only builds always resolve to
+	 * {@link #STAGING_SITE} regardless of settings or development overrides.
 	 */
 	static volatile String site = SoulrendBuild.STAGING_ONLY ? STAGING_SITE : CANONICAL_SITE;
 
