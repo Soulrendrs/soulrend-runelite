@@ -74,14 +74,14 @@ public class BingoApiClient {
 	@Inject
 	public BingoApiClient(Gson gson, OkHttpClient client) {
 		this.gson = gson;
-		// Read timeout is generous because some server reads do several round-trips to Turso
-		// and can take a while; tighter timeouts here will trip even on healthy servers.
+		// Read timeout is generous because some server reads (board, evidence upload) can
+		// take a while; tighter timeouts here will trip even on healthy servers.
 		httpClient = client.newBuilder()
 			.followRedirects(false)
 			.followSslRedirects(false)
 			.addInterceptor(pauseGate())
-		// During Phase 2A the only supported production routes are device authorization,
-		// identity and revocation. Never POST inherited Anvil submissions to Soulrend.
+		// Network allow-list: only the selected Soulrend site and its enumerated
+		// /api/runelite/v1 routes may be called; anything else is refused locally.
 		.addInterceptor(chain -> {
 			var url = chain.request().url();
 			if (!allowedOrigin(url, HttpUrl.parse(site()))
@@ -89,7 +89,7 @@ public class BingoApiClient {
                 || (url.encodedPath().startsWith("/api/runelite/v1/lower-the-better/")
                     && !stagingBudgetRequestAllowed(url, chain.request().method()))
 				|| (isBingoIconPath(url.encodedPath()) && !"GET".equals(chain.request().method())))
-				throw new IOException("Legacy plugin routes are disabled until Soulrend implements them.");
+				throw new IOException("Request blocked: not an allowed Soulrend API route.");
 			return chain.proceed(chain.request());
 		})
 			.connectTimeout(10, TimeUnit.SECONDS)
