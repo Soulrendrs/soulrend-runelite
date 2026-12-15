@@ -64,6 +64,55 @@ public class CompanionCatalogResponseTest {
         assertTrue(denied.details.get(new EventKey(EventKey.LOWER_THE_BETTER,7)).budget.attempts.isEmpty());
     }
 
+    @Test public void competitionAttemptHistoryRequiresCurrentDetailGrant() {
+        String budget = row("lower_the_better","7","website")
+            .replace("\"registration\":\"open\"", "\"registration\":\"accepted\"")
+            .replace("\"challenge_minutes\":120", "\"boss_key\":\"sarachnis\",\"challenge_minutes\":120");
+        budget = budget.substring(0,budget.length()-1)
+            +",\"progress\":{\"attempts_used\":1,\"max_attempts\":3,\"deadline_at_epoch\":1797700000,"
+            +"\"recent_attempts\":[{\"number\":1,\"status\":\"sealed\",\"verification\":\"pending\","
+            +"\"started_at_epoch\":1797638400,\"ended_at_epoch\":1797638500}]}}";
+        EventKey key = new EventKey(EventKey.LOWER_THE_BETTER,7);
+        var allowed = CompanionCatalogResponse.parse(200,catalog("available",budget));
+        assertEquals(1,allowed.details.get(key).budget.attempts.size());
+        for (String denied : new String[]{
+                budget.replace("\"view_details\",",""),
+                budget.replace("\"phase\":\"upcoming\"","\"phase\":\"future_phase\"")}) {
+            var result = CompanionCatalogResponse.parse(200,catalog("available",denied));
+            assertEquals(CompanionCatalogResponse.State.READY,result.state);
+            assertFalse(result.events.get(0).allows(EventDescriptor.Capability.VIEW_DETAILS));
+            assertNull(result.details.get(key).budget);
+            assertEquals("",result.events.get(0).description());
+        }
+    }
+
+    @Test public void websiteRegistrationRequiresExplicitOpenWindowAndAuthorizedKnownType() {
+        for (String type : new String[]{"classic_bingo","lower_the_better"}) {
+            String open = row(type,"7","website");
+            var available = CompanionCatalogResponse.parse(200,catalog("available",open));
+            assertEquals(CompanionCatalogResponse.State.READY,available.state);
+            var event = available.events.get(0);
+            assertTrue(available.details.get(event.key()).allowsWebsiteRegistration(event));
+            assertFalse(event.allows(EventDescriptor.Capability.REQUEST_REGISTRATION));
+            for (String denied : new String[]{
+                    open.replace("\"registration_open\":true","\"registration_open\":false"),
+                    open.replace(",\"registration_open\":true",""),
+                    open.replace("\"registration\":\"open\"","\"registration\":\"pending\""),
+                    open.replace("\"phase\":\"upcoming\"","\"phase\":\"cancelled\""),
+                    open.replace("\"phase\":\"upcoming\"","\"phase\":\"future_phase\""),
+                    open.replace("\"view_details\",",""),
+                    open.replace("\"registration_channel\":\"website\"","\"registration_channel\":\"unsupported\"")}) {
+                var response = CompanionCatalogResponse.parse(200,catalog("available",denied));
+                assertEquals(CompanionCatalogResponse.State.READY,response.state);
+                var updated = response.events.get(0);
+                assertFalse(response.details.get(updated.key()).allowsWebsiteRegistration(updated));
+            }
+        }
+        var future = CompanionCatalogResponse.parse(200,catalog("available",row("future_event","7","website")));
+        var event = future.events.get(0);
+        assertFalse(future.details.get(event.key()).allowsWebsiteRegistration(event));
+    }
+
     @Test public void invalidAndIncompatibleAreNotEmpty() {
         assertEquals(CompanionCatalogResponse.State.INCOMPATIBLE,CompanionCatalogResponse.parse(200,"{\"events\":[]}").state);
         assertEquals(CompanionCatalogResponse.State.INCOMPATIBLE,CompanionCatalogResponse.parse(200,
