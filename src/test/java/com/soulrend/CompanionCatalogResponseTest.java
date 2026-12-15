@@ -128,6 +128,18 @@ public class CompanionCatalogResponseTest {
             CompanionCatalogResponse.parse(200,payload.replace("bingo:7","lower_the_better:7")).state);
     }
 
+    @Test public void websiteRegistrationUsesTheTypedEventRoute() {
+        EventKey classic = new EventKey(EventKey.CLASSIC_BINGO, 7);
+        EventKey budget = new EventKey(EventKey.LOWER_THE_BETTER, 7);
+        EventKey future = new EventKey("future_event", 7);
+        assertEquals("/events/7/signup/", CompanionSidebarSession.websitePath(classic, true));
+        assertEquals("/events/7/", CompanionSidebarSession.websitePath(classic, false));
+        assertEquals("/events/lower-the-better/7/#registration", CompanionSidebarSession.websitePath(budget, true));
+        assertEquals("/events/lower-the-better/7/", CompanionSidebarSession.websitePath(budget, false));
+        assertNull(CompanionSidebarSession.websitePath(future, true));
+        assertNull(CompanionSidebarSession.websitePath(future, false));
+    }
+
     @Test public void futureTypesAndRulesAcknowledgementFailClosed() {
         var future=CompanionCatalogResponse.parse(200,catalog("available",row("future_event","1","legacy")));
         assertEquals(CompanionCatalogResponse.State.READY,future.state);

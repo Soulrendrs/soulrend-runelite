@@ -263,7 +263,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                         if (event.allows(EventDescriptor.Capability.VIEW_BOARD))
                             content.add(visuals.button("Open bingo controls", () -> actions.open(event.key())));
                         content.add(visuals.button(websiteRegistration ? "Register on Soulrend" : "View event on website",
-                            () -> openWebsite(event.key())));
+                            () -> openWebsite(event.key(), websiteRegistration)));
                         content.revalidate(); content.repaint();
                     }
                     @Override public void onVisibilityChanged(boolean visible) { }
@@ -302,11 +302,20 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         }
     }
 
-    private void openWebsite(EventKey key) {
+    private void openWebsite(EventKey key, boolean registration) {
         if (!valid() || !catalog.allows(key, EventDescriptor.Capability.VIEW_DETAILS)) return;
-        String route = EventKey.CLASSIC_BINGO.equals(key.type()) ? "/events/"
-            : EventKey.LOWER_THE_BETTER.equals(key.type()) ? "/events/lower-the-better/" : null;
-        if (route != null) LinkBrowser.browse(BingoApiClient.STAGING_SITE + route + key.id() + "/");
+        String route = websitePath(key, registration);
+        if (route != null) LinkBrowser.browse(BingoApiClient.STAGING_SITE + route);
+    }
+
+    static String websitePath(EventKey key, boolean registration) {
+        if (EventKey.CLASSIC_BINGO.equals(key.type())) {
+            return "/events/" + key.id() + (registration ? "/signup/" : "/");
+        }
+        if (EventKey.LOWER_THE_BETTER.equals(key.type())) {
+            return "/events/lower-the-better/" + key.id() + "/" + (registration ? "#registration" : "");
+        }
+        return null;
     }
 
     @Override public void open(EventKey key) {
