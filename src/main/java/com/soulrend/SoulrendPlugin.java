@@ -52,7 +52,7 @@ import java.util.regex.*;
 @Slf4j
 @PluginDescriptor(
 		name = "Soulrend",
-		description = "Soulrend Bingo companion. Connects to soulrend.events and shares linked character data, activity and enabled screenshot uploads.",
+		description = "Soulrend event companion. Connects to soulrend.events and shares linked character data, activity and enabled screenshot uploads.",
 		tags = {"soulrend", "bingo", "overlay", "drops", "loot", "clan", "event"},
 		// Required by getPluginDirectory(), which throws without it — the directory is named after it.
 		internalName = "soulrend-bingo"
@@ -86,6 +86,7 @@ public class SoulrendPlugin extends Plugin {
 	SoulrendSidebarPanel sidebarPanel;
 
 	NavigationButton sidebarNavButton;
+	volatile BudgetPilotController budgetPilot;
 
 	@Inject
 	BingoClogBannerOverlay clogBanner;
@@ -513,6 +514,7 @@ public class SoulrendPlugin extends Plugin {
 	/** Identity has been stamped for the current login; reset on logout or credential changes. */
 	volatile boolean identityStamped;
 	protected void startUp() {
+		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor());
 		// A capture cut short by the last shutdown must not keep every overlay hidden.
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
@@ -675,6 +677,9 @@ public class SoulrendPlugin extends Plugin {
 
 
 	protected void shutDown() {
+		var pilot = budgetPilot;
+		budgetPilot = null;
+		if (pilot != null) pilot.abort();
 		bingoCompletions.clear();
 		automaticEvidence.clear();
 		npcKillEvidenceSignals.clear();
@@ -855,6 +860,10 @@ public class SoulrendPlugin extends Plugin {
 	void onConfigChanged(ConfigChanged event) {
 		if (!"soulrendbingo".equals(event.getGroup())) return;
 		var key = event.getKey();
+		if ("server".equals(key) || "playerToken".equals(key)) {
+			var pilot = budgetPilot;
+			if (pilot != null) pilot.abort();
+		}
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
@@ -935,6 +944,8 @@ public class SoulrendPlugin extends Plugin {
 	 */
 	@Subscribe
 	void onWorldChanged(WorldChanged event) {
+		var pilot = budgetPilot;
+		if (pilot != null) pilot.abort();
 		stampWorld();
 		// Hopping between the main game and a separate save swaps the whole stat table: baseline
 		// again, or one character's levels would read as the other's level-ups.
@@ -993,7 +1004,17 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 	@Subscribe
+	void onActorDeath(ActorDeath event) {
+		var pilot = budgetPilot;
+		if (pilot == null) return;
+		if (event.getActor() == client.getLocalPlayer()) pilot.abort();
+		else if (event.getActor() instanceof NPC) pilot.npcDied(((NPC) event.getActor()).getId(), client.getTickCount());
+	}
+
+	@Subscribe
 	void onGameTick(GameTick event) {
+		var pilot = budgetPilot;
+		if (pilot != null && loggedIn()) pilot.tick(client);
 		automaticEvidence.finishCombatTick(client.getTickCount());
 		automaticEvidence.finishDuplicateTick(client.getTickCount());
 		automaticEvidence.checkTrackingHealth();
@@ -1072,6 +1093,8 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onGameStateChanged(GameStateChanged event) {
+		var pilot = budgetPilot;
+		if (pilot != null && event.getGameState() != GameState.LOGGED_IN) pilot.abort();
 		// Game-value counters: a loading zone pauses reads (same account, values persist); leaving the
 		// session forgets the baselines — the next account's balances are not this one's.
 		var gs = event.getGameState();
@@ -1560,6 +1583,10 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onChatMessage(ChatMessage event) {
+		var ltb = budgetPilot;
+		if (ltb != null && event.getType() == ChatMessageType.GAMEMESSAGE) {
+			ltb.gameMessage(net.runelite.client.util.Text.removeTags(event.getMessage()), client.getTickCount());
+		}
 		var msg = event.getMessage();
 		if (msg == null || msg.isEmpty()) return;
 		var ct = event.getType();
@@ -1666,6 +1693,9 @@ public class SoulrendPlugin extends Plugin {
 	 */
 	@Subscribe
 	void onItemContainerChanged(ItemContainerChanged event) {
+		// Opening the bank ends a Lower the Better attempt: supplies could change unseen.
+		var ltb = budgetPilot;
+		if (ltb != null && event.getContainerId() == InventoryID.BANK) ltb.abort();
 		// Flag inventory OR worn changes; the actual diff runs once on the next onGameTick, after
 		// both containers have settled. Equipping/unequipping touches both in the same tick, so
 		// diffing here per-container would read the unequip's inventory bump as a phantom gain.

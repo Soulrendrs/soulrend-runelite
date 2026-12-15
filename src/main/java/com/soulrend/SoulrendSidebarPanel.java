@@ -58,6 +58,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final ItemManager items;
 	final SkillIconManager skills;
 	final JButton refreshButton = new JButton("Refresh");
+    final JButton budgetPilotButton = new JButton("Lower the Better");
+    final JLabel budgetPilotStatus = small("", MUTED);
+    final JPanel budgetPilotRow = new JPanel(new BorderLayout(0, 3));
+    final Timer budgetPilotTimer = new Timer(1000, e -> refreshBudgetPilot());
 	final JButton inboxButton = new JButton(new GlyphIcon(BELL, 15));
 	long nextNotificationCountAt;
 
@@ -236,8 +240,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		accountRowPanel.add(accountStatus, SOUTH);
 		left(accountRowPanel).setVisible(false);
 
-		var top = column();
-		addAll(top, titleRow, gap(6), signInRow, accountRowPanel);
+		styleFlatButton(budgetPilotButton, BRAND_ORANGE);
+        budgetPilotButton.addActionListener(e -> budgetPilotAction());
+        budgetPilotRow.setOpaque(false);
+        budgetPilotRow.add(budgetPilotButton, NORTH);
+        budgetPilotRow.add(budgetPilotStatus, SOUTH);
+        budgetPilotRow.setVisible(false);
+        var top = column();
+        addAll(top, titleRow, gap(6), signInRow, accountRowPanel, budgetPilotRow);
 		header.add(top, NORTH);
 
 		return header;
@@ -260,6 +270,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	// ---- Lifecycle (Activatable) — poll only while the panel is on screen -------------------------
 
 	public void onActivate() {
+        refreshBudgetPilot();
+        budgetPilotTimer.start();
 		onScreen = true;
 		if (signInInFlight) {
 			updateSignInCountdown();
@@ -273,6 +285,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
 	public void onDeactivate() {
+        budgetPilotTimer.stop();
         generation++;
         reading = false;
         liveReadPending = false;
@@ -283,6 +296,74 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		autoRefresh.stop();
 		observedGainsTimer.stop();
 	}
+
+    private void refreshBudgetPilot() {
+        BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
+        boolean visible = pilot != null && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
+            && !api.needsSignIn();
+        budgetPilotRow.setVisible(visible);
+        if (visible) {
+            budgetPilotButton.setText(pilot.active() ? "Current attempt" : "Lower the Better");
+            budgetPilotStatus.setText(pilot.status());
+            budgetPilotStatus.setToolTipText(pilot.status());
+        }
+    }
+
+    private void budgetPilotAction() {
+        BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
+        if (pilot == null || !BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())) return;
+        if (pilot.active()) {
+            Object[] choices = {"End without kill", "Abandon attempt", "Keep going"};
+            int selection = JOptionPane.showOptionDialog(this,
+                "The attempt ends automatically when the boss dies. Ending it now records no result and still uses one attempt.",
+                "Lower the Better", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.PLAIN_MESSAGE, null, choices, choices[2]);
+            if (selection == 0) pilot.seal();
+            else if (selection == 1) pilot.abort();
+        } else {
+            chooseBudgetPilot(pilot);
+        }
+        refreshBudgetPilot();
+    }
+
+    private void chooseBudgetPilot(BudgetPilotController pilot) {
+        try {
+            var discovery = BudgetPilotTransport.discovery(api);
+            budgetPilotButton.setEnabled(false);
+            api.interactiveExecutor().execute(() -> {
+                List<BudgetPilotTransport.PilotChoice> choices;
+                try {
+                    choices = discovery.discover();
+                } catch (Exception e) {
+                    invokeLater(() -> {
+                        budgetPilotButton.setEnabled(true);
+                        if (discovery.sameIdentity() && isShowing()) {
+                            JOptionPane.showMessageDialog(this, "Could not load your competitions. Check your connection.");
+                        }
+                    });
+                    return;
+                }
+                invokeLater(() -> {
+                    budgetPilotButton.setEnabled(true);
+                    if (!discovery.sameIdentity() || !isShowing()) return;
+                    if (choices.isEmpty()) {
+                        JOptionPane.showMessageDialog(this, "No live competitions for this character and device.");
+                        return;
+                    }
+                    var choice = (BudgetPilotTransport.PilotChoice) JOptionPane.showInputDialog(this,
+                        "Starting an attempt sends your inventory and worn equipment (item IDs and quantities), game ticks, boss kill and kill count, character name and your IP address to Soulrend until the boss dies or the attempt ends. No screenshots or other chat are sent. Banking, death, logging out or hopping ends the attempt.",
+                        "Start a Lower the Better attempt", JOptionPane.PLAIN_MESSAGE, null,
+                        choices.toArray(), choices.get(0));
+                    if (choice != null && discovery.sameIdentity()
+                            && data.fromPlugin(p -> p.budgetPilot, null) == pilot) pilot.start(choice);
+                    refreshBudgetPilot();
+                });
+            });
+        } catch (RuntimeException e) {
+            budgetPilotButton.setEnabled(true);
+            JOptionPane.showMessageDialog(this, "Sign into staging on a linked character and try again.");
+        }
+    }
 
 	// ---- Device sign-in (DeviceSignIn) ------------------------------------------------------
 
@@ -567,7 +648,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			setAccountLabel(connectedWebsiteUser == null ? "Completing Soulrend connection…" :
 				"Connected as <b>" + esc(connectedWebsiteUser) + "</b>" +
 				(connectedDeviceName == null ? "" : " · " + esc(connectedDeviceName)),
-				"Connected to Soulrend. Bingo tracking and board sync are not available yet.", false);
+				"Connected to Soulrend. Event tracking is not available yet.", false);
 			accountLink.setVisible(false);
 			setAccountStatus("");
 			accountRowPanel.repaint();
@@ -800,7 +881,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         refreshAccountRow();
         if (api.needsSignIn()) { setContent(firstRunCard()); return; }
         if (character == null) {
-            setContent(boardText("Enter the game to see bingos for your RuneScape character."));
+            setContent(boardText("Enter the game to see events for your RuneScape character."));
             return;
         }
         if (api.isAccountPaused()) { setContent(boardText("Paused for this character")); return; }
@@ -865,7 +946,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 if (list == null || list.events == null) {
                     rows.add(boardText(api.lastBingoHttpStatus == 401
                         ? "Soulrend session expired or revoked. Sign out and connect again."
-                        : "Unable to load bingos — check your connection or reconnect to Soulrend"));
+                        : "Unable to load events — check your connection or reconnect to Soulrend"));
                 }
                 else {
                     connectedWebsiteUser = list.username;
@@ -874,9 +955,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
                     sessionStatsLabel.setToolTipText("Local session observations only; not bingo score.");
                     rows.add(sessionStatsLabel);
                     if (list.events.isEmpty()) {
-                        rows.add(boardText(list.rename_check_available
-                            ? "Character not verified yet. If you changed your name, approve it on Wise Old Man. Soulrend will check again automatically."
-                            : "No eligible bingos for this character."));
+                        if (list.rename_check_available) {
+                            rows.add(boardText("Character not verified yet. If you changed your name, approve it on Wise Old Man. Soulrend will check again automatically."));
+                        } else if (list.registration_events == null || list.registration_events.isEmpty()) {
+                            rows.add(boardText(budgetPilotRow.isVisible()
+                                ? "No eligible events in this list. Check Lower the Better above for capture pilots."
+                                : "No eligible events for this character."));
+                        }
                     }
                     for (var e : list.events) {
                         if (e.id == selectedEvent) {
@@ -1577,7 +1662,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		var card = column();
 		addAll(card, small("New here?", BRAND_ORANGE), gap(6));
 		card.setBorder(createEmptyBorder(8, 0, 0, 0));
-		card.add(note("Connect your Soulrend account to see your bingo events, team progress and notifications in RuneLite."));
+		card.add(note("Connect your Soulrend account to see your events, progress and notifications in RuneLite."));
 		var site = styleLink(new ClipLabel(BingoApiClient.site().replaceFirst("^https?://", "")), "Open Soulrend in your browser",
 			() -> LinkBrowser.browse(BingoApiClient.site()));
 		site.setIcon(new GlyphIcon(EXTERNAL, 11));
