@@ -1,5 +1,7 @@
 package com.soulrend.scenario;
 
+import com.soulrend.SoulrendBuild;
+
 import com.soulrend.BingoApiClient;
 import com.google.gson.Gson;
 import com.sun.net.httpserver.HttpServer;
@@ -53,6 +55,7 @@ public class SiteBridgeTest
 	@Test
 	public void everyClientOfTheRealApiIsRerouted() throws Exception
 	{
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
 		BingoApiClient api = new BingoApiClient(new Gson(), new OkHttpClient());
 		SiteBridge bridge = new SiteBridge();
 		bridge.setSite("http://127.0.0.1:" + server.getAddress().getPort());

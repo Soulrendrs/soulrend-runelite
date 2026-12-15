@@ -42,6 +42,7 @@ public class SignInGateTest
 	@Test
 	public void signInStopsBeingOfferedOnceThereIsAToken()
 	{
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
 		BingoApiClient c = client();
 		c.configure("tok");
 		assertFalse(c.needsSignIn());
@@ -63,6 +64,7 @@ public class SignInGateTest
 	@Test
 	public void signInGoesToTheFixedSiteBeforeThereIsAToken()
 	{
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
 		assertEquals("https://soulrend.events/api/runelite/v1/device/start", BingoApiClient.authUrl("/api/runelite/v1/device/start"));
 	}
 

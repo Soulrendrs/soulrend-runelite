@@ -11,6 +11,7 @@ public class RuneLiteAuthRouteGateTest
     @Test
     public void firstPartyDeviceAndSessionRoutesAreAllowed()
     {
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/api/runelite/v1/device/start")));
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/api/runelite/v1/device/poll")));
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/api/runelite/v1/session/revoke")));
@@ -30,6 +31,7 @@ public class RuneLiteAuthRouteGateTest
     @Test
     public void onlyExactPublicObjectiveArtworkRoutesAreAllowed()
     {
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/runescape-assets/npc-icon/655/")));
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/static/runelite-items/526.png")));
         assertTrue(BingoApiClient.productionRouteAllowed(HttpUrl.parse("https://soulrend.events/static/wom-metrics/attack.png")));
@@ -52,6 +54,7 @@ public class RuneLiteAuthRouteGateTest
     @Test
     public void onlyReviewedProductionPathsAndMethodsAreAllowed()
     {
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
         String base = "https://soulrend.events/api/runelite/v1/";
         assertTrue(BingoApiClient.productionRequestAllowed(HttpUrl.parse(base + "events/12/evidence"), "POST"));
         assertTrue(BingoApiClient.productionRequestAllowed(HttpUrl.parse(base + "events/12/board?view=completions"), "GET"));
@@ -64,6 +67,7 @@ public class RuneLiteAuthRouteGateTest
 
     @Test
     public void nativeSocketUsesOnlyFixedOriginAndExistingBearer() {
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
         String token = "srp_" + "a".repeat(43);
         var request = BingoApiClient.soulrendLiveRequest(token, "Bingo reader");
         org.junit.Assert.assertNotNull(request);

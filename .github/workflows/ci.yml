@@ -50,7 +50,7 @@ jobs:
       - name: Verify isolated staging build and packaged resources
         if: github.base_ref == 'overhaul/integration' || github.ref == 'refs/heads/overhaul/integration'
         run: |
-          ./gradlew --no-daemon --stacktrace -PstagingBuild test --tests com.soulrend.StagingBuildTest --tests com.soulrend.CompanionCatalogResponseTest verifyBinaryLicense jar
+          ./gradlew --no-daemon --stacktrace -PstagingBuild test verifyBinaryLicense jar
           python3 scripts/check_jar_compliance.py build-staging/libs/*.jar
       - name: Upload Gradle test failure reports
         if: failure()
@@ -60,6 +60,8 @@ jobs:
           path: |
             build/reports/tests/test/
             build/test-results/test/
+            build-staging/reports/tests/test/
+            build-staging/test-results/test/
           retention-days: 14
           if-no-files-found: ignore
 
