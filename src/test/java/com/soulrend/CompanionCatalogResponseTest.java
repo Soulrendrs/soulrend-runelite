@@ -131,7 +131,17 @@ public class CompanionCatalogResponseTest {
     @Test public void futureTypesAndRulesAcknowledgementFailClosed() {
         var future=CompanionCatalogResponse.parse(200,catalog("available",row("future_event","1","legacy")));
         assertEquals(CompanionCatalogResponse.State.READY,future.state);
-        assertFalse(future.events.get(0).allows(EventDescriptor.Capability.VIEW_DETAILS));
+        var event = future.events.get(0);
+        assertEquals("Details", event.description());
+        assertEquals(Long.valueOf(1797638400), event.startsAt());
+        assertEquals(Long.valueOf(1797811200), event.endsAt());
+        for (var capability : EventDescriptor.Capability.values()) {
+            assertFalse(event.allows(capability));
+        }
+        var withoutDetails = CompanionCatalogResponse.parse(200, catalog("available",
+            row("future_event", "1", "legacy").replace("\"view_details\",", ""))).events.get(0);
+        assertEquals("", withoutDetails.description());
+        assertNull(withoutDetails.startsAt());
         var website=CompanionCatalogResponse.parse(200,catalog("available",row("classic_bingo","1","website")));
         assertFalse(website.events.get(0).allows(EventDescriptor.Capability.REQUEST_REGISTRATION));
         var requiresRules=CompanionCatalogResponse.parse(200,catalog("available",row("classic_bingo","1","legacy")

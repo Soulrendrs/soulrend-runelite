@@ -36,7 +36,9 @@ public final class CompanionPanelChecks {
     private static List<EventDescriptor> fixture() {
         return List.of(row(CLASSIC, "Trial by Bingo", EventDescriptor.Phase.ACTIVE, EventDescriptor.Registration.ACCEPTED),
             row(BUDGET, "Lower the Better — Abyssal Sire", EventDescriptor.Phase.UPCOMING, EventDescriptor.Registration.OPEN),
-            row(FUTURE, "Future event", EventDescriptor.Phase.UPCOMING, EventDescriptor.Registration.OPEN),
+            new EventDescriptor(FUTURE, "Future event", EventDescriptor.Phase.UPCOMING,
+                EventDescriptor.Registration.OPEN, EventDescriptor.Eligibility.ELIGIBLE,
+                Set.of(EventDescriptor.Capability.REQUEST_REGISTRATION), "Future format details", 1797638400L, 1797811200L),
             row(new EventKey(EventKey.CLASSIC_BINGO, 9), "Previous bingo", EventDescriptor.Phase.COMPLETED, EventDescriptor.Registration.CLOSED));
     }
     private static CompanionPanel panel(Actions actions, Renderer renderer) {
@@ -72,7 +74,10 @@ public final class CompanionPanelChecks {
             p.showSnapshot(CompanionPanel.State.READY, fixture()); check(r.updates == 1 && r.disposes == 0, "Refresh recreated renderer");
             p.setCompanionVisible(false); check(r.hides == 1, "Hidden renderer not notified");
             click(p, "‹ Events"); check(r.disposes == 1, "Renderer not disposed");
-            open(p, "Future event"); check(find(p, "Request registration", false) == null, "Unknown event offered registration");
+            open(p, "Future event");
+            check(contains(p, "Future format details") && contains(p, "Starts:") && contains(p, "Ends:"),
+                "Generic event details missing");
+            check(find(p, "Request registration", false) == null, "Unknown event offered registration");
             click(p, "‹ Events"); open(p, "Lower the Better — Abyssal Sire");
             JButton old = find(p, "Request registration", false); old.doClick(0); old.doClick(0);
             check(a.calls == 1 && BUDGET.equals(a.key), "Duplicate or wrong typed registration");

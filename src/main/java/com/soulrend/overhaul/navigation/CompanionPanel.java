@@ -3,6 +3,10 @@ package com.soulrend.overhaul.navigation;
 import com.soulrend.overhaul.*;
 import com.soulrend.overhaul.visual.*;
 import java.awt.*;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.*;
 import java.util.List;
 import javax.swing.*;
@@ -188,6 +192,11 @@ public final class CompanionPanel extends JPanel {
     private void detail(EventDescriptor row) {
         list.add(button("‹ Events", "Back to event list", () -> { selected = null; render(); }));
         JPanel card = eventCard(row); list.add(card);
+        if (!row.description().isBlank()) card.add(wrap(row.description(), MUTED));
+        DateTimeFormatter format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withZone(ZoneId.systemDefault());
+        if (row.startsAt() != null) card.add(wrap("Starts: " + format.format(Instant.ofEpochSecond(row.startsAt())), MUTED));
+        if (row.endsAt() != null) card.add(wrap("Ends: " + format.format(Instant.ofEpochSecond(row.endsAt())), MUTED));
         if (row.allows(EventDescriptor.Capability.REQUEST_REGISTRATION)) {
             JButton register = button("Request registration", "Request event registration", () -> register(row.key()));
             register.setEnabled(!pending.containsKey(row.key()) && !awaitingStatus.contains(row.key()) && !retryBlocked.contains(row.key())); card.add(register);
@@ -205,7 +214,7 @@ public final class CompanionPanel extends JPanel {
                 });
             } else renderer.update(row);
             renderedDescriptor = row; list.add(reveal);
-        } else card.add(wrap("Detailed view unavailable. Event actions require server authorization.", MUTED));
+        }
     }
     private void register(EventKey key) {
         EventDescriptor row = rows.get(key);

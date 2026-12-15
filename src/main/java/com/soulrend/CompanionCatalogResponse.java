@@ -28,13 +28,12 @@ final class CompanionCatalogResponse {
         }
     }
     static final class Detail {
-        final String description, registrationChannel, buyIn;
+        final String registrationChannel, buyIn;
         final boolean outsideClan;
-        final Long start, end;
         final BudgetDetail budget;
-        Detail(String description, String channel, String buyIn, boolean outsideClan, Long start, Long end, BudgetDetail budget) {
-            this.description = description; this.registrationChannel = channel;
-            this.buyIn = buyIn; this.outsideClan = outsideClan; this.start = start; this.end = end; this.budget = budget;
+        Detail(String channel, String buyIn, boolean outsideClan, BudgetDetail budget) {
+            this.registrationChannel = channel;
+            this.buyIn = buyIn; this.outsideClan = outsideClan; this.budget = budget;
         }
     }
     /** Snapshot rows have no stable server occurrence ID. Never use them for alerts/replay. */
@@ -111,11 +110,15 @@ final class CompanionCatalogResponse {
                         caps.add(EventDescriptor.Capability.REQUEST_REGISTRATION);
                     }
                 }
-                events.add(new EventDescriptor(key, name, phase, registration, eligibility, caps));
+                String description = string(row.get("description"), 2000);
+                Long startsAt = epoch(row.get("start_at_epoch"));
+                Long endsAt = epoch(row.get("end_at_epoch"));
+                boolean showDetails = grants.contains("view_details") && phase != EventDescriptor.Phase.UNKNOWN;
+                events.add(new EventDescriptor(key, name, phase, registration, eligibility, caps,
+                    showDetails ? description : "", showDetails ? startsAt : null, showDetails ? endsAt : null));
                 BudgetDetail budget = EventKey.LOWER_THE_BETTER.equals(key.type())
                     ? budgetDetail(row, requirements, registration, eligibility) : null;
-                details.put(key, new Detail(string(row.get("description"), 2000), channel, buyIn, outside,
-                    epoch(row.get("start_at_epoch")), epoch(row.get("end_at_epoch")), budget));
+                details.put(key, new Detail(channel, buyIn, outside, budget));
             }
             String username = optionalString(root.get("username"), 300);
             List<ProofActivity> activity = new ArrayList<>();

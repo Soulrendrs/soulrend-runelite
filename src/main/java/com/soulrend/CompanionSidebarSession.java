@@ -253,20 +253,17 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                     @Override public void update(EventDescriptor event) {
                         content.removeAll();
                         CompanionCatalogResponse.Detail detail = current == null ? null : current.details.get(event.key());
+                        boolean websiteRegistration = detail != null && "website".equals(detail.registrationChannel)
+                            && event.registration() == EventDescriptor.Registration.OPEN;
                         if (detail != null) {
-                            if (!detail.description.isBlank()) content.add(visuals.body(detail.description));
                             DateTimeFormatter format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
                                 .withZone(ZoneId.systemDefault());
-                            if (detail.start != null) content.add(visuals.body("Starts: " + format.format(Instant.ofEpochSecond(detail.start))));
-                            if (detail.end != null) content.add(visuals.body("Ends: " + format.format(Instant.ofEpochSecond(detail.end))));
                             if (detail.budget != null) renderBudget(content, detail.budget, format);
-                            if ("website".equals(detail.registrationChannel)
-                                    && event.registration() == EventDescriptor.Registration.OPEN)
-                                content.add(visuals.body("Complete registration and rules acknowledgement on Soulrend."));
                         }
                         if (event.allows(EventDescriptor.Capability.VIEW_BOARD))
                             content.add(visuals.button("Open bingo controls", () -> actions.open(event.key())));
-                        content.add(visuals.button("View event on website", () -> openWebsite(event.key())));
+                        content.add(visuals.button(websiteRegistration ? "Register on Soulrend" : "View event on website",
+                            () -> openWebsite(event.key())));
                         content.revalidate(); content.repaint();
                     }
                     @Override public void onVisibilityChanged(boolean visible) { }
