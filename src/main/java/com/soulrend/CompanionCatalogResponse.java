@@ -84,7 +84,7 @@ final class CompanionCatalogResponse {
             Map<EventKey, Detail> details = new LinkedHashMap<>();
             for (JsonElement element : rows) {
                 JsonObject row = element.getAsJsonObject();
-                EventKey key = new EventKey(string(row.get("type"), 64), integer(row.get("id")));
+                EventKey key = eventKey(row);
                 String name = string(row.get("name"), 300);
                 if (name.isBlank() || details.containsKey(key)) throw new IllegalArgumentException();
                 EventDescriptor.Phase phase = enumValue(EventDescriptor.Phase.class, row.get("phase"), EventDescriptor.Phase.UNKNOWN);
@@ -123,7 +123,7 @@ final class CompanionCatalogResponse {
             if (proofs == null || proofs.size() > 20) throw new IllegalArgumentException();
             for (JsonElement element : proofs) {
                 JsonObject proof = element.getAsJsonObject();
-                EventKey key = new EventKey(string(proof.get("type"), 64), integer(proof.get("id")));
+                EventKey key = eventKey(proof);
                 String kind = string(proof.get("kind"), 40), outcome = string(proof.get("status"), 40);
                 Long at = epoch(proof.get("at_epoch"));
                 if (at != null && EventKey.CLASSIC_BINGO.equals(key.type())
@@ -175,6 +175,13 @@ final class CompanionCatalogResponse {
         }
         return new BudgetDetail(boss, minutes, max, used, deadline, attempts);
     }
+    private static EventKey eventKey(JsonObject row) {
+        // Explicit null, numbers, whitespace, mismatched type/id and noncanonical
+        // numeric spellings fail closed. Only an absent field is legacy v1.
+        String canonical = row.has("event_key") ? string(row.get("event_key"), 80) : null;
+        return EventKey.fromWire(string(row.get("type"), 64), integer(row.get("id")), canonical);
+    }
+
     private static Long optionalInteger(JsonElement value) {
         return value == null || value.isJsonNull() ? null : integer(value);
     }

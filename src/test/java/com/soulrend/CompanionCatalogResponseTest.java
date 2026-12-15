@@ -84,6 +84,50 @@ public class CompanionCatalogResponseTest {
         String row=row("classic_bingo","7","legacy");
         assertEquals(CompanionCatalogResponse.State.MALFORMED,CompanionCatalogResponse.parse(200,catalog("available",row+","+row)).state);
     }
+    private static String identity(String row, String value) {
+        return row.substring(0, row.length()-1) + ",\"event_key\":" + value + "}";
+    }
+
+    @Test public void canonicalIdentityAgreesWithLegacyTypeAndId() {
+        String classic = identity(row("classic_bingo","7","legacy"), "\"bingo:7\"");
+        String budget = identity(row("lower_the_better","7","website"), "\"lower_the_better:7\"");
+        var result = CompanionCatalogResponse.parse(200, catalog("available",classic+","+budget));
+        assertEquals(CompanionCatalogResponse.State.READY,result.state);
+        assertEquals(new EventKey(EventKey.CLASSIC_BINGO,7),result.events.get(0).key());
+        assertEquals("bingo:7",result.events.get(0).key().canonicalKey());
+        assertEquals("lower_the_better:7",result.events.get(1).key().canonicalKey());
+        assertNotEquals(result.events.get(0).key(),result.events.get(1).key());
+        assertTrue(result.events.get(0).allows(EventDescriptor.Capability.REQUEST_REGISTRATION));
+        assertFalse(result.events.get(1).allows(EventDescriptor.Capability.RECORD_ATTEMPT));
+        for (String invalid : new String[]{"\"classic_bingo:7\"", "\"bingo:8\"",
+                "\"lower_the_better:7\"", "\"bingo:07\"", "\" bingo:7\"", "null", "7"}) {
+            assertEquals(invalid, CompanionCatalogResponse.State.MALFORMED,
+                CompanionCatalogResponse.parse(200,catalog("available",
+                    identity(row("classic_bingo","7","legacy"),invalid))).state);
+        }
+        assertEquals(CompanionCatalogResponse.State.MALFORMED,
+            CompanionCatalogResponse.parse(200,catalog("available",classic+","+row("bingo","7","legacy"))).state);
+        assertEquals(CompanionCatalogResponse.State.MALFORMED,
+            CompanionCatalogResponse.parse(200,catalog("available",classic+","+row("classic_bingo","7","legacy"))).state);
+        var future = CompanionCatalogResponse.parse(200,catalog("available",
+            identity(row("future_event","7","legacy"),"\"future_event:7\"")));
+        assertEquals(CompanionCatalogResponse.State.READY,future.state);
+        assertFalse(future.events.get(0).allows(EventDescriptor.Capability.REQUEST_REGISTRATION));
+    }
+
+    @Test public void activityIdentityCannotCrossNamespaces() {
+        String classic = row("classic_bingo","7","legacy").replace("\"view_details\"", "\"view_details\",\"view_board\"");
+        String proof = "{\"type\":\"classic_bingo\",\"id\":7,\"event_key\":\"bingo:7\","
+            +"\"kind\":\"evidence_result\",\"status\":\"approved\",\"at_epoch\":1797638400}";
+        String payload = catalog("available",classic).replace("\"companion_activity\":[]", "\"companion_activity\":["+proof+"]");
+        var parsed = CompanionCatalogResponse.parse(200,payload);
+        assertEquals(CompanionCatalogResponse.State.READY,parsed.state);
+        assertEquals(1,parsed.activity.size());
+        assertEquals("bingo:7",parsed.activity.get(0).key.canonicalKey());
+        assertEquals(CompanionCatalogResponse.State.MALFORMED,
+            CompanionCatalogResponse.parse(200,payload.replace("bingo:7","lower_the_better:7")).state);
+    }
+
     @Test public void futureTypesAndRulesAcknowledgementFailClosed() {
         var future=CompanionCatalogResponse.parse(200,catalog("available",row("future_event","1","legacy")));
         assertEquals(CompanionCatalogResponse.State.READY,future.state);
