@@ -29,11 +29,19 @@ final class CompanionCatalogResponse {
     }
     static final class Detail {
         final String registrationChannel, buyIn;
-        final boolean outsideClan;
+        final boolean outsideClan, websiteRegistrationOpen;
         final BudgetDetail budget;
-        Detail(String channel, String buyIn, boolean outsideClan, BudgetDetail budget) {
+        Detail(String channel, String buyIn, boolean outsideClan, boolean websiteRegistrationOpen, BudgetDetail budget) {
             this.registrationChannel = channel;
-            this.buyIn = buyIn; this.outsideClan = outsideClan; this.budget = budget;
+            this.buyIn = buyIn; this.outsideClan = outsideClan;
+            this.websiteRegistrationOpen = websiteRegistrationOpen; this.budget = budget;
+        }
+        boolean allowsWebsiteRegistration(EventDescriptor event) {
+            // Website registration can select another linked character; this is navigation, not enrollment authority.
+            return websiteRegistrationOpen && "website".equals(registrationChannel)
+                && event.allows(EventDescriptor.Capability.VIEW_DETAILS)
+                && event.registration() == EventDescriptor.Registration.OPEN
+                && (event.phase() == EventDescriptor.Phase.UPCOMING || event.phase() == EventDescriptor.Phase.ACTIVE);
         }
     }
     /** Snapshot rows have no stable server occurrence ID. Never use them for alerts/replay. */
@@ -118,7 +126,12 @@ final class CompanionCatalogResponse {
                     showDetails ? description : "", showDetails ? startsAt : null, showDetails ? endsAt : null));
                 BudgetDetail budget = EventKey.LOWER_THE_BETTER.equals(key.type())
                     ? budgetDetail(row, requirements, registration, eligibility) : null;
-                details.put(key, new Detail(channel, buyIn, outside, budget));
+                // The Activity tab also reads budget details. Never retain attempt history or
+                // challenge details for rows without a current detail grant, including unknown phases.
+                boolean websiteRegistrationOpen = showDetails && key.knownType() && "website".equals(channel)
+                    && row.has("registration_open") && bool(row.get("registration_open"));
+                details.put(key, new Detail(channel, buyIn, outside, websiteRegistrationOpen,
+                    showDetails ? budget : null));
             }
             String username = optionalString(root.get("username"), 300);
             List<ProofActivity> activity = new ArrayList<>();
