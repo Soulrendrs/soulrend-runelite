@@ -144,7 +144,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         // Authorized own-attempt history is a read-only snapshot, not an alert feed.
         for (EventDescriptor event : current.events) {
             var detail = current.details.get(event.key());
-            if (detail == null || detail.budget == null || event.name().replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim().isEmpty()) continue;
+            if (!event.allows(EventDescriptor.Capability.VIEW_DETAILS) || detail == null || detail.budget == null || event.name().replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim().isEmpty()) continue;
             for (var attempt : detail.budget.attempts) {
                 if ("capturing".equals(attempt.status) || "none".equals(attempt.verification) && !"invalid".equals(attempt.status)) continue;
                 EventActivity.Status status = "invalid".equals(attempt.status) ? EventActivity.Status.INVALIDATED
@@ -153,7 +153,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                 String id = "attempt-snapshot-" + attempt.number;
                 rows.add(new EventActivity(event.key(), event.name(), id, id,
                     EventActivity.Kind.ATTEMPT_RECORDED, status, Instant.ofEpochSecond(attempt.ended == null ? attempt.started : attempt.ended),
-                    "Attempt " + attempt.number + " reviewed", "", -1));
+                    "Attempt " + attempt.number + ("invalid".equals(attempt.status) ? " invalidated"
+                        : "verified".equals(attempt.verification) ? " verified"
+                        : "rejected".equals(attempt.verification) ? " rejected" : " awaiting review"), "", -1));
             }
         }
         rows.sort(Comparator.comparing((EventActivity a) -> a.timestamp).reversed());
@@ -253,8 +255,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                     @Override public void update(EventDescriptor event) {
                         content.removeAll();
                         CompanionCatalogResponse.Detail detail = current == null ? null : current.details.get(event.key());
-                        boolean websiteRegistration = detail != null && "website".equals(detail.registrationChannel)
-                            && event.registration() == EventDescriptor.Registration.OPEN;
+                        boolean websiteRegistration = detail != null && detail.allowsWebsiteRegistration(event);
                         if (detail != null) {
                             DateTimeFormatter format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
                                 .withZone(ZoneId.systemDefault());
@@ -304,7 +305,13 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
 
     private void openWebsite(EventKey key, boolean registration) {
         if (!valid() || !catalog.allows(key, EventDescriptor.Capability.VIEW_DETAILS)) return;
-        String route = websitePath(key, registration);
+        // A button may outlive the snapshot that rendered it. Re-check registration against
+        // the current authorized row before deciding which website destination to open.
+        EventDescriptor event = current == null ? null : current.events.stream()
+            .filter(row -> row.key().equals(key)).findFirst().orElse(null);
+        CompanionCatalogResponse.Detail detail = current == null ? null : current.details.get(key);
+        if (event == null || !event.allows(EventDescriptor.Capability.VIEW_DETAILS)) return;
+        String route = websitePath(key, registration && detail != null && detail.allowsWebsiteRegistration(event));
         if (route != null) LinkBrowser.browse(BingoApiClient.STAGING_SITE + route);
     }
 
