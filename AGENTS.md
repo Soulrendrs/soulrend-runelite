@@ -2,6 +2,13 @@
 
 These instructions apply to all work in this repository.
 
+## Current owner directive — Unified event platform (2026-12-15)
+
+- The companion serves Classic Bingo, Lower the Better, and all future Soulrend event types through one platform. Read the [canonical website architecture directive](https://github.com/Soulrendrs/soulrend-bingos/blob/overhaul/unified-event-platform/docs/UNIFIED_EVENT_PLATFORM.md) (website draft PR #1023) before altering event discovery, registration, eligibility, navigation, notifications or event contracts.
+- Use typed event identity, the negotiated shared API and capability descriptors; do not build a parallel generic registration, navigation, notification or lifecycle system for each event type. Event-specific code owns only its mechanics and presentation/evidence adapters.
+- Preserve legacy Bingo contracts, consent and privacy, server-authoritative verification, and Lower the Better capture/ranking gates. The production Bingo on 18 December still needs no plugin. No production QA or production deployment; coordinate with the website integration branch and do not add a third event type until the shared foundation is verified.
+- Keep this pointer aligned with the canonical document when the staging PR is integrated. Verify the actual branch heads and test results, not just handoff claims.
+
 ## Current owner directive — RuneLite work resumed, staging-first (2026-12-12)
 
 - The owner has resumed RuneLite plugin development. This supersedes the "RuneLite will not be used" pause in the 2026-12-03 directive below; the website-first priority for the 2026-12-18 event still applies to website work.
