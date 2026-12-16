@@ -2,11 +2,11 @@ package com.soulrend;
 
 import net.runelite.client.config.*;
 
-@ConfigGroup("soulrendbingo")
+@ConfigGroup(SoulrendBuild.CONFIG_GROUP)
 public interface SoulrendConfig extends Config {
 	@ConfigItem(keyName = "automaticEvidence", name = "Automatic bingo evidence", section = bingoSection,
 		description = "Automatically submit bingo proof.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to soulrend.events. Public and clan chat may be visible.")
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to " + SoulrendBuild.SITE_HOST + ". Public and clan chat may be visible.")
 	default boolean automaticEvidence() { return false; }
 
 	// ---- Sections (collapsible groups, top to bottom) ----
@@ -20,9 +20,9 @@ public interface SoulrendConfig extends Config {
 
 	// ---- Setup ----
 
-	@ConfigItem(keyName = "server", name = "Server", position = 1,
+	@ConfigItem(keyName = "server", name = "Server", position = 1, hidden = SoulrendBuild.STAGING_ONLY,
 		description = "Which Soulrend site to use. Production is the real site; Staging is for testing with test accounts. Switching signs you out (a token only works on the site that issued it).")
-	default SoulrendServer server() { return SoulrendServer.PRODUCTION; }
+	default SoulrendServer server() { return SoulrendBuild.STAGING_ONLY ? SoulrendServer.STAGING : SoulrendServer.PRODUCTION; }
 
 	@ConfigItem(
 		keyName = "playerToken",
@@ -38,6 +38,27 @@ public interface SoulrendConfig extends Config {
 	default String playerToken() {
 		return "";
 	}
+
+	@ConfigItem(keyName = "companionPreview", name = "Event companion preview", position = 3,
+        hidden = !SoulrendBuild.STAGING_ONLY,
+        description = "Try the unified event sidebar in the isolated development build. Existing bingo controls remain available.")
+    default boolean companionPreview() { return false; }
+
+    @ConfigItem(keyName = "companionTheme", name = "Companion theme", position = 4,
+        hidden = !SoulrendBuild.STAGING_ONLY, description = "Colour palette for the event companion.")
+    default com.soulrend.overhaul.visual.VisualTheme companionTheme() {
+        return com.soulrend.overhaul.visual.VisualTheme.OBSIDIAN;
+    }
+
+    @ConfigItem(keyName = "companionMotion", name = "Companion animations", position = 5,
+        hidden = !SoulrendBuild.STAGING_ONLY, description = "Finite native sidebar animation profile.")
+    default com.soulrend.overhaul.visual.VisualMotion.Profile companionMotion() {
+        return com.soulrend.overhaul.visual.VisualMotion.Profile.BALANCED;
+    }
+
+    @ConfigItem(keyName = "companionReducedMotion", name = "Reduce companion motion", position = 6,
+        hidden = !SoulrendBuild.STAGING_ONLY, description = "Disable optional companion transitions.")
+    default boolean companionReducedMotion() { return true; }
 
 	// ---- Bingo ----
 
@@ -59,7 +80,7 @@ public interface SoulrendConfig extends Config {
 
 	@ConfigItem(keyName = "twoFrameEvidence", name = "Two-frame drop evidence",
         description = "Capture the initial drop and a second settled-loot frame in one proof when available.",
-        warning = "Sends an additional redacted game frame to soulrend.events for matching drops.",
+        warning = "Sends an additional redacted game frame to " + SoulrendBuild.SITE_HOST + " for matching drops.",
         position = 20, section = "bingoSection")
     default boolean twoFrameEvidence() { return false; }
 
@@ -70,13 +91,13 @@ public interface SoulrendConfig extends Config {
 
     @ConfigItem(keyName = "liveStatPreview", name = "Live XP/KC preview",
         description = "Show temporary estimated XP and boss KC objective progress to your team before Wise Old Man confirms it. Requires automatic evidence consent.",
-        warning = "Sends relevant character XP and boss KC totals and your IP address to soulrend.events. Estimates expire after five minutes and do not award points.",
+        warning = "Sends relevant character XP and boss KC totals and your IP address to " + SoulrendBuild.SITE_HOST + ". Estimates expire after five minutes and do not award points.",
         position = 22, section = "bingoSection")
     default boolean liveStatPreview() { return false; }
 
     @ConfigItem(keyName = "submitInferredDuplicates", name = "Submit likely duplicate drops for review",
         description = "For a uniquely matched pet or Champion's scroll, send a screenshot as pending staff review. Never grants automatic credit.",
-        warning = "Sends inferred duplicate-item activity and a redacted screenshot to soulrend.events. Staff must verify the result.",
+        warning = "Sends inferred duplicate-item activity and a redacted screenshot to " + SoulrendBuild.SITE_HOST + ". Staff must verify the result.",
         position = 23, section = "bingoSection")
     default boolean submitInferredDuplicates() { return false; }
 

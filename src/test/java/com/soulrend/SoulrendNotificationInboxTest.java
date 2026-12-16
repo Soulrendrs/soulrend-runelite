@@ -24,6 +24,7 @@ public class SoulrendNotificationInboxTest {
 
     @Test
     public void onlySiteLocalPathsMayOpenBrowser() {
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
         assertEquals("https://soulrend.events/events/3/",
             SoulrendNotificationPanel.safeDestination("/events/3/"));
         assertNull(SoulrendNotificationPanel.safeDestination("https://evil.example/login"));

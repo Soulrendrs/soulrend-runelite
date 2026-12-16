@@ -1,6 +1,7 @@
 package com.soulrend;
 
 import com.google.gson.JsonObject;
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,16 +64,16 @@ final class BudgetPilotController {
                 if (run != current) return;
             }
             JsonObject response = current.transport.begin();
-            attemptId = response.get("attempt_id").getAsInt();
-            boolean fresh = attemptId > 0 && response.get("next_sequence").getAsInt() == 0
-                && "capturing".equals(response.get("status").getAsString());
+            attemptId = positiveInt(response, "attempt_id");
+            int number = positiveInt(response, "attempt_number");
+            boolean fresh = acknowledges(response, attemptId, number, 0, "capturing");
             synchronized (this) {
                 if (run != current) {
                     if (attemptId > 0) bestEffortAbort(current, attemptId);
                     return;
                 }
                 current.attemptId = attemptId;
-                current.number = response.get("attempt_number").getAsInt();
+                current.number = number;
                 if (!fresh || current.number <= 0) {
                     fail(current, "Existing capture cannot be resumed");
                     return;
@@ -81,7 +82,10 @@ final class BudgetPilotController {
             }
         } catch (Exception e) {
             synchronized (this) {
-                if (run == current) fail(current, "Could not start challenge");
+                if (run == current) {
+                    if (current.attemptId == 0 && attemptId > 0) current.attemptId = attemptId;
+                    fail(current, "Could not start challenge");
+                }
                 else if (attemptId > 0) bestEffortAbort(current, attemptId);
             }
         }
@@ -175,22 +179,65 @@ final class BudgetPilotController {
         }
     }
 
+    interface CaptureCall { JsonObject call() throws IOException; }
+
+    /**
+     * QA-12: an ambiguous loss (no HTTP response) is replayed exactly once with the same payload,
+     * so a write the server already applied is acknowledged instead of abandoning a valid attempt.
+     * A second loss, or any refusal, still fails closed.
+     */
+    static JsonObject replayOnceIfLost(CaptureCall call) throws IOException {
+        try {
+            return call.call();
+        } catch (BudgetPilotTransport.LostResponse lost) {
+            return call.call();
+        }
+    }
+
     static boolean acknowledges(JsonObject reply, int id, int number, int next, String state) {
-        return reply.get("attempt_id").getAsInt() == id
-            && reply.get("attempt_number").getAsInt() == number
-            && reply.get("next_sequence").getAsInt() == next
-            && state.equals(reply.get("status").getAsString());
+        if (id <= 0 || number <= 0 || next < 0 || state == null) return false;
+        try {
+            return positiveInt(reply, "attempt_id") == id
+                && positiveInt(reply, "attempt_number") == number
+                && nonNegativeLong(reply, "next_sequence") == next
+                && state.equals(strictString(reply, "status"));
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    static int positiveInt(JsonObject reply, String key) {
+        long value = nonNegativeLong(reply, key);
+        if (value <= 0 || value > Integer.MAX_VALUE) throw new IllegalArgumentException("Invalid positive integer: " + key);
+        return (int) value;
+    }
+
+    static long nonNegativeLong(JsonObject reply, String key) {
+        var value = reply == null ? null : reply.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()
+                || !value.getAsString().matches("0|[1-9][0-9]{0,18}")) {
+            throw new IllegalArgumentException("Invalid integer: " + key);
+        }
+        return Long.parseLong(value.getAsString());
+    }
+
+    static String strictString(JsonObject reply, String key) {
+        var value = reply == null ? null : reply.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("Invalid string: " + key);
+        }
+        return value.getAsString();
     }
 
     private void send(Run current, List<BudgetAttemptCapture.Sample> batch) {
         try {
             synchronized (this) { if (run != current) return; }
-            JsonObject response = current.transport.append(current.attemptId, batch);
+            JsonObject response = replayOnceIfLost(() -> current.transport.append(current.attemptId, batch));
             int next = batch.get(batch.size() - 1).sequence + 1;
             if (!acknowledges(response, current.attemptId, current.number, next, "capturing")) {
                 throw new IllegalStateException("Capture acknowledgement mismatch");
             }
-            long gp = response.get("provisional_gp").getAsLong();
+            long gp = nonNegativeLong(response, "provisional_gp");
             synchronized (this) {
                 if (run != current) return;
                 current.sentSequence = next;
@@ -209,7 +256,7 @@ final class BudgetPilotController {
     private void finish(Run current) {
         try {
             synchronized (this) { if (run != current) return; }
-            JsonObject response = current.transport.finish(current.attemptId, current.nextSequence);
+            JsonObject response = replayOnceIfLost(() -> current.transport.finish(current.attemptId, current.nextSequence));
             if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
                 throw new IllegalStateException("Capture not sealed");
             synchronized (this) {
@@ -227,12 +274,15 @@ final class BudgetPilotController {
     private void sendKill(Run current) {
         try {
             synchronized (this) { if (run != current) return; }
-            JsonObject response = current.transport.kill(current.attemptId, current.nextSequence,
-                current.tracker.npc(), current.killTick, current.tracker.killCount());
+            int npc = current.tracker.npc(), count = current.tracker.killCount();
+            JsonObject response = replayOnceIfLost(() -> current.transport.kill(current.attemptId,
+                current.nextSequence, npc, current.killTick, count));
             if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
                 throw new IllegalStateException("Kill not recorded");
-            String verification = response.get("verification").getAsString();
-            long gp = response.get("scored_gp").getAsLong();
+            String verification = strictString(response, "verification");
+            if (!"verified".equals(verification) && !"pending".equals(verification))
+                throw new IllegalArgumentException("Unknown kill verification status");
+            long gp = nonNegativeLong(response, "scored_gp");
             synchronized (this) {
                 if (run != current) return;
                 status = String.format("%,d", gp) + " GP · " + ("verified".equals(verification)

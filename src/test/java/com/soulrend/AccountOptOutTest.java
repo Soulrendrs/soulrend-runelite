@@ -82,6 +82,7 @@ public class AccountOptOutTest
 
 	@Test
 	public void onlyCanonicalDeviceRevocationBypassesCharacterPause() {
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
 		Request revoke = new Request.Builder().url("https://soulrend.events/api/runelite/v1/session/revoke")
 			.post(okhttp3.RequestBody.create(null, new byte[0])).build();
 		assertTrue(BingoApiClient.isDeviceRevocation(revoke));

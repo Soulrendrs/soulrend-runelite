@@ -2,6 +2,13 @@
 
 These instructions apply to all work in this repository.
 
+## Current owner directive — Unified event platform (2026-12-15)
+
+- The companion serves Classic Bingo, Lower the Better, and all future Soulrend event types through one platform. Read the [canonical website architecture directive](https://github.com/Soulrendrs/soulrend-bingos/blob/overhaul/unified-event-platform/docs/UNIFIED_EVENT_PLATFORM.md) (website draft PR #1023) before altering event discovery, registration, eligibility, navigation, notifications or event contracts.
+- Use typed event identity, the negotiated shared API and capability descriptors; do not build a parallel generic registration, navigation, notification or lifecycle system for each event type. Event-specific code owns only its mechanics and presentation/evidence adapters.
+- Preserve legacy Bingo contracts, consent and privacy, server-authoritative verification, and Lower the Better capture/ranking gates. The production Bingo on 18 December still needs no plugin. No production QA or production deployment; coordinate with the website integration branch and do not add a third event type until the shared foundation is verified.
+- One website identity and its linked characters serve all event types. Canonical event keys are namespace-scoped, not separate accounts. V1 accepts legacy type/id-only payloads; when event_key is supplied it must agree exactly with the known namespace mapping and ID. Unknown types remain generic and read-only; never infer registration, board or capture authorization from a canonical key. Future v1 types must use the same namespace and wire alias, unless a subsequent negotiated contract explicitly defines another mapping.
+- Keep this pointer aligned with the canonical document when the staging PR is integrated. Verify the actual branch heads and test results, not just handoff claims.
 ## Current owner directive — No production deploys without asking (2026-12-14)
 
 - Do not deploy to production, or run `deploy-production`, unless the owner explicitly asks for it in that moment. Earlier approvals, merges or green CI are not a request to deploy. Staging deploys (`deploy-staging`) are fine.

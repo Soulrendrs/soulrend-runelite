@@ -226,17 +226,19 @@ public class BingoApiClient {
 	public static final String STAGING_SITE = "https://staging.soulrend.events";
 
 	/**
-	 * The site in use. Always {@link #CANONICAL_SITE} in a hub build: nothing in the plugin can change
-	 * it. Only the dev launcher in the test sources (SoulrendPluginTest, never packaged) points it at
-	 * beta, so an unreleased site can be tried with the dev client.
+	 * The configured site in a release-compatible build; staging-only builds always resolve to
+	 * {@link #STAGING_SITE} regardless of settings or development overrides.
 	 */
-	static volatile String site = CANONICAL_SITE;
+	static volatile String site = SoulrendBuild.STAGING_ONLY ? STAGING_SITE : CANONICAL_SITE;
 
 	static String site() {
-		return site;
+		return SoulrendBuild.STAGING_ONLY ? STAGING_SITE : site;
 	}
 
 	static void useDevSite(String url) {
+		if (SoulrendBuild.STAGING_ONLY && !STAGING_SITE.equals(url)) {
+			throw new IllegalArgumentException("Staging development build requires the staging origin");
+		}
 		site = url;
 	}
 
@@ -441,6 +443,25 @@ public class BingoApiClient {
         } catch (IOException | JsonParseException e) {
             lastBingoHttpStatus = 0; // Offline/invalid response is not a revoked session.
             return null;
+        }
+    }
+
+    /** Staging-only negotiated read; status belongs to this response, never the shared legacy status. */
+    CompanionCatalogResponse companionCatalog(String token, String character) {
+        if (!SoulrendBuild.STAGING_ONLY || !STAGING_SITE.equals(site()))
+            return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.INCOMPATIBLE);
+        if (!trackerIdentityMatches(token, character))
+            return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.PAUSED);
+        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events")).newBuilder()
+            .addQueryParameter("view", "sidebar").addQueryParameter("companion_schema", "1")
+            .addQueryParameter("character", character).build().toString();
+        try {
+            return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token).get(),
+                (response, body) -> trackerIdentityMatches(token, character)
+                    ? CompanionCatalogResponse.parse(response.code(), body)
+                    : CompanionCatalogResponse.failure(CompanionCatalogResponse.State.PAUSED));
+        } catch (IOException | RuntimeException e) {
+            return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.OFFLINE);
         }
     }
 
@@ -971,7 +992,7 @@ public class BingoApiClient {
 	String siteLink(String path) {
 		var base = HttpUrl.parse(getApiUrl().isEmpty() ? site() : getApiUrl());
 		var url = base == null ? null : base.resolve(path);
-		return url == null ? site() : url.toString();
+		return url == null || (SoulrendBuild.STAGING_ONLY && !allowedOrigin(url, HttpUrl.parse(STAGING_SITE))) ? site() : url.toString();
 	}
 
 	static final int THUMB_MAX_BYTES = 2 * 1024 * 1024;

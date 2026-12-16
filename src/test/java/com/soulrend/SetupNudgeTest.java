@@ -48,6 +48,7 @@ public class SetupNudgeTest
 	@Test
 	public void theSiteHostIsTheAddressThePluginUses()
 	{
+        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
 		// One source of truth: the connection instructions and the plugin's only server cannot drift apart.
 		assertEquals("soulrend.events", SetupNudge.SITE_HOST);
 		assertTrue(BingoApiClient.CANONICAL_SITE.endsWith(SetupNudge.SITE_HOST));

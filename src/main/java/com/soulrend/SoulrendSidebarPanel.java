@@ -58,6 +58,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final ItemManager items;
 	final SkillIconManager skills;
 	final JButton refreshButton = new JButton("Refresh");
+    final JButton companionBack = new JButton("Back to events");
+    CompanionSidebarSession companionSession;
+    private boolean legacyChoice;
+    private boolean companionPreferencesPending;
+    private int pendingCompanionClassicId;
     final JButton budgetPilotButton = new JButton("Lower the Better");
     final JLabel budgetPilotStatus = small("", MUTED);
     final JPanel budgetPilotRow = new JPanel(new BorderLayout(0, 3));
@@ -247,7 +252,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
         budgetPilotRow.add(budgetPilotStatus, SOUTH);
         budgetPilotRow.setVisible(false);
         var top = column();
-        addAll(top, titleRow, gap(6), signInRow, accountRowPanel, budgetPilotRow);
+        styleFlatButton(companionBack, BRAND_ORANGE);
+        companionBack.addActionListener(e -> { legacyChoice = false; refresh(true); });
+        companionBack.setVisible(false);
+        addAll(top, titleRow, gap(6), signInRow, accountRowPanel, budgetPilotRow, companionBack);
 		header.add(top, NORTH);
 
 		return header;
@@ -285,6 +293,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
 	public void onDeactivate() {
+        closeCompanion();
+        legacyChoice = false;
+        pendingCompanionClassicId = 0;
         budgetPilotTimer.stop();
         generation++;
         reading = false;
@@ -298,6 +309,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
     private void refreshBudgetPilot() {
+        if (companionSession != null) { budgetPilotRow.setVisible(false); return; }
         BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
         boolean visible = pilot != null && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
             && !api.needsSignIn();
@@ -461,8 +473,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		long now = System.currentTimeMillis();
 		if (now < nextNotificationCountAt) return;
 		nextNotificationCountAt = now + 60_000L;
-		async(api::notificationCount, result -> {
-			if (onScreen && !api.needsSignIn() && result != null)
+		String token = api.playerToken;
+        async(api::notificationCount, result -> {
+            if (onScreen && !api.needsSignIn() && Objects.equals(token, api.playerToken) && result != null)
 				notificationPanel.updateCount(result.unread_count);
 		});
 	}
@@ -471,11 +484,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		var badge = unread > 99 ? "99+" : String.valueOf(unread);
 		var tip = unread > 0 ? "Notifications: " + badge + " unread" : "Notifications";
 		inboxButton.setToolTipText(tip);
+        if (companionSession != null) companionSession.notificationCount(unread);
 	}
 
 	boolean evidenceConsentReviewed() {
 		return configManager != null && EvidenceConsent.reviewed(api.playerToken,
-			configManager.getConfiguration("soulrendbingo", EvidenceConsent.KEY));
+			configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY));
 	}
 
 	/** One explicit choice. Closing or cancelling never enables evidence or starts a connection. */
@@ -484,9 +498,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		boolean connecting = api.needsSignIn();
 		String token = api.playerToken;
 		Object[] options = {"Enable", "Cancel", "Disable screenshots"};
-		String message = "Sends bingo screenshots, activity and your IP address to soulrend.events, "
+		String message = "Sends bingo screenshots, activity and your IP address to " + SoulrendBuild.SITE_HOST + ", "
 			+ "a third-party server not controlled or verified by RuneLite. Public and clan chat may be visible.";
-		int choice = showOptionDialog(this, message,
+		int choice = showOptionDialog(companionSession == null ? this : companionSession.component(), message,
 			connecting ? "Connect to Soulrend" : "Automatic evidence",
 			DEFAULT_OPTION, PLAIN_MESSAGE, null, options, options[1]);
 		if (choice != 0 && choice != 2) return;
@@ -501,11 +515,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	/** Apply a decision only to the session for which it was made. Set the switch last. */
 	void saveEvidenceChoice(String token, boolean enable) {
 		if (token == null || token.isBlank()
-			|| !token.equals(configManager.getConfiguration("soulrendbingo", "playerToken"))) return;
-		configManager.setConfiguration("soulrendbingo", "automaticEvidence", false);
-		configManager.setConfiguration("soulrendbingo", EvidenceConsent.KEY, EvidenceConsent.freshMarker(token));
-		if (enable && EvidenceConsent.reviewed(token, configManager.getConfiguration("soulrendbingo", EvidenceConsent.KEY)))
-			configManager.setConfiguration("soulrendbingo", "automaticEvidence", true);
+			|| !token.equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken"))) return;
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY, EvidenceConsent.freshMarker(token));
+		if (enable && EvidenceConsent.reviewed(token, configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY)))
+			configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", true);
 	}
 
 	/** Run the device sign-in (async, every step on the shared executor); on success store the token —
@@ -536,7 +550,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				if (result.outcome == DeviceSignIn.Outcome.SIGNED_IN) {
 					// Storing the token fires the plugin's onConfigChanged → client reconfigure,
 					// identity stamp + greet, and a sidebar refresh.
-					configManager.setConfiguration("soulrendbingo", "automaticEvidence", false);
+					configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
 					setToken(result.token);
 					saveEvidenceChoice(result.token, enableEvidence);
 
@@ -545,7 +559,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 					// to sign in, and nothing explains why. It happens when the config write doesn't
 					// take — a synced RuneLite profile clobbered by a second client, most often — and
 					// it MUST NOT look like the sign-in itself failed. Explain what happened.
-					var stored = configManager.getConfiguration("soulrendbingo", "playerToken");
+					var stored = configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken");
 					if (!Objects.equals(result.token, stored)) {
 						log.warn("Token did not persist");
 						setSignInStatus("Connected, but RuneLite did not save your session. Reconnect or check RuneLite profile settings.");
@@ -556,7 +570,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 							var identity = api.identityForToken(result.token);
 							if (identity != null && identity.username != null)
 								invokeLater(() -> {
-									if (result.token.equals(configManager.getConfiguration("soulrendbingo", "playerToken"))) {
+									if (result.token.equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken"))) {
 										connectedWebsiteUser = identity.username;
 										connectedDeviceName = identity.device != null ? identity.device.name : null;
 										refreshAccountRow();
@@ -579,7 +593,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
 	void setToken(String token) {
-		configManager.setConfiguration("soulrendbingo", "playerToken", token);
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken", token);
 	}
 
 	void showAccountMenu(Component anchor) {
@@ -604,8 +618,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		connectedWebsiteUser = null;
 		connectedDeviceName = null;
 		// Clearing the token fires onConfigChanged, which drops the session state (configureApiClient).
-		configManager.setConfiguration("soulrendbingo", "automaticEvidence", false);
-		configManager.unsetConfiguration("soulrendbingo", EvidenceConsent.KEY);
+		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
+		configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY);
 		setToken("");
 		refreshSignInRow();
 		refresh();
@@ -771,6 +785,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	 * just left and reasonably concludes the change didn't take.
 	 */
 	void clearForCredentialChange() {
+        closeCompanion();
+        legacyChoice = false;
+        pendingCompanionClassicId = 0;
+        nextNotificationCountAt = 0;
 		generation++;
 		reading = false;
 		liveReadPending = false;
@@ -853,6 +871,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     void readBingos(boolean manual) {
+        if (companionSession != null) { companionSession.refresh(manual); return; }
         String token = api.playerToken;
         String character = data.myRsn();
         boolean tokenChanged = !Objects.equals(token, panelToken);
@@ -885,6 +904,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
             return;
         }
         if (api.isAccountPaused()) { setContent(boardText("Paused for this character")); return; }
+        if (pendingCompanionClassicId > 0) {
+            selectedEvent = pendingCompanionClassicId;
+            pendingCompanionClassicId = 0;
+            caReminderDismissed = false;
+        }
         if (reading || (!manual && System.currentTimeMillis() < nextRead)) return;
         long version = ++generation;
         long readStartedAt = System.currentTimeMillis();
@@ -1620,6 +1644,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
     void liveBingoRefresh() {
         if (!onScreen) return;
+        if (companionSession != null) { refresh(false); return; }
         if (reading) {
             liveReadPending = true;
             return;
@@ -1628,8 +1653,83 @@ public class SoulrendSidebarPanel extends PluginPanel {
         readBingos(false);
     }
 
+    boolean companionPreviewEnabled() {
+        return SoulrendBuild.STAGING_ONLY && configManager != null
+            && "true".equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionPreview"));
+    }
+
+    void companionPreferencesChanged() {
+        if (!onScreen || companionSession == null || companionPreferencesPending) return;
+        companionPreferencesPending = true;
+        invokeLater(() -> {
+            companionPreferencesPending = false;
+            if (onScreen && companionSession != null) {
+                closeCompanion();
+                refresh(true);
+            }
+        });
+    }
+
+    private boolean canMountCompanion(String token, String character) {
+        return companionPreviewEnabled() && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
+            && api.trackerIdentityMatches(token, character);
+    }
+
+    /** Mount in RuneLite's existing wrapper, not inside a second nested scrolling sidebar. */
+    private void mountCompanion(String token, String character) {
+        closeCompanion();
+        generation++;
+        reading = false;
+        liveReadPending = false;
+        cancelScopedRefresh();
+        nextRead = 0;
+        lastBingoRenderKey = null;
+        companionSession = new CompanionSidebarSession(this, token, character);
+        getWrappedPanel().removeAll();
+        getWrappedPanel().add(companionSession.component(), CENTER);
+        budgetPilotTimer.stop();
+        getWrappedPanel().revalidate(); getWrappedPanel().repaint();
+    }
+
+    private void closeCompanion() {
+        if (companionSession == null) return;
+        CompanionSidebarSession old = companionSession;
+        companionSession = null;
+        old.close();
+        getWrappedPanel().removeAll();
+        getWrappedPanel().add(getScrollPane(), CENTER);
+        getWrappedPanel().revalidate(); getWrappedPanel().repaint();
+        if (onScreen) budgetPilotTimer.start();
+    }
+
+    /** Transitional access to existing authoritative Classic controls and account inbox. */
+    void openLegacyFromCompanion(int eventId, boolean inbox) {
+        if (companionSession == null || !onScreen) return;
+        legacyChoice = true;
+        closeCompanion();
+        pendingCompanionClassicId = eventId;
+        nextRead = 0;
+        companionBack.setVisible(companionPreviewEnabled());
+        selectTab(inbox ? NOTIFICATIONS : CLAN);
+        refresh(true);
+    }
+
 	void refresh(boolean manual) {
-		if (onScreen) readBingos(manual);
+        if (!onScreen) return;
+        String token = api.playerToken, character = data.myRsn();
+        if (companionSession != null && (!canMountCompanion(token, character) || !companionSession.matches(token, character))) {
+            closeCompanion();
+            legacyChoice = false;
+        }
+        boolean available = canMountCompanion(token, character);
+        companionBack.setVisible(available && legacyChoice);
+        if (!available) legacyChoice = false;
+        if (available && !legacyChoice) {
+            if (companionSession == null) mountCompanion(token, character);
+            companionSession.refresh(manual);
+        } else {
+            readBingos(manual);
+        }
 	}
 
 	void refreshing(boolean on) {
@@ -1722,7 +1822,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			int value = volume.getValue();
 			volumeLabel.setText("Volume " + value + "%");
 			if (!volume.getValueIsAdjusting() && configManager != null) {
-				configManager.setConfiguration("soulrendbingo", "bannerSoundVolume", value);
+				configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "bannerSoundVolume", value);
 			}
 		});
 		panel.add(volumeLabel);

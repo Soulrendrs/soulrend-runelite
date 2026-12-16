@@ -31,3 +31,4 @@ boss-loot/
 
 # Locally supplied Mixkit recordings are packaged by Gradle, but stay out of source control.
 /src/main/resources/com/soulrend/sounds/mixkit-*-normalized.wav
+build-staging/

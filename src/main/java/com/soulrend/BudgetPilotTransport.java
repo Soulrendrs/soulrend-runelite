@@ -142,7 +142,10 @@ final class BudgetPilotTransport {
         var request = BingoApiClient.plainRequest(url)
             .header("Authorization", "Bearer " + token)
             .post(RequestBody.create(BingoApiClient.JSON, api.gson.toJson(payload)));
-        return api.execute(api.readClient, request, (response, body) -> {
+        boolean[] answered = {false};
+        try {
+            return api.execute(api.readClient, request, (response, body) -> {
+            answered[0] = true;
             if (!sameIdentity()) throw new IOException("Staging capture identity changed");
             JsonObject result;
             try {
@@ -157,6 +160,20 @@ final class BudgetPilotTransport {
                 throw new IOException("Capture request refused (HTTP " + response.code() + ")");
             }
             return result;
-        });
+            });
+        } catch (IOException e) {
+            // No HTTP response at all: the server may or may not have applied the write.
+            if (!answered[0] && !(e instanceof LostResponse)) throw new LostResponse(e);
+            throw e;
+        }
+    }
+
+    /**
+     * The request left but no response arrived. Only this case may be replayed, once, with the
+     * identical payload: the server treats an exact replay as idempotent and a changed one as a
+     * conflict. A refusal, malformed reply or identity change is never retried.
+     */
+    static final class LostResponse extends IOException {
+        LostResponse(IOException cause) { super("Capture response lost", cause); }
     }
 }
