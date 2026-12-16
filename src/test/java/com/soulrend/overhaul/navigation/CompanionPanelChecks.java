@@ -105,6 +105,23 @@ public final class CompanionPanelChecks {
             p.showSnapshot(CompanionPanel.State.READY, List.of()); check(contains(p, "No events available"), "Empty state missing");
             p.showSnapshot(CompanionPanel.State.READY, rows); click(p, "Profile"); check(contains(p, "Profile fixture"), "Profile navigation");
             click(p, "Events"); check(contains(p, "Trial by Bingo"), "Return navigation");
+            // Use identical numeric IDs to exercise the real typed selection boundary.
+            open(p, "Lower the Better — Abyssal Sire");
+            JButton staleRegistration = find(p, "Request registration", false);
+            check(staleRegistration != null, "Missing fixture registration control");
+            int before = a.calls;
+            click(p, "‹ Events"); open(p, "Trial by Bingo");
+            staleRegistration.doClick(0);
+            check(a.calls == before, "Detached registration button dispatched to a different typed event");
+            int disposedBefore = r.disposes;
+            EventDescriptor revoked = new EventDescriptor(CLASSIC, "Trial by Bingo",
+                EventDescriptor.Phase.ACTIVE, EventDescriptor.Registration.ACCEPTED,
+                EventDescriptor.Eligibility.INELIGIBLE, Set.of());
+            p.showSnapshot(CompanionPanel.State.READY, List.of(revoked, rows.get(1)));
+            check(r.disposes == disposedBefore + 1, "Revoked detail renderer remained mounted");
+            p.showSnapshot(CompanionPanel.State.OFFLINE, rows);
+            staleRegistration.doClick(0);
+            check(a.calls == before, "Detached registration button dispatched after catalog failure");
             p.dispose(); check(p.getComponentCount() == 0, "Dispose not cleared");
         });
     }
