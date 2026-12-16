@@ -114,6 +114,10 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
 
     private void apply(long ticket, CompanionCatalogResponse result) {
         if (!valid()) return;
+        if (result.state == CompanionCatalogResponse.State.INCOMPATIBLE) {
+            owner.fallbackToLegacy(this, token, character);
+            return;
+        }
         current = result;
         if (result.state == CompanionCatalogResponse.State.READY && !catalog.publish(ticket, result.events))
             current = CompanionCatalogResponse.failure(CompanionCatalogResponse.State.MALFORMED);
@@ -262,9 +266,12 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                             if (detail.budget != null) renderBudget(content, detail.budget, format);
                         }
                         if (event.allows(EventDescriptor.Capability.VIEW_BOARD))
-                            content.add(visuals.button("Open bingo controls", () -> actions.open(event.key())));
-                        content.add(visuals.button(websiteRegistration ? "Register on Soulrend" : "View event on website",
-                            () -> openWebsite(event.key(), websiteRegistration)));
+                            content.add(CompanionPanel.identifyAction(visuals.button("Open bingo controls",
+                                () -> actions.open(event.key())), event.key(), "open-board"));
+                        content.add(CompanionPanel.identifyAction(visuals.button(
+                            websiteRegistration ? "Register on Soulrend" : "View event on website",
+                            () -> openWebsite(event.key(), websiteRegistration)), event.key(),
+                            websiteRegistration ? "website-registration" : "website-detail"));
                         content.revalidate(); content.repaint();
                     }
                     @Override public void onVisibilityChanged(boolean visible) { }
@@ -341,13 +348,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             callback.accept(Outcome.UNSUPPORTED); return;
         }
         String name = current.events.stream().filter(e -> e.key().equals(key)).map(EventDescriptor::name).findFirst().orElse("");
-        JTextArea message = new JTextArea("Request a place in " + name + "?\n"
-            + (detail.outsideClan ? "Outside-clan players may be considered." : "Soulrend clan members only.")
-            + "\nBuy-in: " + (detail.buyIn.isBlank() ? "Free entry" : detail.buyIn)
-            + "\nAn organizer must approve and assign you. This does not pay your buy-in.");
-        message.setEditable(false); message.setLineWrap(true); message.setWrapStyleWord(true); message.setColumns(24);
-        if (JOptionPane.showConfirmDialog(panel, message, "Request bingo registration",
-                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+        if (!ClassicRegistration.confirm(panel, name, detail.buyIn, detail.outsideClan)) {
             callback.accept(Outcome.UNAVAILABLE); refresh(true); return;
         }
         if (!valid() || reading || writing || current == null || current.details.get(key) != detail
@@ -355,23 +356,16 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             callback.accept(Outcome.UNAVAILABLE); return;
         }
         writing = true;
-        try {
-            owner.interactive().execute(() -> {
-                int status = catalog.allows(key, EventDescriptor.Capability.REQUEST_REGISTRATION)
-                    && api.trackerIdentityMatches(token, character) ? api.registrationRequest((int) key.id(), token, character) : 0;
-                SwingUtilities.invokeLater(() -> {
-                    if (!valid()) return;
-                    writing = false;
-                    callback.accept(status == 200 ? Outcome.SUCCESS : status == 401 || status == 403
-                        ? Outcome.UNAUTHORIZED : status == 429 ? Outcome.RATE_LIMITED : status == 0
-                        ? Outcome.OFFLINE : Outcome.UNAVAILABLE);
-                    readAgain = false;
-                    refresh(true);
-                });
-            });
-        } catch (RuntimeException unavailable) {
-            writing = false; callback.accept(Outcome.OFFLINE); refresh(true);
-        }
+        ClassicRegistration.dispatch(owner.interactive(), () ->
+            catalog.allows(key, EventDescriptor.Capability.REQUEST_REGISTRATION)
+                && api.trackerIdentityMatches(token, character)
+                ? api.registrationRequest((int) key.id(), token, character) : 0, outcome -> {
+            if (!valid()) return;
+            writing = false;
+            callback.accept(outcome);
+            readAgain = false;
+            refresh(true);
+        });
     }
 
     @Override public void close() {
