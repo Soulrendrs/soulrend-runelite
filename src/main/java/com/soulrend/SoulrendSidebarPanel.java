@@ -61,6 +61,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     final JButton companionBack = new JButton("Back to events");
     CompanionSidebarSession companionSession;
     private boolean legacyChoice;
+    private String fallbackToken, fallbackCharacter;
     private boolean companionPreferencesPending;
     private int pendingCompanionClassicId;
     final JButton budgetPilotButton = new JButton("Lower the Better");
@@ -253,7 +254,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         budgetPilotRow.setVisible(false);
         var top = column();
         styleFlatButton(companionBack, BRAND_ORANGE);
-        companionBack.addActionListener(e -> { legacyChoice = false; refresh(true); });
+        companionBack.addActionListener(e -> { clearCompatibilityFallback(); legacyChoice = false; refresh(true); });
         companionBack.setVisible(false);
         addAll(top, titleRow, gap(6), signInRow, accountRowPanel, budgetPilotRow, companionBack);
 		header.add(top, NORTH);
@@ -294,6 +295,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	public void onDeactivate() {
         closeCompanion();
+        clearCompatibilityFallback();
         legacyChoice = false;
         pendingCompanionClassicId = 0;
         budgetPilotTimer.stop();
@@ -1317,27 +1319,23 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     private void requestRegistration(BingoApiClient.EventSummary event, String token, String character) {
-        if (planningWriteInFlight || reading || !Objects.equals(token, api.playerToken)
-                || !Objects.equals(character, data.myRsn()) || api.isAccountPaused()) return;
-        String rules = event.allow_outside_clan ? "Outside-clan players may be considered." : "Soulrend clan members only.";
-        String buyIn = event.buy_in_amount == null || event.buy_in_amount.isBlank() ? "Free entry" : event.buy_in_amount;
-        if (showConfirmDialog(this, "Request a place in " + event.name + "?\n" + rules + "\nBuy-in: " + buyIn
-                + "\nAn organizer must approve and assign you. This does not pay your buy-in.",
-                "Request bingo registration", OK_CANCEL_OPTION) != OK_OPTION) return;
+        if (!canRequestClassicRegistration(token, character)
+                || !ClassicRegistration.confirm(this, event.name, event.buy_in_amount, event.allow_outside_clan)
+                || !canRequestClassicRegistration(token, character)) return;
         planningWriteInFlight = true;
-        interactive().execute(() -> {
-            int result = api.registrationRequest(event.id, token, character);
-            invokeLater(() -> {
-                planningWriteInFlight = false;
-                if (!Objects.equals(token, api.playerToken) || !Objects.equals(character, data.myRsn())
-                        || api.isAccountPaused() || !onScreen) return;
-                showBingoDetails("Registration", result == 200 ? "Request received. Await organizer approval."
-                    : "The request could not be confirmed. Review the refreshed registration status.");
-                nextRead = 0;
-                if (reading) liveReadPending = true;
-                else readBingos(true);
-            });
+        ClassicRegistration.dispatch(interactive(), () -> api.registrationRequest(event.id, token, character), outcome -> {
+            planningWriteInFlight = false;
+            if (!onScreen || !api.trackerIdentityMatches(token, character)) return;
+            showBingoDetails("Registration", ClassicRegistration.feedback(outcome));
+            nextRead = 0;
+            if (reading) liveReadPending = true;
+            else readBingos(true);
         });
+    }
+
+    private boolean canRequestClassicRegistration(String token, String character) {
+        return onScreen && companionSession == null && !planningWriteInFlight && !reading
+            && api.trackerIdentityMatches(token, character);
     }
 
     private void showSavedProofs(int event, String token, String character) {
@@ -1702,6 +1700,20 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (onScreen) budgetPilotTimer.start();
     }
 
+    void fallbackToLegacy(CompanionSidebarSession source, String token, String character) {
+        if (companionSession != source || !onScreen || !canMountCompanion(token, character)) return;
+        fallbackToken = token;
+        fallbackCharacter = character;
+        openLegacyFromCompanion(0, false);
+        companionBack.setText("Retry companion");
+    }
+
+    private void clearCompatibilityFallback() {
+        fallbackToken = null;
+        fallbackCharacter = null;
+        companionBack.setText("Back to events");
+    }
+
     /** Transitional access to existing authoritative Classic controls and account inbox. */
     void openLegacyFromCompanion(int eventId, boolean inbox) {
         if (companionSession == null || !onScreen) return;
@@ -1722,6 +1734,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
             legacyChoice = false;
         }
         boolean available = canMountCompanion(token, character);
+        if (fallbackToken != null && (!available || !Objects.equals(fallbackToken, token)
+                || !Objects.equals(fallbackCharacter, character))) {
+            clearCompatibilityFallback();
+            legacyChoice = false;
+        }
         companionBack.setVisible(available && legacyChoice);
         if (!available) legacyChoice = false;
         if (available && !legacyChoice) {

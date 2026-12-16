@@ -28,6 +28,7 @@ public final class CompanionPanel extends JPanel {
         final String title, message;
         State(String title, String message) { this.title = title; this.message = message; }
     }
+    private static final String FOCUS_ACTION = "soulrend.eventFocusAction";
     private final Color BG, SURFACE, GOLD, TEXT, MUTED;
     private final VisualComponents visuals;
     private final VisualMotion.Profile motion;
@@ -118,6 +119,11 @@ public final class CompanionPanel extends JPanel {
         if (next == State.READY) for (EventDescriptor row : events) {
             if (replacement.putIfAbsent(row.key(), row) != null) { next = State.MALFORMED; replacement.clear(); break; }
         }
+        Window window = SwingUtilities.getWindowAncestor(this);
+        Component oldFocus = window == null ? null : window.getFocusOwner();
+        boolean focusedEvent = oldFocus != null && SwingUtilities.isDescendingFrom(oldFocus, list);
+        Object action = focusedEvent && oldFocus instanceof JComponent
+            ? ((JComponent) oldFocus).getClientProperty(FOCUS_ACTION) : null;
         saveScroll(); state = next; rows.clear(); rows.putAll(replacement);
         if (state == State.READY) {
             // Do not forget in-flight writes just because a catalog row disappears.
@@ -128,7 +134,39 @@ public final class CompanionPanel extends JPanel {
             if (selected != null && !rows.containsKey(selected)) selected = null;
         }
         render();
+        if (focusedEvent) {
+            long view = viewGeneration;
+            SwingUtilities.invokeLater(() -> {
+                if (disposed || view != viewGeneration || !"Events".equals(tab) || !isShowing()) return;
+                if (window == null || SwingUtilities.getWindowAncestor(this) != window || !window.isFocused()) return;
+                Component focus = window.getFocusOwner();
+                if (focus != null && focus != oldFocus && !SwingUtilities.isDescendingFrom(focus, this)) return;
+                JButton replacementButton = findEventAction(list, action);
+                (replacementButton == null ? refresh : replacementButton).requestFocusInWindow();
+            });
+        }
     }
+
+    /** Mark equivalent actions across snapshot renders, including controls supplied by renderers. */
+    public static JButton identifyAction(JButton button, EventKey key, String action) {
+        button.putClientProperty(FOCUS_ACTION, (key == null ? "" : key.canonicalKey()) + "/" + action);
+        return button;
+    }
+
+    static JButton findEventAction(Container container, Object action) {
+        if (action == null) return null;
+        for (Component child : container.getComponents()) {
+            if (!child.isVisible() || !child.isEnabled()) continue;
+            if (child instanceof JButton && action.equals(((JButton) child).getClientProperty(FOCUS_ACTION)))
+                return (JButton) child;
+            if (child instanceof Container) {
+                JButton found = findEventAction((Container) child, action);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     /** Must be called before any site, bearer session or character change. */
     public void clearIdentity() {
         edt(); if (disposed) return;
@@ -174,11 +212,11 @@ public final class CompanionPanel extends JPanel {
         List<EventDescriptor> events = new ArrayList<>();
         for (EventDescriptor row : rows.values()) if (row.phase() == phase) events.add(row);
         if (events.isEmpty()) return;
-        if (phase == EventDescriptor.Phase.COMPLETED) list.add(button((expanded ? "− " : "+ ") + title + " (" + events.size() + ")", title, () -> { saveScroll(); completedExpanded = !completedExpanded; render(); }));
+        if (phase == EventDescriptor.Phase.COMPLETED) list.add(identifyAction(button((expanded ? "− " : "+ ") + title + " (" + events.size() + ")", title, () -> { saveScroll(); completedExpanded = !completedExpanded; render(); }), null, "completed-group"));
         else list.add(label(title + " (" + events.size() + ")", GOLD));
         if (expanded) for (EventDescriptor row : events) {
             JPanel card = eventCard(row);
-            card.add(Box.createVerticalStrut(4)); card.add(button("View event", "View " + row.name(), () -> { if (!disposed && state == State.READY && rows.containsKey(row.key())) { saveScroll(); selected = row.key(); detailScroll = 0; render(); } }));
+            card.add(Box.createVerticalStrut(4)); card.add(identifyAction(button("View event", "View " + row.name(), () -> { if (!disposed && state == State.READY && rows.containsKey(row.key())) { saveScroll(); selected = row.key(); detailScroll = 0; render(); } }), row.key(), "view-event"));
             list.add(card); list.add(Box.createVerticalStrut(6));
         }
     }
@@ -190,7 +228,7 @@ public final class CompanionPanel extends JPanel {
         return card;
     }
     private void detail(EventDescriptor row) {
-        list.add(button("‹ Events", "Back to event list", () -> { selected = null; render(); }));
+        list.add(identifyAction(button("‹ Events", "Back to event list", () -> { selected = null; render(); }), row.key(), "back"));
         JPanel card = eventCard(row); list.add(card);
         if (!row.description().isBlank()) card.add(wrap(row.description(), MUTED));
         DateTimeFormatter format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
@@ -198,7 +236,7 @@ public final class CompanionPanel extends JPanel {
         if (row.startsAt() != null) card.add(wrap("Starts: " + format.format(Instant.ofEpochSecond(row.startsAt())), MUTED));
         if (row.endsAt() != null) card.add(wrap("Ends: " + format.format(Instant.ofEpochSecond(row.endsAt())), MUTED));
         if (row.allows(EventDescriptor.Capability.REQUEST_REGISTRATION)) {
-            JButton register = button("Request registration", "Request event registration", () -> register(row.key()));
+            JButton register = identifyAction(button("Request registration", "Request event registration", () -> register(row.key())), row.key(), "request-registration");
             register.setEnabled(!pending.containsKey(row.key()) && !awaitingStatus.contains(row.key()) && !retryBlocked.contains(row.key())); card.add(register);
         }
         if (feedback.containsKey(row.key())) card.add(wrap(feedback.get(row.key()), MUTED));
