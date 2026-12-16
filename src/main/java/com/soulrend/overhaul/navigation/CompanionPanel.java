@@ -119,7 +119,8 @@ public final class CompanionPanel extends JPanel {
         if (next == State.READY) for (EventDescriptor row : events) {
             if (replacement.putIfAbsent(row.key(), row) != null) { next = State.MALFORMED; replacement.clear(); break; }
         }
-        Component oldFocus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        Window window = SwingUtilities.getWindowAncestor(this);
+        Component oldFocus = window == null ? null : window.getFocusOwner();
         boolean focusedEvent = oldFocus != null && SwingUtilities.isDescendingFrom(oldFocus, list);
         Object action = focusedEvent && oldFocus instanceof JComponent
             ? ((JComponent) oldFocus).getClientProperty(FOCUS_ACTION) : null;
@@ -137,7 +138,8 @@ public final class CompanionPanel extends JPanel {
             long view = viewGeneration;
             SwingUtilities.invokeLater(() -> {
                 if (disposed || view != viewGeneration || !"Events".equals(tab) || !isShowing()) return;
-                Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+                if (window == null || SwingUtilities.getWindowAncestor(this) != window || !window.isFocused()) return;
+                Component focus = window.getFocusOwner();
                 if (focus != null && focus != oldFocus && !SwingUtilities.isDescendingFrom(focus, this)) return;
                 JButton replacementButton = findEventAction(list, action);
                 (replacementButton == null ? refresh : replacementButton).requestFocusInWindow();
