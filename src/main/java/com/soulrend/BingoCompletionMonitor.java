@@ -36,6 +36,8 @@ final class BingoCompletionMonitor {
         final Set<Integer> currentProgress = new HashSet<>();
         final Set<Integer> currentUnlocked = new HashSet<>();
         final Map<Integer, ProgressTile> progress = new HashMap<>();
+        /** Tiles that left the feed (reset to zero); their next newer revision counts up from zero. */
+        final Set<Integer> resetToZero = new HashSet<>();
         boolean progressInitialized;
         Boolean teamFinished;
         boolean finishAnnounced;
@@ -220,14 +222,17 @@ final class BingoCompletionMonitor {
             if (before != null && (tile.revision < before.revision
                 || tile.revision == before.revision && tile.value == before.value)) continue;
             board.progress.put(tile.id, tile);
-            if (before != null && tile.value < before.value) clearCard(event + ":" + tile.id);
+            boolean fromZero = board.resetToZero.remove(tile.id) && before != null && tile.revision > before.revision;
+            if (before != null && tile.value < before.value && !fromZero) clearCard(event + ":" + tile.id);
             // Corrections and equal totals must not replay progress sounds.
             if (board.progressInitialized && !board.seen.contains(tile.id)
-                && (before == null || tile.revision > before.revision && tile.value > before.value)) updated.add(tile);
+                && (before == null || fromZero || tile.revision > before.revision && tile.value > before.value)) updated.add(tile);
         }
         for (int id : board.currentProgress) {
-            if (!current.contains(id) && !board.confirmed.contains(id))
+            if (!current.contains(id) && !board.confirmed.contains(id)) {
                 clearCard(event + ":" + id);
+                board.resetToZero.add(id); // issue #107
+            }
         }
         board.currentProgress.clear();
         board.currentProgress.addAll(current);
