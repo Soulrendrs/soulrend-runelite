@@ -293,7 +293,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         if (budget.deadline != null)
             content.add(visuals.body("Personal deadline: " + format.format(Instant.ofEpochSecond(budget.deadline))));
         content.add(Box.createVerticalStrut(8));
-        content.add(visuals.message("Recording unavailable", "Live competition recording and rankings are disabled pending verification.", VisualComponents.State.WARNING));
+        var gameplay = budget.gameplay;
+        content.add(visuals.message(gameplay.title, gameplay.message, VisualComponents.State.WARNING));
+        content.add(visuals.body("Live recording and rankings remain disabled in this build."));
         content.add(Box.createVerticalStrut(8));
         content.add(visuals.heading("Recent attempts"));
         if (budget.attempts.isEmpty()) content.add(visuals.body("No authorized attempt history available."));
