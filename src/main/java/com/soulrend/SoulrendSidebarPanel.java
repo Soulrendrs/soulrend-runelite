@@ -1652,8 +1652,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     boolean companionPreviewEnabled() {
-        return SoulrendBuild.STAGING_ONLY && configManager != null
-            && "true".equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionPreview"));
+        if (!SoulrendBuild.STAGING_ONLY || configManager == null) return false;
+        String stored = configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionPreview");
+        return stored == null || "true".equals(stored);
     }
 
     void companionPreferencesChanged() {
