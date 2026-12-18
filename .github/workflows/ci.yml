@@ -16,12 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # GitHub-hosted minutes are nearly used up: run on the self-hosted
-  # general-ci pool (same as the website). Set the repository variable
-  # CI_RUNNER_POOL=github to fall back to hosted runners.
   isolation:
     name: Config, source isolation and license
-    runs-on: ${{ vars.CI_RUNNER_POOL == 'github' && 'ubuntu-latest' || fromJSON('{"group":"general-ci","labels":["self-hosted","linux","x64","build"]}') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -33,7 +30,7 @@ jobs:
   gradle:
     name: Java compile and unit tests
     needs: isolation
-    runs-on: ${{ vars.CI_RUNNER_POOL == 'github' && 'ubuntu-latest' || fromJSON('{"group":"general-ci","labels":["self-hosted","linux","x64","build"]}') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
