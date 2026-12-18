@@ -311,7 +311,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
     private void refreshBudgetPilot() {
-        if (companionSession != null) { budgetPilotRow.setVisible(false); return; }
+        // The staging build also shows the attempt control inside the unified sidebar (#1079).
+        if (companionSession != null && !SoulrendBuild.STAGING_ONLY) { budgetPilotRow.setVisible(false); return; }
         BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
         boolean visible = pilot != null && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
             && !api.needsSignIn();
