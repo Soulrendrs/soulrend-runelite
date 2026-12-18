@@ -1631,7 +1631,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
     void runScopedRefresh() {
         String token = refreshToken, character = refreshCharacter;
         cancelScopedRefresh();
-        if (matchesRefreshScope(token, character)) liveBingoRefresh();
+        if (!matchesRefreshScope(token, character)) return;
+        // An authenticated receipt/push invalidates the authorized catalog, not just
+        // the legacy board. Local pin changes still use the ordinary polling path.
+        if (companionSession != null) companionSession.liveInvalidated();
+        else liveBingoRefresh();
     }
 
     private void cancelScopedRefresh() {
@@ -1652,8 +1656,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     boolean companionPreviewEnabled() {
-        return SoulrendBuild.STAGING_ONLY && configManager != null
-            && "true".equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionPreview"));
+        if (!SoulrendBuild.STAGING_ONLY || configManager == null) return false;
+        String stored = configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionPreview");
+        return stored == null || "true".equals(stored);
     }
 
     void companionPreferencesChanged() {

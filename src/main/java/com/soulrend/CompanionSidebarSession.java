@@ -85,6 +85,12 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             && api.trackerIdentityMatches(token, character);
     }
 
+    /** Coalesced scoped push/receipt: bypass the healthy polling deadline, never the outage
+     * backoff. The normal refresh path discards a superseded in-flight response. */
+    void liveInvalidated() {
+        refresh(current == null || current.state == CompanionCatalogResponse.State.READY);
+    }
+
     /** At most one read in flight; legacy reads are not polled alongside the companion. */
     void refresh(boolean manual) {
         if (!valid()) return;
@@ -293,7 +299,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         if (budget.deadline != null)
             content.add(visuals.body("Personal deadline: " + format.format(Instant.ofEpochSecond(budget.deadline))));
         content.add(Box.createVerticalStrut(8));
-        content.add(visuals.message("Recording unavailable", "Live competition recording and rankings are disabled pending verification.", VisualComponents.State.WARNING));
+        var gameplay = budget.gameplay;
+        content.add(visuals.message(gameplay.title, gameplay.message, VisualComponents.State.WARNING));
+        content.add(visuals.body("Live recording and rankings remain disabled in this build."));
         content.add(Box.createVerticalStrut(8));
         content.add(visuals.heading("Recent attempts"));
         if (budget.attempts.isEmpty()) content.add(visuals.body("No authorized attempt history available."));

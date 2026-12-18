@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
@@ -73,6 +74,132 @@ public class CompanionSidebarFallbackTest {
         }
     }
 
+    @Test public void scopedLiveInvalidationBypassesOnlyHealthyPollingCooldown() throws Exception {
+        assumeTrue(SoulrendBuild.STAGING_ONLY);
+        try (Fixture fixture = new Fixture()) {
+            fixture.companionBody = READY;
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.sidebar.refresh(false);
+                assertTrue(fixture.work.isEmpty());
+                fixture.scopedRefresh("different-token", "Fixture Player");
+                assertTrue(fixture.work.isEmpty());
+                fixture.scopedRefresh("fixture-token", "Fixture Player");
+                assertEquals(1, fixture.work.size());
+            });
+            fixture.completeRead();
+            assertEquals(2, fixture.requests.size());
+            fixture.assertCompanionFailure(503, "Server unavailable");
+            SwingUtilities.invokeAndWait(() -> fixture.scopedRefresh("fixture-token", "Fixture Player"));
+            assertTrue(fixture.work.isEmpty());
+            assertEquals(3, fixture.requests.size());
+        }
+    }
+
+    @Test public void scopedLiveInvalidationDiscardsSupersededReadAndCoalesces() throws Exception {
+        assumeTrue(SoulrendBuild.STAGING_ONLY);
+        try (Fixture fixture = new Fixture()) {
+            fixture.companionBody = READY;
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
+            fixture.companionBody = LEGACY;
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.sidebar.refresh(true);
+                fixture.work.remove().run();
+                fixture.scopedRefresh("fixture-token", "Fixture Player");
+                fixture.scopedRefresh("fixture-token", "Fixture Player");
+                fixture.companionBody = READY;
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertNotNull(fixture.sidebar.companionSession);
+                assertFalse(fixture.sidebar.companionBack.isVisible());
+                assertEquals(1, fixture.work.size());
+            });
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                assertNotNull(fixture.sidebar.companionSession);
+                assertTrue(hasText(fixture.sidebar.getWrappedPanel(), "No events available"));
+            });
+            assertEquals(3, fixture.requests.size());
+            assertTrue(fixture.work.isEmpty());
+        }
+    }
+
+    @Test public void stagingCompanionDefaultRespectsExplicitOptOut() throws Exception {
+        assumeTrue(SoulrendBuild.STAGING_ONLY);
+        try (Fixture defaults = new Fixture(null); Fixture optedOut = new Fixture("false")) {
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(defaults.sidebar.companionPreviewEnabled());
+                assertFalse(optedOut.sidebar.companionPreviewEnabled());
+            });
+        }
+    }
+
+    @Test public void lowerTheBetterStatusUpdatesWithoutConfusingSameIdClassicBoard() throws Exception {
+        assumeTrue(SoulrendBuild.STAGING_ONLY);
+        try (Fixture fixture = new Fixture()) {
+            fixture.companionBody = budgetCatalog("open", "registration_required", true);
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                Container panel = fixture.sidebar.getWrappedPanel();
+                clickTooltip(panel, "View Budget fixture");
+                assertTrue(hasText(panel, "Registration required"));
+                assertTrue(hasText(panel, "Register on Soulrend"));
+                assertTrue(hasText(panel, "Live recording and rankings remain disabled"));
+                assertFalse(hasText(panel, "Open bingo controls"));
+            });
+
+            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
+            SwingUtilities.invokeAndWait(() -> fixture.scopedRefresh("fixture-token", "Fixture Player"));
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                Container panel = fixture.sidebar.getWrappedPanel();
+                assertTrue(hasText(panel, "Kickoff delayed"));
+                assertFalse(hasText(panel, "Register on Soulrend"));
+                assertTrue(hasText(panel, "View event on website"));
+                clickTooltip(panel, "Back to event list");
+                clickTooltip(panel, "View Classic fixture");
+                assertTrue(hasText(panel, "Open bingo controls"));
+                assertFalse(hasText(panel, "Kickoff delayed"));
+            });
+            assertEquals(2, fixture.requests.size());
+            assertTrue(fixture.work.isEmpty());
+        }
+    }
+
+    private static String budgetCatalog(String registration, String gameplay, boolean open) {
+        return "{\"companion_schema\":1,\"companion_state\":\"available\",\"companion_truncated\":false,"
+            + "\"username\":\"Fixture account\",\"companion_activity\":[],\"companion_events\":["
+            + "{\"type\":\"classic_bingo\",\"id\":7,\"name\":\"Classic fixture\",\"description\":\"Classic event\","
+            + "\"phase\":\"active\",\"registration\":\"accepted\",\"eligibility\":\"eligible\","
+            + "\"registration_channel\":\"website\",\"registration_open\":false,\"requirements\":{},"
+            + "\"capabilities\":[\"view_details\",\"view_board\"]},"
+            + "{\"type\":\"lower_the_better\",\"id\":7,\"name\":\"Budget fixture\",\"description\":\"Budget event\","
+            + "\"phase\":\"upcoming\",\"registration\":\"" + registration + "\",\"eligibility\":\"eligible\","
+            + "\"registration_channel\":\"website\",\"registration_open\":" + open + ",\"ranking_enabled\":false,"
+            + "\"requirements\":{\"runelite_required\":true,\"challenge_minutes\":120,\"max_attempts\":3,"
+            + "\"gameplay_state\":\"" + gameplay + "\"},\"capabilities\":[\"view_details\"]}]}";
+    }
+
+    private static void clickTooltip(Container panel, String tooltip) {
+        JButton button = findTooltip(panel, tooltip);
+        assertNotNull("Missing button " + tooltip, button);
+        button.doClick(0);
+    }
+
+    private static JButton findTooltip(Container panel, String tooltip) {
+        for (Component c : panel.getComponents()) {
+            if (c instanceof JButton && tooltip.equals(((JButton) c).getToolTipText())) return (JButton) c;
+            if (c instanceof Container) {
+                JButton child = findTooltip((Container) c, tooltip);
+                if (child != null) return child;
+            }
+        }
+        return null;
+    }
+
     private static void verifyFallback(String body) throws Exception {
         assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
@@ -111,6 +238,10 @@ public class CompanionSidebarFallbackTest {
     }
 
     private static boolean hasText(Component component, String text) {
+        if (component instanceof JButton) {
+            String label = ((JButton) component).getText();
+            if (label != null && label.contains(text)) return true;
+        }
         if (component instanceof JLabel) {
             String label = ((JLabel) component).getText();
             if (label != null && label.contains(text)) return true;
@@ -133,7 +264,9 @@ public class CompanionSidebarFallbackTest {
         private String companionBody;
         private int status = 200;
 
-        private Fixture() throws Exception {
+        private Fixture() throws Exception { this("true"); }
+
+        private Fixture(String preview) throws Exception {
             var gson = new Gson();
             var client = new OkHttpClient.Builder().addInterceptor(chain -> {
                 Request request = chain.request();
@@ -160,7 +293,7 @@ public class CompanionSidebarFallbackTest {
                 @Override String myRsn() { return api.getCurrentRsn(); }
             };
             try {
-                var config = isolatedConfig(gson);
+                var config = isolatedConfig(gson, preview);
                 SwingUtilities.invokeAndWait(() -> {
                     sidebar = new SoulrendSidebarPanel(data, api, config, null, null, null, null) {
                         @Override Executor interactive() { return work::add; }
@@ -173,7 +306,7 @@ public class CompanionSidebarFallbackTest {
             }
         }
 
-        private ConfigManager isolatedConfig(Gson gson) throws Exception {
+        private ConfigManager isolatedConfig(Gson gson, String preview) throws Exception {
             // Instantiate only the config reader, without loading RuneLite's active profile or session.
             var constructor = ConfigManager.class.getDeclaredConstructor(String.class, ScheduledExecutorService.class,
                 EventBus.class, Client.class, Gson.class, ConfigClient.class, ProfileManager.class, SessionManager.class);
@@ -185,12 +318,17 @@ public class CompanionSidebarFallbackTest {
             dataConstructor.setAccessible(true);
             var settings = Files.createTempFile("soulrend-sidebar-test-", ".properties");
             try {
-                Files.writeString(settings, SoulrendBuild.CONFIG_GROUP + ".companionPreview=true\n");
+                Files.writeString(settings, preview == null ? "" : SoulrendBuild.CONFIG_GROUP + ".companionPreview=" + preview + "\n");
                 profile.set(config, dataConstructor.newInstance(settings.toFile()));
             } finally {
                 Files.delete(settings);
             }
             return config;
+        }
+
+        private void scopedRefresh(String token, String character) {
+            sidebar.queueScopedBingoRefresh(token, character);
+            sidebar.runScopedRefresh();
         }
 
         private void completeRead() throws Exception {

@@ -17,12 +17,37 @@ final class CompanionCatalogResponse {
             this.started = started; this.ended = ended;
         }
     }
+    enum GameplayState {
+        UNKNOWN("Recording unavailable", "The server has not supplied a gameplay status."),
+        EVENT_ENDED("Event closed", "This event is no longer accepting attempts."),
+        DIFFERENT_CHARACTER("Different registered character", "Sign in with the RuneScape character registered on the website."),
+        PARTICIPATION_SUSPENDED("Participation unavailable", "Contact event staff to review your participation."),
+        REGISTRATION_PENDING("Awaiting approval", "Staff must approve your registration."),
+        REGISTRATION_REJECTED("Registration declined", "Contact event staff if your registration needs review."),
+        AWAITING_KICKOFF("Registration confirmed", "The event will start automatically at its scheduled time."),
+        KICKOFF_DELAYED("Kickoff delayed", "The server is waiting for readiness checks. It will retry automatically."),
+        ROSTER_MISSING("Roster unavailable", "Your registration is accepted, but this character has no initialized gameplay roster. Contact event staff."),
+        CAPTURE_DISABLED("Recording unavailable", "Your character is on the roster, but live recording is disabled pending verification."),
+        REGISTRATION_REQUIRED("Registration required", "Register on the event website before kickoff."),
+        REGISTRATION_CLOSED("Registration closed", "This character has no accepted registration.");
+
+        final String title, message;
+        GameplayState(String title, String message) { this.title = title; this.message = message; }
+        static GameplayState fromWire(String value) {
+            if (value == null) return UNKNOWN;
+            try { return valueOf(value.toUpperCase(Locale.ROOT)); }
+            catch (IllegalArgumentException ex) { return UNKNOWN; }
+        }
+    }
+
     static final class BudgetDetail {
         final String boss;
+        final GameplayState gameplay;
         final long challengeMinutes;
         final Long maxAttempts, used, deadline;
         final List<Attempt> attempts;
-        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, List<Attempt> attempts) {
+        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, List<Attempt> attempts, GameplayState gameplay) {
+            this.gameplay = gameplay;
             this.boss = boss; this.challengeMinutes = challengeMinutes; this.maxAttempts = maxAttempts;
             this.used = used; this.deadline = deadline; this.attempts = List.copyOf(attempts);
         }
@@ -189,7 +214,15 @@ final class CompanionCatalogResponse {
                 attempts.add(new Attempt(n, status, verification, start, end));
             }
         }
-        return new BudgetDetail(boss, minutes, max, used, deadline, attempts);
+        // This additive field is explanatory only. A malformed future diagnostic
+        // must not take down otherwise valid Classic and competition catalog rows.
+        GameplayState gameplay = GameplayState.UNKNOWN;
+        try {
+            gameplay = GameplayState.fromWire(optionalString(requirements.get("gameplay_state"), 40));
+        } catch (IllegalArgumentException ignored) {
+            // Unknown status never grants recording, registration or ranking.
+        }
+        return new BudgetDetail(boss, minutes, max, used, deadline, attempts, gameplay);
     }
     private static EventKey eventKey(JsonObject row) {
         // Explicit null, numbers, whitespace, mismatched type/id and noncanonical
