@@ -85,6 +85,12 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             && api.trackerIdentityMatches(token, character);
     }
 
+    /** Coalesced scoped push/receipt: bypass the healthy polling deadline, never the outage
+     * backoff. The normal refresh path discards a superseded in-flight response. */
+    void liveInvalidated() {
+        refresh(current == null || current.state == CompanionCatalogResponse.State.READY);
+    }
+
     /** At most one read in flight; legacy reads are not polled alongside the companion. */
     void refresh(boolean manual) {
         if (!valid()) return;

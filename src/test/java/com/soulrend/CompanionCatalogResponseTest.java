@@ -75,8 +75,25 @@ public class CompanionCatalogResponseTest {
             String withState = budget.replace("\"challenge_minutes\":120", "\"gameplay_state\":\"" + wire + "\",\"challenge_minutes\":120");
             var parsed = CompanionCatalogResponse.parse(200, catalog("available", withState));
             assertEquals(CompanionCatalogResponse.State.READY, parsed.state);
-            assertEquals(CompanionCatalogResponse.GameplayState.fromWire(wire), parsed.details.get(key).budget.gameplay);
+            var expected = "future_state".equals(wire) ? CompanionCatalogResponse.GameplayState.UNKNOWN
+                : CompanionCatalogResponse.GameplayState.valueOf(wire.toUpperCase(java.util.Locale.ROOT));
+            assertEquals(expected, parsed.details.get(key).budget.gameplay);
             assertFalse(parsed.events.get(0).allows(EventDescriptor.Capability.RECORD_ATTEMPT));
+        }
+    }
+
+    @Test public void optionalMalformedGameplayStatusDoesNotBreakClassicCatalog() {
+        String budget = row("lower_the_better", "7", "website");
+        EventKey key = new EventKey(EventKey.LOWER_THE_BETTER, 7);
+        for (String invalid : new String[]{"123", "true", "[]", "{}", "null", "\"" + "x".repeat(41) + "\""}) {
+            String withState = budget.replace("\"challenge_minutes\":120",
+                "\"gameplay_state\":" + invalid + ",\"challenge_minutes\":120");
+            var parsed = CompanionCatalogResponse.parse(200, catalog("available",
+                row("classic_bingo", "7", "legacy") + "," + withState));
+            assertEquals(CompanionCatalogResponse.State.READY, parsed.state);
+            assertEquals(2, parsed.events.size());
+            assertEquals(CompanionCatalogResponse.GameplayState.UNKNOWN, parsed.details.get(key).budget.gameplay);
+            assertFalse(parsed.events.get(1).allows(EventDescriptor.Capability.RECORD_ATTEMPT));
         }
     }
 

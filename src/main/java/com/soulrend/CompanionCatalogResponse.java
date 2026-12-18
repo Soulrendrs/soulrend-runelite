@@ -214,7 +214,14 @@ final class CompanionCatalogResponse {
                 attempts.add(new Attempt(n, status, verification, start, end));
             }
         }
-        GameplayState gameplay = GameplayState.fromWire(optionalString(requirements.get("gameplay_state"), 40));
+        // This additive field is explanatory only. A malformed future diagnostic
+        // must not take down otherwise valid Classic and competition catalog rows.
+        GameplayState gameplay = GameplayState.UNKNOWN;
+        try {
+            gameplay = GameplayState.fromWire(optionalString(requirements.get("gameplay_state"), 40));
+        } catch (IllegalArgumentException ignored) {
+            // Unknown status never grants recording, registration or ranking.
+        }
         return new BudgetDetail(boss, minutes, max, used, deadline, attempts, gameplay);
     }
     private static EventKey eventKey(JsonObject row) {
