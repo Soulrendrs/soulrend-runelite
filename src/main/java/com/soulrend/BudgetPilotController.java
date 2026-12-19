@@ -21,12 +21,16 @@ final class BudgetPilotController {
     private String detail = "";
     private long hideAt;
     private String addition = "";
+    private int addedId;
+    private long displayedGp = -1;
     private long addedUntil;
     private String boss = "";
 
     synchronized String[] overlay() {
         if (run == null && preparation == null && System.currentTimeMillis() > hideAt) return null;
-        return new String[]{boss, status, detail, System.currentTimeMillis() < addedUntil ? addition : ""};
+        boolean fresh = !addition.isEmpty() && System.currentTimeMillis() < addedUntil;
+        return new String[]{boss, status, detail, fresh ? addition : "", fresh ? String.valueOf(addedId) : "",
+            (run != null || preparation != null) && displayedGp >= 0 ? String.valueOf(displayedGp) : ""};
     }
 
     synchronized boolean preparing() { return preparation != null; }
@@ -36,6 +40,7 @@ final class BudgetPilotController {
         try {
             Run pending = new Run(new BudgetPilotTransport(api, choice.id), null);
             preparation = pending;
+            displayedGp = -1;
             detail = addition = "";
             boss = choice.killLabel == null ? "Lower the Better" : choice.killLabel;
             status = "Loading frozen prices…";
@@ -56,6 +61,7 @@ final class BudgetPilotController {
 
     synchronized void stop(String reason) {
         if (preparation != null) { preparation = null; status = reason; }
+        displayedGp = -1;
         if (reason.contains("Logout") || reason.contains("Identity") || reason.contains("aborted")) status = "No attempt running";
         if (run != null) fail(run, reason);
         hideAt = reason.startsWith("Bank") || reason.startsWith("Death") ? System.currentTimeMillis() + 5000 : 0;
@@ -63,11 +69,13 @@ final class BudgetPilotController {
     }
 
     private void describe(BudgetValue value) {
+        displayedGp = value.unknown ? -1 : value.total;
         if (value.unknown) { detail = "Unpriced item · estimate unavailable"; return; }
         detail = String.format("Worn %,d · Bag %,d", value.equipment, value.inventory);
         if (value.best >= 0) detail += String.format("\nPB %+,d GP", value.total - value.best);
         if (value.leader >= 0) detail += String.format("\nLeader %+,d GP", value.total - value.leader);
         if (value.added > 0) {
+            addedId = value.addedItem;
             addition = String.format("+%,d GP · ", value.added) + (value.addedItem > 0 ? "Item #" + value.addedItem : "New items");
             addedUntil = System.currentTimeMillis() + 3000;
         }
@@ -104,6 +112,7 @@ final class BudgetPilotController {
             BudgetKillTracker tracker = choice.verifiable() ? new BudgetKillTracker(choice.npcIds, choice.killLabel) : null;
             Run current = new Run(new BudgetPilotTransport(api, choice.id), tracker);
             preparation = null;
+            displayedGp = -1;
             detail = addition = "";
             boss = choice.killLabel == null ? "Lower the Better" : choice.killLabel;
             run = current;
