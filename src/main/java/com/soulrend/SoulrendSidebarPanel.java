@@ -318,16 +318,23 @@ public class SoulrendSidebarPanel extends PluginPanel {
             && !api.needsSignIn();
         budgetPilotRow.setVisible(visible);
         if (visible) {
-            budgetPilotButton.setText(pilot.active() ? "Current attempt" : "Lower the Better");
+            budgetPilotButton.setText(pilot.active() ? "Current attempt" : pilot.preparing() ? "Preview options" : "Lower the Better");
             budgetPilotStatus.setText(pilot.status());
             budgetPilotStatus.setToolTipText(pilot.status());
+            String[] lines = pilot.overlay();
+            if (lines != null && !lines[2].isEmpty())
+                budgetPilotStatus.setToolTipText("<html>" + lines[2].replace("\n", "<br>") + "</html>");
         }
     }
 
     private void budgetPilotAction() {
         BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
         if (pilot == null || !BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())) return;
-        if (pilot.active()) {
+        if (pilot.preparing()) {
+            pilot.stop("Preview ended");
+            if (JOptionPane.showConfirmDialog(this, "Choose an event to record now?", "Preview ended",
+                    JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) chooseBudgetPilot(pilot);
+        } else if (pilot.active()) {
             Object[] choices = {"End without kill", "Abandon attempt", "Keep going"};
             int selection = JOptionPane.showOptionDialog(this,
                 "The attempt ends automatically when the boss dies. Ending it now records no result and still uses one attempt.",
@@ -370,7 +377,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
                         "Start a Lower the Better attempt", JOptionPane.PLAIN_MESSAGE, null,
                         choices.toArray(), choices.get(0));
                     if (choice != null && discovery.sameIdentity()
-                            && data.fromPlugin(p -> p.budgetPilot, null) == pilot) pilot.start(choice);
+                            && data.fromPlugin(p -> p.budgetPilot, null) == pilot) {
+                        Object[] actions = {"Preview locally", "Start recording", "Cancel"};
+                        int selection = JOptionPane.showOptionDialog(this,
+                            "Preview reads worn items and inventory locally using frozen prices. It uses no attempt. "
+                            + "Recording sends the starting worn breakdown and combined holdings until the attempt ends.",
+                            "Lower the Better", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, actions, actions[2]);
+                        if (!discovery.sameIdentity() || data.fromPlugin(p -> p.budgetPilot, null) != pilot) return;
+                        if (selection == 0) pilot.prepare(choice);
+                        if (selection == 1) pilot.start(choice);
+                    }
                     refreshBudgetPilot();
                 });
             });

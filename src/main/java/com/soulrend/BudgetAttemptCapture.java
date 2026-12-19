@@ -15,8 +15,14 @@ final class BudgetAttemptCapture {
         final int sequence;
         final int tick;
         final Map<Integer, Integer> holdings;
+        final Map<Integer, Integer> worn;
 
         Sample(int sequence, int tick, Map<Integer, Integer> holdings) {
+            this(sequence, tick, holdings, Map.of());
+        }
+
+        Sample(int sequence, int tick, Map<Integer, Integer> holdings, Map<Integer,Integer> worn) {
+            this.worn = Map.copyOf(worn);
             this.sequence = sequence;
             this.tick = tick;
             this.holdings = Collections.unmodifiableMap(new HashMap<>(holdings));
@@ -39,7 +45,7 @@ final class BudgetAttemptCapture {
             Map<Integer, Integer> combined = new HashMap<>();
             merge(combined, inventory);
             merge(combined, worn);
-            Sample sample = new Sample(sequence, tick, combined);
+            Sample sample = new Sample(sequence, tick, combined, worn);
             sequence = Math.incrementExact(sequence);
             lastTick = tick;
             return sample;
