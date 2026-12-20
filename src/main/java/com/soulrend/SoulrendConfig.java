@@ -4,6 +4,10 @@ import net.runelite.client.config.*;
 
 @ConfigGroup(SoulrendBuild.CONFIG_GROUP)
 public interface SoulrendConfig extends Config {
+    @ConfigItem(keyName = "budgetOverlay", name = "Lower the Better GP overlay", position = 88,
+        description = "Show frozen-price estimates during explicit preparation and attempts", hidden = !SoulrendBuild.STAGING_ONLY)
+    default boolean budgetOverlay() { return false; }
+
 	@ConfigItem(keyName = "automaticEvidence", name = "Automatic bingo evidence", section = bingoSection,
 		description = "Automatically submit bingo proof.",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to " + SoulrendBuild.SITE_HOST + ". Public and clan chat may be visible.")

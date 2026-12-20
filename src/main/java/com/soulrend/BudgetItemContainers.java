@@ -20,6 +20,13 @@ final class BudgetItemContainers {
         }
     }
 
+    static void estimate(Client client, BudgetValue value) {
+        var items = counts(client, InventoryID.INV);
+        var worn = counts(client, InventoryID.WORN);
+        worn.forEach((id, count) -> items.merge(id, count, Math::addExact));
+        value.update(items, worn, false);
+    }
+
     private static Map<Integer, Integer> counts(Client client, int containerId) {
         var container = client.getItemContainer(containerId);
         if (container == null || container.getItems() == null) {

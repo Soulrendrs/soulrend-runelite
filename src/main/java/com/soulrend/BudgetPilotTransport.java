@@ -51,6 +51,14 @@ final class BudgetPilotTransport {
             && !api.isAccountPaused();
     }
 
+    private boolean equipmentSplit;
+
+    JsonObject preview() throws IOException {
+        JsonObject result = request("preview", Map.of());
+        equipmentSplit = result.has("equipment_split") && result.get("equipment_split").getAsBoolean();
+        return result;
+    }
+
     JsonObject activate() throws IOException { return request("activate", Map.of()); }
     JsonObject begin() throws IOException { return request("begin", Map.of()); }
 
@@ -111,7 +119,12 @@ final class BudgetPilotTransport {
             throw new IllegalArgumentException("Invalid capture batch");
         List<Map<String, Object>> frames = new ArrayList<>();
         for (BudgetAttemptCapture.Sample sample : samples) {
-            frames.add(Map.of("sequence", sample.sequence, "tick", sample.tick, "holdings", sample.holdings));
+            Map<String,Object> frame = new LinkedHashMap<>();
+            frame.put("sequence", sample.sequence);
+            frame.put("tick", sample.tick);
+            frame.put("holdings", sample.holdings);
+            if (equipmentSplit && sample.sequence == 0) frame.put("worn", sample.worn);
+            frames.add(frame);
         }
         return request("append", Map.of("attempt_id", attemptId, "frames", frames));
     }

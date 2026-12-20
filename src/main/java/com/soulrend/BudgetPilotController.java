@@ -17,6 +17,69 @@ final class BudgetPilotController {
     private final BingoApiClient api;
     private final Executor executor;
     private Run run;
+    private Run preparation;
+    private String detail = "";
+    private long hideAt;
+    private String addition = "";
+    private int addedId;
+    private long displayedGp = -1;
+    private long addedUntil;
+    private String boss = "";
+
+    synchronized String[] overlay() {
+        if (run == null && preparation == null && System.currentTimeMillis() > hideAt) return null;
+        boolean fresh = !addition.isEmpty() && System.currentTimeMillis() < addedUntil;
+        return new String[]{boss, status, detail, fresh ? addition : "", fresh ? String.valueOf(addedId) : "",
+            (run != null || preparation != null) && displayedGp >= 0 ? String.valueOf(displayedGp) : ""};
+    }
+
+    synchronized boolean preparing() { return preparation != null; }
+
+    synchronized void prepare(BudgetPilotTransport.PilotChoice choice) {
+        if (run != null || preparation != null) return;
+        try {
+            Run pending = new Run(new BudgetPilotTransport(api, choice.id), null);
+            preparation = pending;
+            displayedGp = -1;
+            detail = addition = "";
+            boss = choice.killLabel == null ? "Lower the Better" : choice.killLabel;
+            status = "Loading frozen prices…";
+            executor.execute(() -> {
+                try {
+                    BudgetValue value = new BudgetValue(pending.transport.preview());
+                    synchronized (this) {
+                        if (preparation == pending) pending.value = value;
+                    }
+                } catch (Exception ex) {
+                    synchronized (this) {
+                        if (preparation == pending) stop("Preview unavailable");
+                    }
+                }
+            });
+        } catch (RuntimeException ex) { stop("Preview unavailable"); }
+    }
+
+    synchronized void stop(String reason) {
+        if (preparation != null) { preparation = null; status = reason; }
+        displayedGp = -1;
+        if (reason.contains("Logout") || reason.contains("Identity") || reason.contains("aborted")) status = "No attempt running";
+        if (run != null) fail(run, reason);
+        hideAt = reason.startsWith("Bank") || reason.startsWith("Death") ? System.currentTimeMillis() + 5000 : 0;
+        detail = addition = "";
+    }
+
+    private void describe(BudgetValue value) {
+        displayedGp = value.unknown ? -1 : value.total;
+        if (value.unknown) { detail = "Unpriced item · estimate unavailable"; return; }
+        detail = String.format("Worn %,d · Bag %,d", value.equipment, value.inventory);
+        if (value.best >= 0) detail += String.format("\nPB %+,d GP", value.total - value.best);
+        if (value.leader >= 0) detail += String.format("\nLeader %+,d GP", value.total - value.leader);
+        if (value.added > 0) {
+            addedId = value.addedItem;
+            addition = String.format("+%,d GP · ", value.added) + (value.addedItem > 0 ? "Item #" + value.addedItem : "New items");
+            addedUntil = System.currentTimeMillis() + 3000;
+        }
+    }
     private String status = "No attempt running";
 
     private static final class Run {
@@ -27,6 +90,7 @@ final class BudgetPilotController {
         int attemptId, number, nextSequence, sentSequence, killTick = -1;
         boolean inFlight, stopping;
         long gp;
+        BudgetValue value;
         Run(BudgetPilotTransport transport, BudgetKillTracker tracker) {
             this.transport = transport;
             this.tracker = tracker;
@@ -47,6 +111,10 @@ final class BudgetPilotController {
         try {
             BudgetKillTracker tracker = choice.verifiable() ? new BudgetKillTracker(choice.npcIds, choice.killLabel) : null;
             Run current = new Run(new BudgetPilotTransport(api, choice.id), tracker);
+            preparation = null;
+            displayedGp = -1;
+            detail = addition = "";
+            boss = choice.killLabel == null ? "Lower the Better" : choice.killLabel;
             run = current;
             status = "Starting attempt…";
             executor.execute(() -> begin(current));
@@ -59,6 +127,9 @@ final class BudgetPilotController {
     private void begin(Run current) {
         int attemptId = 0;
         try {
+            try { current.value = new BudgetValue(current.transport.preview()); }
+            catch (Exception ignored) { /* Older servers still accept the original capture format. */ }
+            synchronized (this) { if (run != current) return; }
             current.transport.activate();
             synchronized (this) {
                 if (run != current) return;
@@ -106,6 +177,17 @@ final class BudgetPilotController {
     }
 
     synchronized void tick(Client client) {
+        if (preparation != null) {
+            if (!preparation.transport.sameIdentity()) { stop("Identity changed"); return; }
+            if (preparation.value != null) {
+                try {
+                    BudgetItemContainers.estimate(client, preparation.value);
+                    describe(preparation.value);
+                    status = preparation.value.unknown ? "Preview incomplete" : String.format("Preview · %,d GP", preparation.value.total);
+                } catch (RuntimeException ex) { stop("Preview interrupted"); }
+            }
+            return;
+        }
         Run current = run;
         if (current == null || current.attemptId == 0) return;
         if (current.stopping) {
@@ -124,6 +206,12 @@ final class BudgetPilotController {
                 return;
             }
             var sample = BudgetItemContainers.capture(client, current.capture);
+            if (current.value != null) {
+                try {
+                    current.value.update(sample.holdings, sample.worn, true);
+                    describe(current.value);
+                } catch (RuntimeException ex) { current.value = null; detail = ""; }
+            }
             current.pending.addLast(sample);
             current.nextSequence = sample.sequence + 1;
             if (current.tracker != null && current.tracker.died()) {
@@ -153,7 +241,7 @@ final class BudgetPilotController {
         pump(current);
     }
 
-    synchronized void abort() { if (run != null) fail(run, "Capture aborted"); }
+    synchronized void abort() { stop("Capture aborted"); }
 
     private void pump(Run current) {
         if (run != current || current.inFlight) return;
@@ -287,6 +375,10 @@ final class BudgetPilotController {
                 if (run != current) return;
                 status = String.format("%,d", gp) + " GP · " + ("verified".equals(verification)
                     ? "verified" : "kill recorded, awaiting staff review");
+                if ("verified".equals(verification) && current.value != null && current.value.best >= 0 && gp < current.value.best)
+                    status = String.format("New PB · %,d GP", gp);
+                detail = "Kill captured · KC " + count;
+                hideAt = System.currentTimeMillis() + 8000;
                 run = null;
             }
         } catch (Exception e) {
@@ -302,6 +394,8 @@ final class BudgetPilotController {
         current.pending.clear();
         run = null;
         status = reason;
+        detail = addition = "";
+        hideAt = System.currentTimeMillis() + 5000;
         if (current.attemptId > 0) bestEffortAbort(current, current.attemptId);
     }
 

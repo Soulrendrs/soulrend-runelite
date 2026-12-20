@@ -87,6 +87,7 @@ public class SoulrendPlugin extends Plugin {
 
 	NavigationButton sidebarNavButton;
 	volatile BudgetPilotController budgetPilot;
+    private BudgetValueOverlay budgetValueOverlay;
 
 	@Inject
 	BingoClogBannerOverlay clogBanner;
@@ -545,6 +546,10 @@ public class SoulrendPlugin extends Plugin {
 		// learn it, and what it doesn't know it mistakes for a level-up that already happened.
 		seedSkillLevels();
 		overlayManager.add(clogBanner);
+        if (budgetPilot != null) {
+            budgetValueOverlay = new BudgetValueOverlay(this);
+            overlayManager.add(budgetValueOverlay);
+        }
 		tileTracker.setQueued(this::queuedEvidenceCount);
 		tileTracker.setBoards(Collections::emptyList, this::sendChatMessage);
 		// A finished pin shows "Done" for the linger, then comes down — and the panel's pin list follows.
@@ -690,6 +695,10 @@ public class SoulrendPlugin extends Plugin {
 		npcItemEvidenceSignals.clear();
 		sessionGains.reset();
 		overlayManager.remove(clogBanner);
+        if (budgetValueOverlay != null) {
+            overlayManager.remove(budgetValueOverlay);
+            budgetValueOverlay = null;
+        }
 		tileTracker.shutDown();
 		if (sidebarNavButton != null) {
 			clientToolbar.removeNavigation(sidebarNavButton);
@@ -957,7 +966,7 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onWorldChanged(WorldChanged event) {
 		var pilot = budgetPilot;
-		if (pilot != null) pilot.abort();
+		if (pilot != null) pilot.stop("World changed");
 		stampWorld();
 		// Hopping between the main game and a separate save swaps the whole stat table: baseline
 		// again, or one character's levels would read as the other's level-ups.
@@ -1019,7 +1028,7 @@ public class SoulrendPlugin extends Plugin {
 	void onActorDeath(ActorDeath event) {
 		var pilot = budgetPilot;
 		if (pilot == null) return;
-		if (event.getActor() == client.getLocalPlayer()) pilot.abort();
+		if (event.getActor() == client.getLocalPlayer()) pilot.stop("Death · attempt ended");
 		else if (event.getActor() instanceof NPC) pilot.npcDied(((NPC) event.getActor()).getId(), client.getTickCount());
 	}
 
@@ -1106,7 +1115,7 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onGameStateChanged(GameStateChanged event) {
 		var pilot = budgetPilot;
-		if (pilot != null && event.getGameState() != GameState.LOGGED_IN) pilot.abort();
+		if (pilot != null && event.getGameState() != GameState.LOGGED_IN) pilot.stop("Logout or world change");
 		// Game-value counters: a loading zone pauses reads (same account, values persist); leaving the
 		// session forgets the baselines — the next account's balances are not this one's.
 		var gs = event.getGameState();
@@ -1707,7 +1716,7 @@ public class SoulrendPlugin extends Plugin {
 	void onItemContainerChanged(ItemContainerChanged event) {
 		// Opening the bank ends a Lower the Better attempt: supplies could change unseen.
 		var ltb = budgetPilot;
-		if (ltb != null && event.getContainerId() == InventoryID.BANK) ltb.abort();
+		if (ltb != null && event.getContainerId() == InventoryID.BANK && ltb.active()) ltb.stop("Bank opened · attempt ended");
 		// Flag inventory OR worn changes; the actual diff runs once on the next onGameTick, after
 		// both containers have settled. Equipping/unequipping touches both in the same tick, so
 		// diffing here per-container would read the unequip's inventory bump as a phantom gain.
