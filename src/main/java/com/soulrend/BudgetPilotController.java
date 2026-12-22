@@ -134,10 +134,32 @@ final class BudgetPilotController {
             synchronized (this) {
                 if (run != current) return;
             }
-            JsonObject response = current.transport.begin();
+            JsonObject response;
+            try {
+                response = current.transport.begin();
+            } catch (BudgetPilotTransport.LostResponse lost) {
+                throw lost;
+            } catch (java.io.IOException refused) {
+                // The server refuses once while it expires an idle attempt left by a crash; ask again.
+                synchronized (this) { if (run != current) return; }
+                response = current.transport.begin();
+            }
             attemptId = positiveInt(response, "attempt_id");
             int number = positiveInt(response, "attempt_number");
             boolean fresh = acknowledges(response, attemptId, number, 0, "capturing");
+            if (!fresh) {
+                // An attempt left open by a crash or lost connection cannot be continued: its frames are
+                // gone. Close it, then start once more so the player is not stuck until it expires.
+                synchronized (this) { if (run != current) return; status = "Closing interrupted attempt…"; }
+                try { current.transport.abort(attemptId); }
+                catch (java.io.IOException closed) { /* the server answers a successful abort with 409 */ }
+                attemptId = 0;
+                synchronized (this) { if (run != current) return; }
+                response = current.transport.begin();
+                attemptId = positiveInt(response, "attempt_id");
+                number = positiveInt(response, "attempt_number");
+                fresh = acknowledges(response, attemptId, number, 0, "capturing");
+            }
             synchronized (this) {
                 if (run != current) {
                     if (attemptId > 0) bestEffortAbort(current, attemptId);
