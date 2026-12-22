@@ -141,13 +141,28 @@ final class BudgetPilotTransport {
             "npc_id", npcId, "kill_tick", killTick, "kill_count", killCount));
     }
 
+    /**
+     * Closes an attempt under the identity that opened it. Unlike every other call this is still sent
+     * after the local character changes, so the server does not keep an orphaned attempt open (which
+     * blocks the next start). It only ever ends capture, and never while the account is paused.
+     */
     JsonObject abort(int attemptId) throws IOException {
         if (attemptId <= 0) throw new IllegalArgumentException("Invalid attempt ID");
-        return request("abort", Map.of("attempt_id", attemptId));
+        return request("abort", Map.of("attempt_id", attemptId), true);
+    }
+
+    /** Same token, staging origin and an unpaused account: enough to close what this transport opened. */
+    boolean canClose() {
+        return BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
+            && token != null && !token.isBlank() && token.equals(api.playerToken) && !api.isAccountPaused();
     }
 
     private JsonObject request(String action, Map<String, Object> fields) throws IOException {
-        if (!sameIdentity()) throw new IOException("Staging capture identity changed");
+        return request(action, fields, false);
+    }
+
+    private JsonObject request(String action, Map<String, Object> fields, boolean closing) throws IOException {
+        if (closing ? !canClose() : !sameIdentity()) throw new IOException("Staging capture identity changed");
         Map<String, Object> payload = new LinkedHashMap<>(fields);
         payload.put("action", action);
         payload.put("character", character);
@@ -159,7 +174,7 @@ final class BudgetPilotTransport {
         try {
             return api.execute(api.readClient, request, (response, body) -> {
             answered[0] = true;
-            if (!sameIdentity()) throw new IOException("Staging capture identity changed");
+            if (closing ? !canClose() : !sameIdentity()) throw new IOException("Staging capture identity changed");
             JsonObject result;
             try {
                 result = api.gson.fromJson(body, JsonObject.class);
