@@ -33,26 +33,11 @@ public class BingoApiClient {
 	final OkHttpClient httpClient;
 	volatile String apiUrl;
 	volatile String playerToken;
-	// In-game RSN of the locally logged-in account. Sent as `X-RSN` on every player-token
-	// request so the server can scope the per-user plugin token to the correct clan_member
-	// (and reject drops on accounts that aren't signed up for the active event).
+	// In-game RSN of the locally logged-in account; requests name it as their `character`. Null when logged out.
 	@Getter volatile String currentRsn;
 	// Stable Jagex account hash (client.getAccountHash()) of the locally logged-in account.
-	// Sent as `X-Account-Hash` so the server can anchor auto-verification to the account even
-	// across in-game renames. Null when logged out / unavailable.
+	// Never sent: it only tells this client whether the same account is still logged in. Null when logged out.
 	@Getter volatile String accountHash;
-	// The character the Jagex Launcher says is about to log in (client.getLauncherDisplayName()), sent
-	// as `X-RSN-Hint` only while no RSN is stamped. The site uses it to pick which of this person's own
-	// characters a read is about, so the panel shows the right board before Play; it never claims,
-	// links or verifies anything — that stays with X-RSN after the real login. Null off the launcher.
-	@Getter volatile String rsnHint;
-
-	// The world the player is on, as the site reads it (WorldInfo): its type flags and its world-list
-	// activity line. Sent as X-World-Types / X-World-Activity on every request so the site can tell
-	// a Deadman or Leagues drop from a main-game one wherever it lands, and copied into each
-	// notification so one resent later still says where it really happened. Null off a world.
-	volatile String worldTypes;
-	volatile String worldActivity;
 	// A local character opt-out blocks authenticated tracking, except explicit device revocation.
 	@Setter @Getter volatile boolean accountPaused;
 
@@ -198,18 +183,6 @@ public class BingoApiClient {
 	 */
 	void setAccountHash(long hash) {
 		accountHash = hash == -1L ? null : Long.toString(hash);
-	}
-
-	/** The Jagex Launcher's character name, or null when RuneLite wasn't started from the launcher. */
-	void setRsnHint(String name) {
-		rsnHint = name == null || name.trim().isEmpty() ? null : name.trim();
-	}
-
-
-	/** Called on login and every hop: the world's flags and activity, already cleaned (WorldInfo). */
-	void setWorld(String types, String activity) {
-		worldTypes = types;
-		worldActivity = activity;
 	}
 
 	/**
@@ -899,31 +872,6 @@ public class BingoApiClient {
 		} catch (IOException e) {
 			return "unknown";
 		}
-	}
-
-	/** An Account Token request as the logged-in character. */
-	Request.Builder authedRequest(String url) {
-		return authedRequest(url, currentRsn, rsnHint, accountHash);
-	}
-
-	/**
-	 * The one place the identity headers are written, so a queued notification resent later goes out
-	 * exactly as a live one would, as the character it was first sent for. The hint only rides when no
-	 * RSN is stamped.
-	 */
-	Request.Builder authedRequest(String url, String rsn, String hint, String hash) {
-		// X-Soulrend-Boards: this client credits tiles tagged with another board (TrackedTile.board).
-		var b = plainRequest(url).header("Authorization", "Bearer " + playerToken).header("X-Soulrend-Boards", "1");
-		if (rsn != null && !rsn.isEmpty()) b.header("X-RSN", rsn);
-		else if (hint != null) b.header("X-RSN-Hint", hint);
-		if (hash != null && !hash.isEmpty()) b.header("X-Account-Hash", hash);
-		// Ambient like the RSN. A queued notification carries its own copy in the payload (`world`),
-		// which the site prefers, so a resend from another world isn't misfiled by these.
-		var types = worldTypes;
-		var activity = worldActivity;
-		if (types != null) b.header("X-World-Types", types);
-		if (activity != null) b.header("X-World-Activity", activity);
-		return b;
 	}
 
 	boolean isConfigured() {

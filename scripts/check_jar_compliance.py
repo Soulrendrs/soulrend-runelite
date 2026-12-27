@@ -35,7 +35,7 @@ CLASS_DENY = re.compile(
     r"RandomAccessFile|ObjectInputStream|ObjectOutputStream)$|java/nio/file/Files$)"
 )
 MEMBER_DENY = re.compile(
-    r"^(?:java/lang/Thread\.(?:sleep|interrupt)|java/util/concurrent/TimeUnit\.sleep|"
+    r"^(?:java/lang/System\.getenv|java/lang/Thread\.(?:sleep|interrupt)|java/util/concurrent/TimeUnit\.sleep|"
     r"java/lang/Class\.(?:forName|getDeclaredMethods?|getDeclaredFields?|getDeclaredConstructors?|newInstance)|"
     r"java/awt/Desktop\.(?:open|browse)|net/runelite/client/util/LinkBrowser\.open|"
     r"net/runelite/api/Client\.(?:menuAction|hopToWorld|runScript|setVarbit|setVarp|setVarcIntValue|setVarcStrValue)|"

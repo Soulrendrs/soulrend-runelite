@@ -15,7 +15,6 @@ import com.google.gson.*;
 import com.google.inject.Provides;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
-import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.*;
 import net.runelite.api.gameval.*;
 import net.runelite.api.gameval.ItemID;
@@ -112,9 +111,6 @@ public class SoulrendPlugin extends Plugin {
 
 	@Inject
 	ItemManager itemManager;
-
-	@Inject
-	WorldService worldService;
 
 	@Inject
 	PendingSubmissionStore pendingSubmissionStore;
@@ -457,6 +453,9 @@ public class SoulrendPlugin extends Plugin {
 	/** How many times a never-configured install has been told where to sign in. See SetupNudge. */
 	static final String CFG_FIRST_RUN_NUDGES = "firstRunNudges";
 
+	/** Set once this install has moved to hiding social chat in proofs (migrateSettings). */
+	static final String CFG_SOCIAL_CHAT_DEFAULT = "socialChatHiddenByDefault";
+
 	/** Characters marked "Not my account" on this install (AccountOptOut digests). */
 	static final String CFG_OPTED_OUT_ACCOUNTS = "optedOutAccounts";
 
@@ -507,7 +506,6 @@ public class SoulrendPlugin extends Plugin {
 	// straight from the source count; anything out of storage is a move.
 	volatile int lastStorageMoveTick = -10;
 
-	boolean wasInInstance;
 	// Our overlays sit out the frame a proof is captured from (the site stamps the facts instead).
 
 
@@ -571,14 +569,9 @@ public class SoulrendPlugin extends Plugin {
 		executor = Executors.newSingleThreadScheduledExecutor();
         liveRefreshQueued.set(false);
 		pushSocket = new PushSocket(apiClient, executor, gson, this::onPush);
+		migrateSettings();
 		configureApiClient();
 		optedOutAccounts = AccountOptOut.parse(cfgGet(CFG_OPTED_OUT_ACCOUNTS));
-		// Off the Jagex Launcher, the character about to log in is known before Play: requests made at
-		// the login screen carry it as a read-only hint, so the panel loads that character's board
-		// instead of nothing. Fixed for the life of the client — the launcher starts one character.
-		// Withheld for a character marked Not my account: nothing about it goes to Soulrend.
-		var launcherName = client.getLauncherDisplayName();
-		apiClient.setRsnHint(optedOutAccounts.containsName(launcherName) ? null : launcherName);
 		// Undecided until the first stamp (see the logout reset): closed if anything is opted out.
 		apiClient.setAccountPaused(!optedOutAccounts.isEmpty());
 
@@ -860,7 +853,7 @@ public class SoulrendPlugin extends Plugin {
 		return delegate;
 	}
 
-	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES);
+	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES, CFG_SOCIAL_CHAT_DEFAULT);
 	// Per-RSN state keys are stored as "<prefix>:<rsn>".
 	static final List<String> INTERNAL_STATE_PREFIXES = List.of(
 			"vestigeRolls:", "pbSyncState:", "pbImportedFromRuneLite:");
@@ -873,7 +866,7 @@ public class SoulrendPlugin extends Plugin {
 	void onConfigChanged(ConfigChanged event) {
 		if (!SoulrendBuild.CONFIG_GROUP.equals(event.getGroup())) return;
 		var key = event.getKey();
-		if ("server".equals(key) || "playerToken".equals(key)) {
+		if ("playerToken".equals(key)) {
 			var pilot = budgetPilot;
 			if (pilot != null) pilot.abort();
 		}
@@ -888,12 +881,6 @@ public class SoulrendPlugin extends Plugin {
             if (sidebarPanel != null) invokeLater(() -> sidebarPanel.refresh(true));
             return;
         }
-		// A token belongs to the site that issued it: switching Server signs out locally. Setting the
-		// token re-enters here as a "playerToken" change, which resets the rest.
-		if ("server".equals(key) && !Objects.equals(event.getOldValue(), event.getNewValue())
-			&& !config.playerToken().isEmpty()) {
-			configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken");
-		}
 		if ("playerToken".equals(key) || "automaticEvidence".equals(key) || EvidenceConsent.KEY.equals(key)) {
             pendingPet = null;
             npcKillEvidenceSignals.clear();
@@ -967,7 +954,6 @@ public class SoulrendPlugin extends Plugin {
 	void onWorldChanged(WorldChanged event) {
 		var pilot = budgetPilot;
 		if (pilot != null) pilot.stop("World changed");
-		stampWorld();
 		// Hopping between the main game and a separate save swaps the whole stat table: baseline
 		// again, or one character's levels would read as the other's level-ups.
 		var realm = EnumSet.noneOf(WorldType.class);
@@ -981,35 +967,6 @@ public class SoulrendPlugin extends Plugin {
 			unsettleStats();
 		}
 	}
-
-	/**
-	 * Tell the API client which world this is: the world's flags and world-list activity the site
-	 * maps to a game mode (lib/worldModes). The activity comes
-	 * from RuneLite's cached world list, so it costs nothing here and is null until that list has
-	 * loaded once — the flags alone still identify every mode RuneLite knows.
-	 */
-	void stampWorld() {
-		var worlds = worldService.getWorlds();
-		var w = worlds == null ? null : worlds.findWorld(client.getWorld());
-		apiClient.setWorld(WorldInfo.types(client.getWorldType()), WorldInfo.activity(w == null ? null : w.getActivity()));
-	}
-
-	// Read aggregate party size only; never collect player names.
-	static final int[] TOA_PARTY_SLOTS = {
-			VarbitID.TOA_CLIENT_P0, VarbitID.TOA_CLIENT_P1, VarbitID.TOA_CLIENT_P2, VarbitID.TOA_CLIENT_P3,
-			VarbitID.TOA_CLIENT_P4, VarbitID.TOA_CLIENT_P5, VarbitID.TOA_CLIENT_P6, VarbitID.TOA_CLIENT_P7,
-	};
-	static final int[] TOB_PARTY_SLOTS = {
-			VarbitID.TOB_CLIENT_P0, VarbitID.TOB_CLIENT_P1, VarbitID.TOB_CLIENT_P2,
-			VarbitID.TOB_CLIENT_P3, VarbitID.TOB_CLIENT_P4,
-	};
-	// Aggregate party size; zero means unknown.
-	volatile int lastRaidPartySize;
-	// ToA raid level, last non-zero reading this instance — the fallback if the varbit has already
-	// cleared when the completion line lands. Client thread only.
-	int lastToaRaidLevel;
-
-
 
 	/** Depth-first over every child set, each widget once. */
 	static void walk(Widget root, Consumer<Widget> visit) {
@@ -1049,32 +1006,6 @@ public class SoulrendPlugin extends Plugin {
 			nameCheckCountdown = NAME_CHECK_TICKS;
 			restampIfRenamed();
 		}
-		var topView = client.getTopLevelWorldView();
-		var inInstance = topView != null && topView.isInstance();
-		int toaLevel = client.getVarbitValue(VarbitID.TOA_CLIENT_RAID_LEVEL);
-		if (inInstance && !wasInInstance) {
-			// A run still waiting on its level is judged on the one it showed before this instance.
-			if (toaLevel <= 0) {
-				lastToaRaidLevel = 0;
-			}
-		}
-		wasInInstance = inInstance;
-		// Raid party size, read from client varbits. Each raid is scoped by its own "am I in this
-		// raid" signal so a stale value from a prior raid can't bleed into another's gating, and we
-		// only ever read one raid's varbits at a time (you can't be in two raids at once).
-		int raidParty = 0;
-		if (toaLevel > 0) {
-			// ToA: scoped by a non-zero raid level. Count occupied party slots.
-			lastToaRaidLevel = toaLevel;
-			raidParty = occupied(TOA_PARTY_SLOTS);
-		} else if (client.getVarbitValue(VarbitID.RAIDS_CLIENT_INDUNGEON) == 1) {
-			// CoX: the client exposes the party size directly while inside the dungeon.
-			raidParty = client.getVarbitValue(VarbitID.RAIDS_CLIENT_PARTYSIZE);
-		} else if (client.getVarbitValue(VarbitID.TOB_CLIENT_PARTYSTATUS) > 0) {
-			// ToB: scoped by an active party status. Count occupied party slots.
-			raidParty = occupied(TOB_PARTY_SLOTS);
-		}
-		lastRaidPartySize = raidParty;
 		// Baseline CA points once after login (before any completion) so we can tell first
 		// completions (points rise) from recompletions (points unchanged).
 		if (!caPointsInitialized && loggedIn() && !statsAreArtificial()) {
@@ -1101,15 +1032,6 @@ public class SoulrendPlugin extends Plugin {
 	/** Re-evaluate push scope from the executor. */
 	void pushSoon() {
 		submit(() -> safely("push", this::syncPush));
-	}
-
-	/** How many of a raid's per-slot party varbits are filled. */
-	int occupied(int[] slots) {
-		int n = 0;
-		for (int slot : slots) {
-			if (client.getVarbitValue(slot) > 0) n++;
-		}
-		return n;
 	}
 
 	@Subscribe
@@ -1158,7 +1080,6 @@ public class SoulrendPlugin extends Plugin {
 			identityWaitTicks = 0;
 		} else if (off || hop) {
 			forgetHeldItems();
-			wasInInstance = false;
 			// The destination sends a fresh table. Until its burst settles, restoring the real
 			// account after PvP Arena must not look like dozens of level-ups.
 			if (hop) unsettleStats();
@@ -1298,7 +1219,6 @@ public class SoulrendPlugin extends Plugin {
 		identityStampRetries = 0;
 		apiClient.setCurrentRsn(rsn);
 		apiClient.setAccountHash(accountHash);
-		stampWorld();
 		tileTracker.forAccount(accountHash);
 		// "Not my account" on this install: send nothing at all while this character is logged in —
 		// no config, no hello, no drops. Set before anything below can fire a request. If the
@@ -1695,14 +1615,6 @@ public class SoulrendPlugin extends Plugin {
 		}
 	}
 
-	/** The region the local player stands in, or -1. Client thread. */
-	int regionId() {
-		var me = client.getLocalPlayer();
-		if (me == null) return -1;
-		var wp = WorldPoint.fromLocalInstance(client, me.getLocalLocation());
-		return wp == null ? -1 : wp.getRegionID();
-	}
-
 	/* ----------------------------- Item-gain tiles ----------------------------- */
 	/**
 	 * Counts tracked items appearing in the inventory (fishing catches, cooked food, jarred
@@ -1798,23 +1710,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	/* ----------------------------- Timed-clear tiles ----------------------------- */
-	/** Aggregate raid party size; zero means unknown. */
-	int partySize() {
-		return lastRaidPartySize;
-	}
-
-	/** The ToA raid level as it stands now (0 outside ToA). Client thread. */
-	int raidLevelNow() {
-		int level = client.getVarbitValue(VarbitID.TOA_CLIENT_RAID_LEVEL);
-		return level > 0 ? level : lastToaRaidLevel;
-	}
-
-
-
-
-
-
     /** Resolve the current consent at execution time, not a potentially stale config event. */
     private void pruneCurrentEvidence(String session) {
         pruneCurrentEvidence(session, false);
@@ -1893,13 +1788,25 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-	void configureApiClient() {
-		// A -Dsoulrend.site dev override wins; otherwise the Server setting picks the site.
-		if (SoulrendBuild.STAGING_ONLY) {
-			BingoApiClient.useDevSite(BingoApiClient.STAGING_SITE);
-		} else if (System.getProperty("soulrend.site", System.getenv("SOULREND_SITE")) == null) {
-			BingoApiClient.useDevSite(config.server() == null ? BingoApiClient.CANONICAL_SITE : config.server().url);
+	/** Bring settings saved by earlier versions in line, before the API client reads them. */
+	void migrateSettings() {
+		// RuneLite saves defaults, so an earlier "off" is stored even if nobody chose it. Hide social
+		// chat once; a player who turns it back on afterwards keeps that choice.
+		if (cfgGet(CFG_SOCIAL_CHAT_DEFAULT) == null) {
+			configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "hideEvidenceSocialChat", true);
+			cfgSet(CFG_SOCIAL_CHAT_DEFAULT, "true");
 		}
+		// The site picker is gone. A token issued by staging must not be sent to production.
+		String server = SoulrendBuild.STAGING_ONLY ? null : cfgGet("server");
+		if (server != null) {
+			if ("STAGING".equals(server)) {
+				configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken");
+			}
+			configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, "server");
+		}
+	}
+
+	void configureApiClient() {
 		apiClient.configure(config.playerToken());
 	}
 

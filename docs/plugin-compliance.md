@@ -9,7 +9,7 @@ This change is a conservative first hardening pass, not approval. Official guida
 The optional npc_targets rule descriptors refine matching and labeling of the existing NPC kill observation. They do not add a detector, endpoint, data category or consent change. The existing authorized evidence path sends the actual observed NPC ID, and the website determines completion. Optional per-target progress is server-owned. Legacy single-target rules remain supported. Cross-repository CI and actual gameplay verification are pending.
 
 ## Network inventory (production)
-All plugin HTTP clients derive from the injected OkHttp client. Only HTTPS soulrend.events:443 and explicitly enumerated /api/runelite/v1/ endpoints/methods plus exact public objective artwork paths are accepted; redirects are disabled. Test launchers may set a separate exact origin. No image request for public artwork includes account headers.
+All plugin HTTP clients derive from the injected OkHttp client. Only HTTPS soulrend.events:443 and explicitly enumerated /api/runelite/v1/ endpoints/methods plus exact public objective artwork paths are accepted; redirects are disabled. The release build has no site setting or override; the separate staging build is locked to the staging origin. No image request for public artwork includes account headers.
 - Device start: random installation identifier, platform, display label, plugin version; device polling: device code; browser approval is user initiated.
 - Identity, event/board/rules, completion and inbox reads: Soulrend bearer token and, where needed, selected character/event identifier; notification mutations: token and notification identifier.
 - Evidence writes: bearer token, event/character, tile ID, capture UUID/time, observed objective ID, kind, source/count or CA repeat flag, JPEG game frame. Requires the automatic evidence preference.
@@ -301,3 +301,14 @@ The old config projection, legacy sidebar and tracker adapters, inferred drop-so
 - Official review: consult the current [Plugin Hub instructions](https://github.com/runelite/plugin-hub) and [rejected feature list](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). Run the official packager/verifier, address any findings and submit the exact reviewed immutable revision only with owner authorization. Project guard results are not official RuneLite or Jagex approval.
 
 No production deployment or Hub submission is part of this integration.
+
+## Rules audit follow-up (2026-12-27)
+
+Read in full: Jagex's third-party client guidelines, Jagex's macro and client features page, and RuneLite's rejected-feature list. No Jagex rule was found broken.
+
+- Removed `System.getenv`, which RuneLite forbids, and the site picker. Both project guards now reject `System.getenv`.
+- Public, friends and clan chat is hidden in screenshots by default. RuneLite stores defaults, so existing installations are switched once; a later choice by the player is kept.
+- The four settings that send evidence or live totals start their warning with RuneLite's required sentence.
+- Removed unused raid party size and raid level reads, the launcher name and world headers, and the account hash header. The account hash stays local.
+
+Open: evidence of redistribution rights for the four sounds, a real-client check of chat hiding, the official Hub packager, and reviewer questions on website-selected item/NPC IDs and the live XP/KC preview.
