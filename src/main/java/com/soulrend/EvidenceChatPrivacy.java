@@ -38,9 +38,11 @@ final class EvidenceChatPrivacy {
             // Its parent can span the entire left side of the game.
             else return null;
         }
+        // Only split private messages are blacked out unless the player asks to hide the chatbox too.
+        if (!hideSocial) return masks;
 
         if (visible(area)) {
-            var chatMasks = normalChatMasks(area, client::getWidget, hideSocial);
+            var chatMasks = normalChatMasks(area, client::getWidget);
             if (chatMasks == null) {
                 if (!addBounds(area, canvas, masks)) return null;
             } else {
@@ -83,7 +85,7 @@ final class EvidenceChatPrivacy {
         return nested == null || nested.length == 0;
     }
 
-    static List<Rectangle> normalChatMasks(Widget area, IntFunction<Widget> rowLookup, boolean hideSocial) {
+    static List<Rectangle> normalChatMasks(Widget area, IntFunction<Widget> rowLookup) {
         Rectangle clip = area.getBounds();
         if (clip == null || clip.isEmpty()) return null;
         Widget[] children = area.getChildren(); // sparse array, indices must be preserved
@@ -115,7 +117,7 @@ final class EvidenceChatPrivacy {
                 Widget w = children[i + j];
                 if (visible(w) && hasText(w) && hasPrivateLabel(w.getText())) privateLabel = true;
             }
-            if (!privateLabel && !redactType(type, hideSocial)) continue;
+            if (!privateLabel && !redactType(type)) continue;
             for (int j = 0; j < CHILDREN_PER_LINE; j++) {
                 Widget w = children[i + j];
                 if (visible(w) && (hasText(w) || w.getType() == WidgetType.GRAPHIC)
@@ -141,16 +143,15 @@ final class EvidenceChatPrivacy {
         return plain.matches("(?is)^(?:From|To)\\s+[^:]+:.*");
     }
 
-    static boolean redactType(ChatMessageType type, boolean hideSocial) {
-        if (type == ChatMessageType.PRIVATECHAT || type == ChatMessageType.PRIVATECHATOUT
-            || type == ChatMessageType.MODPRIVATECHAT) return true;
-        return hideSocial && (type == ChatMessageType.PUBLICCHAT || type == ChatMessageType.MODCHAT
+    static boolean redactType(ChatMessageType type) {
+        return type == ChatMessageType.PRIVATECHAT || type == ChatMessageType.PRIVATECHATOUT
+            || type == ChatMessageType.MODPRIVATECHAT || type == ChatMessageType.PUBLICCHAT || type == ChatMessageType.MODCHAT
             || type == ChatMessageType.AUTOTYPER || type == ChatMessageType.MODAUTOTYPER
             || type == ChatMessageType.FRIENDSCHAT || type == ChatMessageType.CLAN_CHAT
             || type == ChatMessageType.CLAN_GUEST_CHAT || type == ChatMessageType.CLAN_GIM_CHAT
             || type == ChatMessageType.CLAN_MESSAGE || type == ChatMessageType.CLAN_GUEST_MESSAGE
             || type == ChatMessageType.CLAN_GIM_MESSAGE || type == ChatMessageType.FRIENDSCHATNOTIFICATION
-            || type == ChatMessageType.LOGINLOGOUTNOTIFICATION);
+            || type == ChatMessageType.LOGINLOGOUTNOTIFICATION;
     }
 
     private static boolean visible(Widget widget) { return widget != null && !widget.isHidden(); }

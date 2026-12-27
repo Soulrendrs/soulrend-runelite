@@ -27,9 +27,9 @@ public class ConfigDisclosureTest
 	}
 
 	@Test
-	public void socialChatIsHiddenInScreenshotsByDefault()
+	public void theChatboxIsVisibleInScreenshotsByDefault()
 	{
-		assertTrue(defaults.hideEvidenceSocialChat());
+		assertFalse(defaults.hideEvidenceSocialChat());
 	}
 
 	@Test

@@ -307,8 +307,8 @@ No production deployment or Hub submission is part of this integration.
 Read in full: Jagex's third-party client guidelines, Jagex's macro and client features page, and RuneLite's rejected-feature list. No Jagex rule was found broken.
 
 - Removed `System.getenv`, which RuneLite forbids, and the site picker. Both project guards now reject `System.getenv`.
-- Public, friends and clan chat is hidden in screenshots by default. RuneLite stores defaults, so existing installations are switched once; a later choice by the player is kept.
+- Owner decision: the chatbox stays visible in screenshots, and only private messages shown with split private chat are always blacked out. **Hide chat in proofs** is optional and off by default. This replaces the always-on masking of chatbox private rows, input and prompts described above. Installations switched to hiding by PR 142 are switched back once, and screenshot consent is asked again because more of the chatbox is visible.
 - The four settings that send evidence or live totals start their warning with RuneLite's required sentence.
 - Removed unused raid party size and raid level reads, the launcher name and world headers, and the account hash header. The account hash stays local.
 
-Open: evidence of redistribution rights for the four sounds, a real-client check of chat hiding, the official Hub packager, and reviewer questions on website-selected item/NPC IDs and the live XP/KC preview.
+Open: a real-client check of split private message masking, the official Hub packager, and reviewer questions on website-selected item/NPC IDs and the live XP/KC preview.

@@ -30,15 +30,24 @@ public class SettingsMigrationTest
 	}
 
 	@Test
-	public void socialChatIsHiddenOnceAndALaterChoiceIsKept() throws Exception
+	public void forcedChatHidingIsUndoneOnceAndALaterChoiceIsKept() throws Exception
 	{
-		SoulrendPlugin plugin = plugin(GROUP + ".hideEvidenceSocialChat=false\n");
-		plugin.migrateSettings();
-		assertEquals("true", plugin.cfgGet("hideEvidenceSocialChat"));
-
-		plugin.cfgSet("hideEvidenceSocialChat", "false");
+		SoulrendPlugin plugin = plugin(GROUP + ".hideEvidenceSocialChat=true\n"
+			+ GROUP + ".socialChatHiddenByDefault=true\n");
 		plugin.migrateSettings();
 		assertEquals("false", plugin.cfgGet("hideEvidenceSocialChat"));
+
+		plugin.cfgSet("hideEvidenceSocialChat", "true");
+		plugin.migrateSettings();
+		assertEquals("true", plugin.cfgGet("hideEvidenceSocialChat"));
+	}
+
+	@Test
+	public void installsThatWereNeverSwitchedAreLeftAlone() throws Exception
+	{
+		SoulrendPlugin plugin = plugin(GROUP + ".hideEvidenceSocialChat=true\n");
+		plugin.migrateSettings();
+		assertEquals("true", plugin.cfgGet("hideEvidenceSocialChat"));
 	}
 
 	@Test
