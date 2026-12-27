@@ -199,9 +199,10 @@ public final class PlayerExperience {
         } else {
             add(profile, "Soulrend account: " + known(value.account));
             add(profile, "Current character: " + known(value.character));
-            add(profile, "Account type: " + known(value.accountType));
+            if (value.accountType != null) add(profile, "Account type: " + known(value.accountType));
             section(profile, "Linked characters", value.linked);
-            section(profile, "Event participation", value.participation);
+            if (value.participation.isEmpty()) { heading(profile, "Your events"); add(profile, "You haven't joined an event yet."); }
+            else section(profile, "Your events", value.participation);
             section(profile, "Personal statistics", value.statistics);
             section(profile, "Competition history", value.history);
             if (value.awards.isEmpty()) add(awards, "No award data available.");
@@ -256,22 +257,13 @@ public final class PlayerExperience {
     public void refreshSettings() {
         edt();
         if (disposed) return;
-        reset(settings, "Settings");
-        heading(settings, "General"); add(settings, "Account and server: use the existing connection controls.");
-        heading(settings, "Appearance"); controls(Preference.POPUP_ANIMATIONS);
-        add(settings, "Theme, animation profile and reduced motion are in Companion appearance.");
-        heading(settings, "Events"); add(settings, "Event artwork controls await shared configuration.");
-        heading(settings, "Classic Bingo"); controls(Preference.CAPTURE_POPUP);
-        heading(settings, "Competitions"); add(settings, "No independent competition settings are available yet.");
-        heading(settings, "Notifications"); controls(Preference.SELF_POPUP, Preference.TEAM_POPUP,
-            Preference.UNLOCK_POPUP, Preference.POPUP_SIZE);
-        add(settings, "Notification duration awaits shared configuration.");
+        settings.removeAll();
+        heading(settings, "Popups"); controls(Preference.SELF_POPUP, Preference.TEAM_POPUP,
+            Preference.UNLOCK_POPUP, Preference.CAPTURE_POPUP, Preference.POPUP_ANIMATIONS, Preference.POPUP_SIZE);
         heading(settings, "Sounds"); controls(Preference.SOUND, Preference.VOLUME, Preference.OWN_SOUND,
             Preference.TEAM_SOUND, Preference.COMPLETION_SOUND, Preference.VICTORY_SOUND);
-        heading(settings, "Overlays"); controls(Preference.ONE_PANEL);
-        add(settings, "Overlay visibility remains in existing pin controls.");
-        heading(settings, "Privacy"); add(settings, "Review consent and redaction using existing privacy controls.");
-        heading(settings, "Advanced"); add(settings, "Connection information is in diagnostics.");
+        heading(settings, "Pinned tiles"); controls(Preference.ONE_PANEL);
+        add(settings, "Screenshot consent is under Profile, Privacy.");
         saveStatus.setText("");
         settings.add(saveStatus);
         applyTheme(settings);
@@ -404,9 +396,9 @@ public final class PlayerExperience {
     }
     private static void add(JPanel panel, String value) { panel.add(text(value)); }
     private static void section(JPanel panel, String title, List<String> values) {
+        if (values.isEmpty()) return;
         heading(panel, title);
-        if (values.isEmpty()) add(panel, "No data available.");
-        else for (String value : values) add(panel, value);
+        for (String value : values) add(panel, value);
     }
     private void action(JPanel panel, String name, Runnable callback, boolean enabled) {
         JButton button = new JButton(name);

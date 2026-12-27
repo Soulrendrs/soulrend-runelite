@@ -20,6 +20,7 @@ final class SoulrendNotificationPanel extends JPanel {
     private final JButton older = new JButton("Show older");
     private final JButton readAll = new JButton("Mark all read");
     private final Map<String, JButton> filters = new LinkedHashMap<>();
+    private final JButton back;
     private String selectedTab = "all";
     private String nextCursor;
     private long generation;
@@ -33,12 +34,13 @@ final class SoulrendNotificationPanel extends JPanel {
 
         var top = new JPanel(new BorderLayout(0, 8));
         top.setBackground(DARK_GRAY_COLOR);
+        back = SoulrendSidebarPanel.flatButton("Back", "Back to bingo overview", Color.WHITE,
+            () -> owner.selectTab(SoulrendSidebarPanel.Tab.CLAN));
         heading.setForeground(Color.WHITE);
         heading.setFont(heading.getFont().deriveFont(Font.BOLD, 15f));
         var headingRow = Ui.row(4);
         headingRow.add(heading, BorderLayout.CENTER);
-        headingRow.add(SoulrendSidebarPanel.flatButton("Back", "Back to bingo overview", Color.WHITE,
-            () -> owner.selectTab(SoulrendSidebarPanel.Tab.CLAN)), BorderLayout.EAST);
+        headingRow.add(back, BorderLayout.EAST);
         top.add(headingRow, BorderLayout.NORTH);
 
         var tabs = new JPanel(new GridLayout(1, 3, 4, 0));
@@ -86,6 +88,8 @@ final class SoulrendNotificationPanel extends JPanel {
         add(list, BorderLayout.CENTER);
         styleTabs();
     }
+
+    void showBack(boolean visible) { back.setVisible(visible); }
 
     private void styleTabs() {
         filters.forEach((name, button) -> {
@@ -166,6 +170,7 @@ final class SoulrendNotificationPanel extends JPanel {
         title.setFont(title.getFont().deriveFont(Font.BOLD));
         title.setForeground(Color.WHITE);
         title.setFocusable(false);
+        title.setBorder(null);
         row.add(title, BorderLayout.NORTH);
 
         var details = new JPanel();
@@ -178,12 +183,14 @@ final class SoulrendNotificationPanel extends JPanel {
             description.setEditable(false);
             description.setFocusable(false);
             description.setOpaque(false);
+            description.setBorder(null);
             description.setForeground(LIGHT_GRAY_COLOR);
             description.setAlignmentX(Component.LEFT_ALIGNMENT);
             details.add(description);
         }
         var timestamp = new JLabel(relative(item.created_at));
         timestamp.setForeground(LIGHT_GRAY_COLOR);
+        timestamp.setAlignmentX(Component.LEFT_ALIGNMENT);
         details.add(timestamp);
         row.add(details, BorderLayout.CENTER);
 

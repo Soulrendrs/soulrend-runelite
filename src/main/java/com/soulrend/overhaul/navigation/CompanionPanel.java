@@ -15,18 +15,20 @@ import javax.swing.border.EmptyBorder;
 /** EDT-only presentation shell. The coordinator owns identity, transport and legacy actions. */
 public final class CompanionPanel extends JPanel {
     public enum State {
-        LOADING("Loading events", "Checking the event catalog."),
-        READY("No events available", "Check again later or refresh."),
-        UNLINKED("Character not linked", "Link your character using Account."),
+        LOADING("Loading events", "One moment…"),
+        READY("No events available", "New events appear here as soon as they are announced."),
+        UNLINKED("Character not linked", "Add this character to your profile on the Soulrend website, then refresh."),
         INELIGIBLE("No eligible character", "Check your character and event requirements."),
         OFFLINE("Server unavailable", "Refresh when your connection returns."),
         MALFORMED("Invalid event response", "Refresh to request a valid catalog."),
         RATE_LIMITED("Refresh temporarily limited", "Wait before requesting another refresh."),
-        EXPIRED("Session expired", "Reconnect using Account."),
+        EXPIRED("Session expired", "Press Account, sign out and connect again."),
         PAUSED("Character paused", "Check your account controls."),
         INCOMPATIBLE("Plugin version incompatible", "Update through your approved plugin channel.");
         final String title, message;
         State(String title, String message) { this.title = title; this.message = message; }
+        /** Short text for the connection line. */
+        public String label() { return this == LOADING ? "Checking connection" : this == READY ? "Connected" : title; }
     }
     private static final String FOCUS_ACTION = "soulrend.eventFocusAction";
     private final Color BG, SURFACE, GOLD, TEXT, MUTED;
@@ -37,9 +39,9 @@ public final class CompanionPanel extends JPanel {
     private final EventActions actions;
     private final EventRendererRegistry registry;
     private final JPanel body, account, list;
+    private final JLabel character, website;
     private final JScrollPane scroll;
-    private JTextArea connection;
-    private final JPanel connectionRow;
+    private final JLabel connection;
     private final JButton inbox, refresh;
     private final JPanel tabs = new JPanel(new GridLayout(1, 3, 3, 0));
     private final Map<EventKey, EventDescriptor> rows = new LinkedHashMap<>();
@@ -74,24 +76,27 @@ public final class CompanionPanel extends JPanel {
         visuals = new VisualComponents(theme, new VisualTheme.Fonts(font, font.deriveFont(11f), font.deriveFont(Font.BOLD)));
         body = new JPanel(new BorderLayout()); body.setBackground(BG);
         account = column(SURFACE); list = visuals.stack();
-        scroll = new JScrollPane(list); connection = wrap("Disconnected", MUTED);
-        connectionRow = column(BG);
+        scroll = new JScrollPane(list); scroll.getViewport().setBackground(BG);
+        connection = label("Disconnected", MUTED);
         this.actions = Objects.requireNonNull(actions); this.registry = Objects.requireNonNull(registry);
         this.activity = Objects.requireNonNull(activity); this.profile = Objects.requireNonNull(profile);
         setBackground(BG); setBorder(new EmptyBorder(6, 6, 6, 6));
         JPanel header = column(BG);
         JLabel title = label("Soulrend", GOLD); title.setFont(title.getFont().deriveFont(Font.BOLD, 19f));
-        header.add(title);
-        JPanel controls = new JPanel(new GridLayout(1, 3, 3, 0)); controls.setOpaque(false); controls.setAlignmentX(LEFT_ALIGNMENT);
+        JPanel controls = new JPanel(new GridLayout(1, 3, 3, 0)); controls.setOpaque(false);
         refresh = button("", "Refresh events", onRefresh); refresh.setIcon(new HeaderIcon(0, false));
         inbox = button("", "Notifications", onInbox); inbox.setIcon(new HeaderIcon(1, false));
-        controls.add(refresh); controls.add(inbox); JButton settings = button("", "Settings", onSettings); settings.setIcon(new HeaderIcon(2, false)); controls.add(settings);
-        header.add(controls); connectionRow.add(connection); header.add(connectionRow);
-        account.setBorder(new EmptyBorder(6, 6, 6, 6));
-        account.add(wrap("No character linked", TEXT));
-        JButton accountAction = button("Account", "Manage account", onAccount);
-        account.add(accountAction);
-        header.add(Box.createVerticalStrut(6)); header.add(account);
+        JButton settings = button("", "Settings", onSettings); settings.setIcon(new HeaderIcon(2, false));
+        controls.add(refresh); controls.add(inbox); controls.add(settings);
+        header.add(row(title, controls));
+        header.add(Box.createVerticalStrut(6));
+        account.setBorder(new EmptyBorder(6, 8, 6, 6));
+        character = label("No character linked", TEXT); character.setFont(character.getFont().deriveFont(Font.BOLD));
+        website = label("", MUTED); website.setVisible(false);
+        JPanel identity = column(SURFACE);
+        identity.add(character); identity.add(website); identity.add(connection);
+        account.add(row(identity, button("Account", "Manage account", onAccount)));
+        header.add(account);
         tabs.setOpaque(false); tabs.setAlignmentX(LEFT_ALIGNMENT);
         for (String name : List.of("Events", "Activity", "Profile")) tabs.add(button(name, name, () -> navigate(name)));
         header.add(Box.createVerticalStrut(6)); header.add(tabs); add(header, BorderLayout.NORTH);
@@ -101,13 +106,13 @@ public final class CompanionPanel extends JPanel {
     }
     public void updateAccount(String character, Icon accountType, String websiteAccount, String status, int unread) {
         edt(); if (disposed) return;
-        account.remove(0);
-        JPanel summary = column(SURFACE);
-        JLabel type = label(accountType == null ? "Character" : "Account type", MUTED); type.setIcon(accountType);
-        summary.add(type); summary.add(wrap(character == null || character.isBlank() ? "No character linked" : character, TEXT));
-        if (websiteAccount != null && !websiteAccount.isBlank()) summary.add(wrap("Soulrend: " + websiteAccount, MUTED));
-        account.add(summary, 0); account.revalidate(); account.repaint();
-        connectionRow.removeAll(); connection = wrap(status == null ? "Disconnected" : status, MUTED); connectionRow.add(connection); connectionRow.revalidate(); connectionRow.repaint();
+        boolean linked = character != null && !character.isBlank();
+        text(this.character, linked ? character : "No character linked");
+        this.character.setIcon(accountType);
+        boolean named = websiteAccount != null && !websiteAccount.isBlank();
+        text(website, named ? "Soulrend: " + websiteAccount : ""); website.setVisible(named);
+        text(connection, status == null ? "Disconnected" : status);
+        account.revalidate(); account.repaint();
         inbox.setIcon(new HeaderIcon(1, unread > 0)); inbox.setToolTipText(unread > 0 ? "Notifications: " + unread + " unread" : "Notifications");
         inbox.getAccessibleContext().setAccessibleName(inbox.getToolTipText());
     }
@@ -174,7 +179,7 @@ public final class CompanionPanel extends JPanel {
         listScroll = 0; detailScroll = 0; completedExpanded = false; state = State.LOADING; tab = "Events";
         updateAccount(null, null, null, "Disconnected", 0); render();
     }
-    private void navigate(String next) { if (disposed) return; saveScroll(); tab = next; render(); }
+    private void navigate(String next) { if (disposed || next.equals(tab)) return; saveScroll(); tab = next; render(); }
     private void saveScroll() {
         if (!"Events".equals(tab) || state != State.READY) return;
         if (selected == null) listScroll = scroll.getVerticalScrollBar().getValue();
@@ -184,7 +189,7 @@ public final class CompanionPanel extends JPanel {
         long generation = ++viewGeneration;
         refresh.setEnabled(state != State.LOADING);
         for (Component component : tabs.getComponents()) if (component instanceof JButton) {
-            JButton b = (JButton) component; b.setEnabled(!b.getText().equals(tab));
+            JButton b = (JButton) component; b.setSelected(b.getText().equals(tab));
         }
         EventDescriptor detail = state == State.READY && "Events".equals(tab) ? rows.get(selected) : null;
         if (renderer != null && (detail == null || !detail.key().equals(renderedDescriptor.key()) || !registry.find(detail).isPresent())) releaseRenderer();
@@ -211,32 +216,63 @@ public final class CompanionPanel extends JPanel {
     private void group(String title, EventDescriptor.Phase phase, boolean expanded) {
         List<EventDescriptor> events = new ArrayList<>();
         for (EventDescriptor row : rows.values()) if (row.phase() == phase) events.add(row);
+        // Events this character takes part in come first; server order is kept otherwise.
+        events.sort(Comparator.comparing(row -> row.registration() != EventDescriptor.Registration.ACCEPTED));
         if (events.isEmpty()) return;
         if (phase == EventDescriptor.Phase.COMPLETED) list.add(identifyAction(button((expanded ? "− " : "+ ") + title + " (" + events.size() + ")", title, () -> { saveScroll(); completedExpanded = !completedExpanded; render(); }), null, "completed-group"));
         else list.add(label(title + " (" + events.size() + ")", GOLD));
+        list.add(Box.createVerticalStrut(4));
         if (expanded) for (EventDescriptor row : events) {
             JPanel card = eventCard(row);
-            card.add(Box.createVerticalStrut(4)); card.add(identifyAction(button("View event", "View " + row.name(), () -> { if (!disposed && state == State.READY && rows.containsKey(row.key())) { saveScroll(); selected = row.key(); detailScroll = 0; render(); } }), row.key(), "view-event"));
+            card.add(Box.createVerticalStrut(6)); card.add(identifyAction(wide("View event", "View " + row.name(), () -> { if (!disposed && state == State.READY && rows.containsKey(row.key())) { saveScroll(); selected = row.key(); detailScroll = 0; render(); } }), row.key(), "view-event"));
             list.add(card); list.add(Box.createVerticalStrut(6));
         }
     }
     private JPanel eventCard(EventDescriptor row) {
         JPanel card = card(row.name(), type(row.key()) + " · " + readable(row.phase()));
-        card.add(Box.createVerticalStrut(3)); card.add(wrap("Registration: " + readable(row.registration()), MUTED));
-        card.add(wrap("Eligibility: " + readable(row.eligibility()), MUTED));
-        if (row.phase() == EventDescriptor.Phase.UPCOMING) card.add(wrap("Event not started", MUTED));
+        card.add(Box.createVerticalStrut(3)); card.add(participation(row));
+        String timing = timing(row, Instant.now().getEpochSecond());
+        if (timing != null) card.add(wrap(timing, MUTED));
         return card;
+    }
+    /** One plain line instead of separate registration and eligibility fields. */
+    private JTextArea participation(EventDescriptor row) {
+        VisualTheme theme = visuals.theme();
+        boolean over = row.phase() == EventDescriptor.Phase.COMPLETED || row.phase() == EventDescriptor.Phase.CANCELLED;
+        boolean blocked = row.eligibility() == EventDescriptor.Eligibility.INELIGIBLE;
+        switch (row.registration()) {
+            case ACCEPTED: return blocked && !over ? wrap("Signed up, but this character can't take part", theme.warning)
+                : wrap(over ? "You took part" : "You're in", theme.success);
+            case PENDING: return wrap("Awaiting approval", theme.warning);
+            case REJECTED: return wrap("Registration declined", theme.error);
+            case OPEN: return blocked ? wrap("Registration open, but not for this character", MUTED) : wrap("Registration open", GOLD);
+            case CLOSED: return wrap("Registration closed", MUTED);
+            case NOT_OPEN: return wrap("Not signed up", MUTED);
+            default: return wrap("Registration status unavailable", MUTED);
+        }
+    }
+    static String timing(EventDescriptor row, long now) {
+        if (row.phase() == EventDescriptor.Phase.UPCOMING)
+            return row.startsAt() == null ? "Not started yet" : row.startsAt() <= now ? "Starting soon" : "Starts in " + span(row.startsAt() - now);
+        if (row.phase() == EventDescriptor.Phase.ACTIVE && row.endsAt() != null)
+            return row.endsAt() <= now ? "Ending now" : "Ends in " + span(row.endsAt() - now);
+        return null;
+    }
+    private static String span(long seconds) {
+        long minutes = Math.max(1, seconds / 60), hours = minutes / 60, days = hours / 24;
+        return days > 0 ? days + "d " + hours % 24 + "h" : hours > 0 ? hours + "h " + minutes % 60 + "m" : minutes + "m";
     }
     private void detail(EventDescriptor row) {
         list.add(identifyAction(button("‹ Events", "Back to event list", () -> { selected = null; render(); }), row.key(), "back"));
+        list.add(Box.createVerticalStrut(6));
         JPanel card = eventCard(row); list.add(card);
-        if (!row.description().isBlank()) card.add(wrap(row.description(), MUTED));
+        if (!row.description().isBlank()) { card.add(Box.createVerticalStrut(6)); card.add(wrap(row.description(), TEXT)); card.add(Box.createVerticalStrut(6)); }
         DateTimeFormatter format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withZone(ZoneId.systemDefault());
         if (row.startsAt() != null) card.add(wrap("Starts: " + format.format(Instant.ofEpochSecond(row.startsAt())), MUTED));
         if (row.endsAt() != null) card.add(wrap("Ends: " + format.format(Instant.ofEpochSecond(row.endsAt())), MUTED));
         if (row.allows(EventDescriptor.Capability.REQUEST_REGISTRATION)) {
-            JButton register = identifyAction(button("Request registration", "Request event registration", () -> register(row.key())), row.key(), "request-registration");
+            JButton register = identifyAction(wide("Request registration", "Request event registration", () -> register(row.key())), row.key(), "request-registration");
             register.setEnabled(!pending.containsKey(row.key()) && !awaitingStatus.contains(row.key()) && !retryBlocked.contains(row.key())); card.add(register);
         }
         if (feedback.containsKey(row.key())) card.add(wrap(feedback.get(row.key()), MUTED));
@@ -251,7 +287,7 @@ public final class CompanionPanel extends JPanel {
                     if (!disposed && reveal == opening && visible) opening.showContent(true);
                 });
             } else renderer.update(row);
-            renderedDescriptor = row; list.add(reveal);
+            renderedDescriptor = row; list.add(Box.createVerticalStrut(6)); list.add(reveal);
         }
     }
     private void register(EventKey key) {
@@ -324,8 +360,27 @@ public final class CompanionPanel extends JPanel {
             } finally { g.dispose(); }
         }
     }
+    private static void text(JLabel label, String value) {
+        label.setText(value); label.setToolTipText(value.isEmpty() ? null : value);
+        label.setMinimumSize(new Dimension(0, label.getPreferredSize().height));
+    }
+    /** Left part takes the spare width and clips with an ellipsis; right part keeps its size. */
+    private static JPanel row(JComponent left, JComponent right) {
+        JPanel line = new JPanel(new BorderLayout(6, 0)) {
+            @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+        };
+        line.setOpaque(false); line.setAlignmentX(LEFT_ALIGNMENT);
+        JPanel end = new JPanel(new GridBagLayout()); end.setOpaque(false); end.add(right);
+        line.add(left, BorderLayout.CENTER); line.add(end, BorderLayout.EAST);
+        return line;
+    }
+    private JButton wide(String text, String description, Runnable action) {
+        return describe(visuals.wideButton(text, action), description);
+    }
     private JButton button(String text, String description, Runnable action) {
-        JButton b = visuals.button(text, action);
+        return describe(visuals.button(text, action), description);
+    }
+    private static JButton describe(JButton b, String description) {
         b.setToolTipText(description); b.getAccessibleContext().setAccessibleName(description);
         return b;
     }

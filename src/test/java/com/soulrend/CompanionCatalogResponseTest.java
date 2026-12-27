@@ -70,7 +70,7 @@ public class CompanionCatalogResponseTest {
         var legacy = CompanionCatalogResponse.parse(200, catalog("available", budget));
         assertEquals(CompanionCatalogResponse.GameplayState.UNKNOWN, legacy.details.get(key).budget.gameplay);
         for (String wire : new String[]{"awaiting_kickoff", "kickoff_delayed", "registration_pending",
-                "registration_rejected", "different_character", "roster_missing", "capture_disabled",
+                "registration_rejected", "different_character", "roster_missing", "capture_disabled", "recording_ready", "attempts_finished",
                 "registration_required", "registration_closed", "participation_suspended", "event_ended", "future_state"}) {
             String withState = budget.replace("\"challenge_minutes\":120", "\"gameplay_state\":\"" + wire + "\",\"challenge_minutes\":120");
             var parsed = CompanionCatalogResponse.parse(200, catalog("available", withState));

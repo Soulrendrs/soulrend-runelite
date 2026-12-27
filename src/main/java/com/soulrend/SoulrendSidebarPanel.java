@@ -249,6 +249,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		styleFlatButton(budgetPilotButton, BRAND_ORANGE);
         budgetPilotButton.addActionListener(e -> budgetPilotAction());
         budgetPilotRow.setOpaque(false);
+        left(budgetPilotRow); // one centred child would push every left-aligned row above it sideways
         budgetPilotRow.add(budgetPilotButton, NORTH);
         budgetPilotRow.add(budgetPilotStatus, SOUTH);
         budgetPilotRow.setVisible(false);
@@ -256,7 +257,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         styleFlatButton(companionBack, BRAND_ORANGE);
         companionBack.addActionListener(e -> { clearCompatibilityFallback(); legacyChoice = false; refresh(true); });
         companionBack.setVisible(false);
-        addAll(top, titleRow, gap(6), signInRow, accountRowPanel, budgetPilotRow, companionBack);
+        addAll(top, titleRow, gap(6), signInRow, accountRowPanel, budgetPilotRow, gap(6), companionBack);
 		header.add(top, NORTH);
 
 		return header;
@@ -266,7 +267,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		tab = next;
 		tabBody.removeAll();
 		tabBody.add(next == NOTIFICATIONS ? notificationPanel : content, NORTH);
-		if (next == NOTIFICATIONS) notificationPanel.refresh(true);
+		if (next == NOTIFICATIONS) {
+			// "Back to events" above already leads back when the inbox was opened from the companion.
+			notificationPanel.showBack(!companionBack.isVisible());
+			notificationPanel.refresh(true);
+		}
 		redraw(tabBody);
 	}
 	<T> void async(Supplier<T> fetch, Consumer<T> then) {
@@ -311,14 +316,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
     private void refreshBudgetPilot() {
-        // The staging build also shows the attempt control inside the unified sidebar (#1079).
-        if (companionSession != null && !SoulrendBuild.STAGING_ONLY) { budgetPilotRow.setVisible(false); return; }
-        BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
-        boolean visible = pilot != null && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
-            && !api.needsSignIn();
+        // The event companion replaces this panel, so it shows the attempt control itself (#1079).
+        if (companionSession != null) { budgetPilotRow.setVisible(false); companionSession.refreshPilot(); return; }
+        BudgetPilotController pilot = budgetPilot();
+        boolean visible = pilot != null;
         budgetPilotRow.setVisible(visible);
         if (visible) {
-            budgetPilotButton.setText(pilot.active() ? "Current attempt" : pilot.preparing() ? "Preview options" : "Lower the Better");
+            budgetPilotButton.setText(pilot.active() || pilot.preparing() ? budgetPilotLabel(pilot) : "Lower the Better");
             budgetPilotStatus.setText(pilot.status());
             budgetPilotStatus.setToolTipText(pilot.status());
             String[] lines = pilot.overlay();
@@ -327,16 +331,31 @@ public class SoulrendSidebarPanel extends PluginPanel {
         }
     }
 
-    private void budgetPilotAction() {
-        BudgetPilotController pilot = data.fromPlugin(p -> p.budgetPilot, null);
-        if (pilot == null || !BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())) return;
+    /** The attempt recorder, or null when this build, site or session cannot record. */
+    BudgetPilotController budgetPilot() {
+        return BingoApiClient.STAGING_SITE.equals(BingoApiClient.site()) && !api.needsSignIn()
+            ? data.fromPlugin(p -> p.budgetPilot, null) : null;
+    }
+
+    String budgetPilotLabel(BudgetPilotController pilot) {
+        return pilot.active() ? "Current attempt" : pilot.preparing() ? "Preview options" : "Start attempt";
+    }
+
+    /** This panel is off screen while the companion is mounted; dialogs belong to what is showing. */
+    private JComponent dialogParent() {
+        return companionSession == null ? this : companionSession.component();
+    }
+
+    void budgetPilotAction() {
+        BudgetPilotController pilot = budgetPilot();
+        if (pilot == null) return;
         if (pilot.preparing()) {
             pilot.stop("Preview ended");
-            if (JOptionPane.showConfirmDialog(this, "Choose an event to record now?", "Preview ended",
+            if (JOptionPane.showConfirmDialog(dialogParent(), "Choose an event to record now?", "Preview ended",
                     JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) chooseBudgetPilot(pilot);
         } else if (pilot.active()) {
             Object[] choices = {"End without kill", "Abandon attempt", "Keep going"};
-            int selection = JOptionPane.showOptionDialog(this,
+            int selection = JOptionPane.showOptionDialog(dialogParent(),
                 "The attempt ends automatically when the boss dies. Ending it now records no result and still uses one attempt.",
                 "Lower the Better", JOptionPane.DEFAULT_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, choices, choices[2]);
@@ -359,27 +378,27 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 } catch (Exception e) {
                     invokeLater(() -> {
                         budgetPilotButton.setEnabled(true);
-                        if (discovery.sameIdentity() && isShowing()) {
-                            JOptionPane.showMessageDialog(this, "Could not load your competitions. Check your connection.");
+                        if (discovery.sameIdentity() && dialogParent().isShowing()) {
+                            JOptionPane.showMessageDialog(dialogParent(), "Could not load your competitions. Check your connection.");
                         }
                     });
                     return;
                 }
                 invokeLater(() -> {
                     budgetPilotButton.setEnabled(true);
-                    if (!discovery.sameIdentity() || !isShowing()) return;
+                    if (!discovery.sameIdentity() || !dialogParent().isShowing()) return;
                     if (choices.isEmpty()) {
-                        JOptionPane.showMessageDialog(this, "No live competitions for this character and device.");
+                        JOptionPane.showMessageDialog(dialogParent(), "No live competitions for this character and device.");
                         return;
                     }
-                    var choice = (BudgetPilotTransport.PilotChoice) JOptionPane.showInputDialog(this,
+                    var choice = (BudgetPilotTransport.PilotChoice) JOptionPane.showInputDialog(dialogParent(),
                         "Starting an attempt sends your inventory and worn equipment (item IDs and quantities), game ticks, boss kill and kill count, character name and your IP address to Soulrend until the boss dies or the attempt ends. No screenshots or other chat are sent. Banking, death, logging out or hopping ends the attempt.",
                         "Start a Lower the Better attempt", JOptionPane.PLAIN_MESSAGE, null,
                         choices.toArray(), choices.get(0));
                     if (choice != null && discovery.sameIdentity()
                             && data.fromPlugin(p -> p.budgetPilot, null) == pilot) {
                         Object[] actions = {"Preview locally", "Start recording", "Cancel"};
-                        int selection = JOptionPane.showOptionDialog(this,
+                        int selection = JOptionPane.showOptionDialog(dialogParent(),
                             "Preview reads worn items and inventory locally using frozen prices. It uses no attempt. "
                             + "Recording sends the starting worn breakdown and combined holdings until the attempt ends.",
                             "Lower the Better", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, actions, actions[2]);
@@ -392,7 +411,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
             });
         } catch (RuntimeException e) {
             budgetPilotButton.setEnabled(true);
-            JOptionPane.showMessageDialog(this, "Sign into staging on a linked character and try again.");
+            JOptionPane.showMessageDialog(dialogParent(), "Sign into staging on a linked character and try again.");
         }
     }
 
@@ -1057,8 +1076,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                         overview.add(boardText(progress.completed + " cleared · "
                                             + progress.visible + " listed", SMALL, BINGO_TEXT));
                                     }
-                                    overview.add(boardText(Math.max(0, progress.visible - progress.completed)
-                                        + " listed, not cleared", SMALL, BINGO_TEXT));
+                                    int open = Math.max(0, progress.visible - progress.completed);
+                                    overview.add(boardText(open == 0 ? "Every visible objective is cleared"
+                                        : open + (open == 1 ? " visible objective" : " visible objectives") + " still open", SMALL, BINGO_TEXT));
                                 }
                                 if (board.captain != null) overview.add(boardText("Captain: " + board.captain, SMALL, BINGO_TEXT));
                                 rows.add(overview);
@@ -1136,50 +1156,56 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                 if (!kinds.contains(objectiveType)) objectiveType = "All";
                                 types.setSelectedItem(objectiveType);
                                 types.getAccessibleContext().setAccessibleName("Objective type");
-                                rows.add(boardText("Status", SMALL, BINGO_TEXT));
-                                rows.add(left(capH(statuses)));
-                                rows.add(boardText("Type", SMALL, BINGO_TEXT));
-                                rows.add(left(capH(types)));
+                                var filters = left(new JPanel(new GridLayout(2, 2, 6, 2)));
+                                filters.setOpaque(false);
+                                addAll(filters, small("Status", BINGO_TEXT), small("Type", BINGO_TEXT), statuses, types);
+                                rows.add(gap(4));
+                                rows.add(capH(filters));
                                 var objectiveCards = new LinkedHashMap<BingoApiClient.BoardTile, JPanel>();
                                 for (var tile : available) {
                                     var accent = "pending".equals(tile.status) ? BINGO_GOLD : tile.credited ? BINGO_GREEN
-                                        : "rejected".equals(tile.status) ? BINGO_RED : BINGO_PURPLE;
+                                        : "rejected".equals(tile.status) ? BINGO_RED : "expired".equals(tile.status) ? MUTED : BINGO_PURPLE;
                                     var card = bingoCard(accent);
                                     card.add(objectiveHeading(tile));
                                     String status = bingoStatus(tile);
                                     String scope = "solo".equals(tile.scope) ? "Solo" : "Team";
                                     addBingoProgress(card, tile, status, scope, accent);
-                                    card.add(left(flatButton("Details", tile.name, BINGO_TEXT,
-                                        () -> showObjectiveDetails(tile, status, scope))));
+                                    // Two per row: one button per line made every card twice as tall.
+                                    var actions = new ArrayList<JButton>();
+                                    boolean open = !tile.credited && !"expired".equals(tile.status);
+                                    actions.add(flatButton("Details", tile.name, BINGO_TEXT,
+                                        () -> showObjectiveDetails(tile, status, scope)));
                                     if (tile.assignments != null && !tile.assignments.isEmpty()) {
                                         var working = tile.assignments.stream().filter(x -> "working".equals(x.intention))
                                             .map(x -> x.name).filter(Objects::nonNull).collect(java.util.stream.Collectors.joining(", "));
                                         if (!working.isEmpty()) card.add(boardText("Working: " + working, SMALL, BINGO_TEXT));
                                     }
-                                    if (linked && board.plan_editable && board.plan_revision != null && !tile.credited && tile.id > 0) {
+                                    if (linked && board.plan_editable && board.plan_revision != null && open && tile.id > 0) {
                                         boolean mine = tile.assignments != null && tile.assignments.stream()
                                             .anyMatch(x -> x.mine && "working".equals(x.intention));
-                                        card.add(left(flatButton(mine ? "Release claim" : "Claim objective",
+                                        actions.add(flatButton(mine ? "Unclaim" : "Claim",
                                             "Update your own intention in Team plan", BINGO_GOLD,
                                             () -> writePlan(event.id, token, character, Map.of(
                                                 "revision", board.plan_revision, "tile_id", tile.id,
-                                                "action", "intent", "intention", mine ? "remove" : "working")))));
-                                        card.add(left(flatButton("Add team note", "Visible only to your event team", BINGO_TEXT,
-                                            () -> addPlanningNote(event.id, token, character, board.plan_revision, tile.id))));
+                                                "action", "intent", "intention", mine ? "remove" : "working"))));
+                                        actions.add(flatButton("Add note", "Visible only to your event team", BINGO_TEXT,
+                                            () -> addPlanningNote(event.id, token, character, board.plan_revision, tile.id)));
                                     }
                                     if (linked && tile.id > 0 && data.canTrackTiles(event.id, false)) {
                                         boolean pinned = data.pinnedTiles(event.id).contains(tile.id);
-                                        if (pinned || !tile.credited) {
-                                            card.add(left(flatButton(pinned ? "Unpin" : "Track on screen",
+                                        if (pinned || open) {
+                                            actions.add(flatButton(pinned ? "Unpin" : "Pin",
                                                 "Show this objective in a movable in-game overlay", BINGO_GOLD, () -> {
                                                     if (!Objects.equals(token, api.playerToken)
                                                         || !Objects.equals(character, data.myRsn()) || api.isAccountPaused()) return;
                                                     data.setTileTracked(event.id, tile.id, !pinned);
                                                     readBingos(true);
-                                                })));
+                                                }));
                                         }
                                     }
-                                    if (linked && tile.id > 0 && !tile.credited) {
+                                    card.add(gap(5));
+                                    card.add(actionGrid(actions));
+                                    if (linked && tile.id > 0 && open) {
                                         JLabel queued = left(small("", BINGO_GOLD));
                                         queued.setVisible(false);
                                         queuedRows.put(queued, tile.id);
@@ -1187,6 +1213,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     }
                                     objectiveCards.put(tile, card);
                                     rows.add(card);
+                                    rows.add(gap(5));
                                     if (linked && tile.metric != null && ("skill_xp".equals(tile.objective_type)
                                         || "boss_kc".equals(tile.objective_type))) {
                                         JLabel observed = left(small("", MUTED));
@@ -1225,6 +1252,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                         rows.add(gap(10));
                         rows.add(fullWidthButton("Saved proofs", "Show local manual-only evidence files",
                             () -> showSavedProofs(event.id, token, character)));
+                        rows.add(gap(4));
                         rows.add(fullWidthButton("Open event on website", "Open the full event, standings and administration on Soulrend",
                             () -> LinkBrowser.browse(BingoApiClient.site() + "/events/" + event.id + "/")));
                     }
@@ -1253,6 +1281,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 setContent(rows, !manual && !failed && selected == resolvedEvent);
             });
         });
+    }
+
+    /** Card actions two to a row; a lone action fills the row. */
+    static JPanel actionGrid(List<JButton> actions) {
+        var grid = left(new JPanel(new GridLayout(0, actions.size() == 1 ? 1 : 2, 4, 4)));
+        grid.setOpaque(false);
+        for (var action : actions) {
+            action.setBorder(createEmptyBorder(5, 4, 5, 4));
+            grid.add(action);
+        }
+        return capH(grid);
     }
 
     private static boolean visibleBingoTile(BingoApiClient.BoardTile tile) {
@@ -1514,7 +1553,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
     static void addBingoProgress(JPanel card, BingoApiClient.BoardTile tile, String status, String scope, Color accent) {
         card.add(boardText(status, SMALL, accent));
-        if (tile.timing != null) card.add(boardText((tile.timing.mission ? "Mission · " : "") + tile.timing.points + " pts" + (tile.timing.first_bonus > 0 ? " · +" + tile.timing.first_bonus + " first" : ""), SMALL, BINGO_GOLD));
+        if (tile.timing != null) card.add(boardText((tile.timing.mission ? "Mission · " : "") + tile.timing.points + (tile.timing.points == 1 ? " pt" : " pts") + (tile.timing.first_bonus > 0 ? " · +" + tile.timing.first_bonus + " first" : ""), SMALL, BINGO_GOLD));
         card.add(boardText(tile.target == null ? scope
             : ("solo".equals(tile.scope) ? "Solo best" : scope) + " · " + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_TEXT));
         if (tile.live_estimate != null) card.add(boardText("Est. " + String.format(Locale.ROOT, "%,d", tile.live_estimate) + " · WOM pending", SMALL, BINGO_GOLD));
@@ -1707,7 +1746,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         companionSession = new CompanionSidebarSession(this, token, character);
         getWrappedPanel().removeAll();
         getWrappedPanel().add(companionSession.component(), CENTER);
-        budgetPilotTimer.stop();
         getWrappedPanel().revalidate(); getWrappedPanel().repaint();
     }
 

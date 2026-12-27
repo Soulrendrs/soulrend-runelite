@@ -22,6 +22,9 @@ public final class VisualComponents {
         this.fonts = Objects.requireNonNull(fonts);
     }
 
+    public VisualTheme theme() { return theme; }
+    public Font boldFont() { return fonts.bold; }
+
     /** Width-tracking stack for use inside a vertical JScrollPane. */
     public JPanel stack() { return new Stack(); }
     private final class Stack extends JPanel implements Scrollable {
@@ -113,9 +116,25 @@ public final class VisualComponents {
     }
     public JLabel status(String value, State state) { return label(value, fonts.small, stateColor(state)); }
 
-    public JButton button(String text, Runnable action) {
-        JButton button = new JButton();
-        button.setUI(new BasicButtonUI());
+    public JButton button(String text, Runnable action) { return button(text, action, false); }
+    /** A button that fills its row, for the actions of a card. */
+    public JButton wideButton(String text, Runnable action) { return button(text, action, true); }
+    private JButton button(String text, Runnable action, boolean wide) {
+        JButton button = new JButton() {
+            @Override public Dimension getMaximumSize() {
+                Dimension size = super.getMaximumSize();
+                return wide ? new Dimension(Integer.MAX_VALUE, size.height) : size;
+            }
+        };
+        button.setUI(new BasicButtonUI() {
+            // The basic look draws disabled labels darker than the button, which is unreadable here.
+            @Override protected void paintText(Graphics g, AbstractButton b, Rectangle area, String value) {
+                if (b.isEnabled()) { super.paintText(g, b, area, value); return; }
+                g.setFont(b.getFont());
+                g.setColor(theme.muted);
+                g.drawString(value, area.x, area.y + g.getFontMetrics().getAscent());
+            }
+        });
         styleButton(button, text);
         button.addActionListener(e -> action.run());
         return button;
@@ -133,7 +152,7 @@ public final class VisualComponents {
         Border highlighted = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(theme.gold), new EmptyBorder(6, 9, 6, 9));
         Runnable update = () -> {
             ButtonModel model = button.getModel();
-            button.setForeground(button.isEnabled() ? theme.text : theme.muted);
+            button.setForeground(!button.isEnabled() ? theme.muted : model.isSelected() ? theme.gold : theme.text);
             button.setBackground(model.isPressed() || model.isSelected() ? theme.surface : model.isRollover() ? theme.background : theme.raised);
             Border border = button.hasFocus() || model.isRollover() || model.isSelected() ? highlighted : normal;
             if (button.getBorder() != border) button.setBorder(border);
