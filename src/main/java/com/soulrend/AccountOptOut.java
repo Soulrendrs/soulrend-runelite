@@ -12,8 +12,8 @@ import java.util.*;
  * ({@link BingoApiClient#setAccountPaused}).
  *
  * <p>Stored as digests, never raw: the account hash is a credential the site treats as proof of
- * control, and the name is somebody else's. Both are kept so the launcher's pre-login name hint can
- * be withheld too. RuneLite-free and immutable so it is unit-testable; the plugin persists
+ * control, and the name is somebody else's. Both are kept because the hash can still be
+ * missing just after login. RuneLite-free and immutable so it is unit-testable; the plugin persists
  * {@link #serialize()} in its own config.
  */
 final class AccountOptOut {
@@ -40,17 +40,11 @@ final class AccountOptOut {
 		return String.join(",", digests);
 	}
 
-	/** Is this character opted out? Either key matches: the hash is rename-proof, the name works pre-login. */
+	/** Is this character opted out? Either key matches: the hash is rename-proof, the name covers a missing hash. */
 	boolean contains(long accountHash, String rsn) {
 		var h = hashKey(accountHash);
 		var n = nameKey(rsn);
 		return (h != null && digests.contains(h)) || (n != null && digests.contains(n));
-	}
-
-	/** The launcher's pre-login name: withhold the hint for a character that's opted out. */
-	boolean containsName(String rsn) {
-		var n = nameKey(rsn);
-		return n != null && digests.contains(n);
 	}
 
 	AccountOptOut with(long accountHash, String rsn) {

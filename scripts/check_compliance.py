@@ -34,6 +34,7 @@ patterns = {
     "retired clan roster sync": r"\b(?:syncClan|ClanSyncResponse|ClanMismatchException|AdminUnauthorizedException|pushGameClan|submitGameClan|pushGuestChannel|submitGuestChannel|sendGuestChannel|syncClanRoster|syncClanRosterFromPanel|autoSyncClanRoster|updateClanRosterReadable|isClanScrapeAvailable|clanSyncButton)\b",
     "retired clan coffer integration": r"\b(?:ClanCofferTracker|submitClanCoffer|submitCofferLine|syncClanCoffer)\b",
     "retired player menu lookup or vestige prediction": r"\b(?:ProfileLookup|VestigeRolls|trackVestigeRolls|profileLookupMenu)\b",
+    "environment variables": r"\bSystem\s*\.\s*getenv\b",
     "blocking sleep": r"\b(?:Thread\s*\.\s*sleep|TimeUnit\s*\.\s*\w+\s*\.\s*sleep)\s*\(",
     "thread interrupt": r"\bThread\s*\.\s*currentThread\s*\(\s*\)\s*\.\s*interrupt\s*\(",
     "reflection": r"\b(?:java\.lang\.reflect|Class\s*\.\s*forName|getDeclaredMethod|getDeclaredField|setAccessible)\b",

@@ -23,7 +23,7 @@ public class AccountOptOutTest
 		assertTrue(set.contains(12345L, "Sibling Main"));
 		assertTrue("renamed — the hash still knows it", set.contains(12345L, "New Name"));
 		assertTrue("pre-login (no hash yet) — the name knows it", set.contains(-1L, "sibling main"));
-		assertTrue(set.containsName("Sibling Main"));
+		assertTrue(set.contains(-1L, "Sibling Main"));
 		assertFalse("your own alts are untouched", set.contains(999L, "My Alt"));
 	}
 
@@ -63,7 +63,8 @@ public class AccountOptOutTest
 
 		// Anything that slips past a gate is refused before it touches the network. 127.0.0.1:9 is
 		// the discard port: if the gate didn't fire we'd get a connect error, not this message.
-		Request r = client.authedRequest("https://soulrend.events/api/runelite/v1/events").get().build();
+		Request r = BingoApiClient.plainRequest("https://soulrend.events/api/runelite/v1/events")
+			.header("Authorization", "Bearer tok").get().build();
 		OkHttpClient http = client.httpClient;
 		try
 		{
