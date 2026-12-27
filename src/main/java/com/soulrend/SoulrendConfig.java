@@ -10,7 +10,7 @@ public interface SoulrendConfig extends Config {
 
 	@ConfigItem(keyName = "automaticEvidence", name = "Automatic bingo evidence", section = bingoSection,
 		description = "Automatically submit bingo proof.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to " + SoulrendBuild.SITE_HOST + ". Public and clan chat is hidden unless you turn off \"Hide public and clan chat in proofs\".")
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to " + SoulrendBuild.SITE_HOST + ". Your chatbox is visible, including private messages in it. Split private messages are blacked out.")
 	default boolean automaticEvidence() { return false; }
 
 	// ---- Sections (collapsible groups, top to bottom) ----
@@ -101,10 +101,10 @@ public interface SoulrendConfig extends Config {
         position = 23, section = "bingoSection")
     default boolean submitInferredDuplicates() { return false; }
 
-	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide public and clan chat in proofs",
-		description = "Black out public, friends and clan chat in automatic screenshots. Game messages stay visible. Turning this off sends other players' names and messages to " + SoulrendBuild.SITE_HOST + ".",
+	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide chat in proofs",
+		description = "Also black out player messages in the chatbox in automatic screenshots. Game messages stay visible. Split private messages are always blacked out.",
 		position = 19, section = "bingoSection")
-	default boolean hideEvidenceSocialChat() { return true; }
+	default boolean hideEvidenceSocialChat() { return false; }
 
 	@ConfigItem(
 		keyName = "selfTileBanner",

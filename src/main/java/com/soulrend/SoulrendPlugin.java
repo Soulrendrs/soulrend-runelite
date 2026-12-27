@@ -453,7 +453,7 @@ public class SoulrendPlugin extends Plugin {
 	/** How many times a never-configured install has been told where to sign in. See SetupNudge. */
 	static final String CFG_FIRST_RUN_NUDGES = "firstRunNudges";
 
-	/** Set once this install has moved to hiding social chat in proofs (migrateSettings). */
+	/** Left by the version that turned chat hiding on by itself; migrateSettings undoes that. */
 	static final String CFG_SOCIAL_CHAT_DEFAULT = "socialChatHiddenByDefault";
 
 	/** Characters marked "Not my account" on this install (AccountOptOut digests). */
@@ -1790,11 +1790,10 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Bring settings saved by earlier versions in line, before the API client reads them. */
 	void migrateSettings() {
-		// RuneLite saves defaults, so an earlier "off" is stored even if nobody chose it. Hide social
-		// chat once; a player who turns it back on afterwards keeps that choice.
-		if (cfgGet(CFG_SOCIAL_CHAT_DEFAULT) == null) {
-			configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "hideEvidenceSocialChat", true);
-			cfgSet(CFG_SOCIAL_CHAT_DEFAULT, "true");
+		// One version switched chat hiding on without asking. Turn it off again once.
+		if (cfgGet(CFG_SOCIAL_CHAT_DEFAULT) != null) {
+			configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "hideEvidenceSocialChat", false);
+			configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, CFG_SOCIAL_CHAT_DEFAULT);
 		}
 		// The site picker is gone. A token issued by staging must not be sent to production.
 		String server = SoulrendBuild.STAGING_ONLY ? null : cfgGet("server");

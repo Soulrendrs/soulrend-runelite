@@ -2,7 +2,8 @@ package com.soulrend;
 
 /** Consent is versioned and scoped to the authenticated Soulrend device session. */
 final class EvidenceConsent {
-    static final String KEY = "evidenceConsentV2";
+    // V3: the chatbox, including private messages shown in it, is visible in screenshots.
+    static final String KEY = "evidenceConsentV3";
 
     private EvidenceConsent() {}
 

@@ -5,8 +5,11 @@ import java.awt.image.BufferedImage;
 import java.awt.Color;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetType;
@@ -46,31 +49,56 @@ public class EvidenceChatPrivacyTest {
             InterfaceID.Chatbox.SCROLLAREA);
     }
 
-    @Test public void normalChatKeepsGameMessagesAndMasksOnlyPrivateRows() {
+    private static Client client(Map<Integer, Widget> widgets) {
+        return (Client) Proxy.newProxyInstance(Client.class.getClassLoader(), new Class<?>[]{Client.class},
+            (obj, method, args) -> {
+                if ("getWidget".equals(method.getName()) && args.length == 1) return widgets.get(args[0]);
+                throw new AssertionError("Unexpected client access: " + method.getName());
+            });
+    }
+
+    private static Map<Integer, Widget> chatWithSplitMessage() {
         Widget[] children = {
-            null, text(5, 430, 250, "You get some bones.", false), null, null,
+            text(5, 430, 250, "You get some bones.", false), null, null, null,
             text(5, 450, 120, "From Player:", false), text(130, 450, 250, "private text", false), null, null,
             text(5, 470, 120, "Clan player:", false), text(130, 470, 250, "hello", false), null, null
         };
-        Widget area = widget(WidgetType.LAYER, CHAT, "", false, children, null, 0);
-        Widget[] rows = {row(null), row(ChatMessageType.PRIVATECHAT), row(ChatMessageType.CLAN_CHAT)};
-        var masks = EvidenceChatPrivacy.normalChatMasks(area, id -> rows[id - InterfaceID.Chatbox.LINE0], false);
-        assertNotNull(masks);
-        assertEquals(2, masks.size());
+        var widgets = new HashMap<Integer, Widget>();
+        widgets.put(InterfaceID.Chatbox.SCROLLAREA, widget(WidgetType.LAYER, CHAT, "", false, children, null, 0));
+        widgets.put(InterfaceID.Chatbox.INPUT, text(5, 560, 400, "typed", false));
+        widgets.put(InterfaceID.PmChat.CONTAINER, widget(WidgetType.LAYER, new Rectangle(0, 0, 520, 600), "", false,
+            new Widget[]{text(10, 380, 200, "From Player: split", false)}, null, 0));
+        widgets.put(InterfaceID.Chatbox.LINE0, row(null));
+        widgets.put(InterfaceID.Chatbox.LINE0 + 1, row(ChatMessageType.PRIVATECHAT));
+        widgets.put(InterfaceID.Chatbox.LINE0 + 2, row(ChatMessageType.CLAN_CHAT));
+        return widgets;
+    }
+
+    @Test public void onlySplitPrivateMessagesAreMaskedByDefault() {
+        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), false, 800, 600);
+        assertEquals(List.of(new Rectangle(8, 378, 204, 19)), masks);
         var frame = new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB);
         var graphics = frame.createGraphics();
         graphics.setColor(Color.WHITE);
         graphics.fillRect(0, 0, 800, 600);
         graphics.dispose();
         var copy = EvidenceFramePrivacy.redact(frame, masks, 800, 600);
-        assertEquals(Color.WHITE.getRGB(), copy.getRGB(100, 435));
-        assertEquals(Color.BLACK.getRGB(), copy.getRGB(10, 455));
-        assertEquals(Color.BLACK.getRGB(), copy.getRGB(160, 455));
-        assertEquals(Color.WHITE.getRGB(), copy.getRGB(160, 475));
-        assertEquals(Color.WHITE.getRGB(), frame.getRGB(160, 455));
-        var privateSocial = EvidenceChatPrivacy.normalChatMasks(area,
-            id -> rows[id - InterfaceID.Chatbox.LINE0], true);
-        assertEquals(4, privateSocial.size());
+        assertEquals(Color.BLACK.getRGB(), copy.getRGB(20, 385));
+        for (int y : new int[]{435, 455, 475, 565}) assertEquals(Color.WHITE.getRGB(), copy.getRGB(160, y));
+    }
+
+    @Test public void nothingIsMaskedWithoutSplitPrivateChat() {
+        var widgets = chatWithSplitMessage();
+        widgets.remove(InterfaceID.PmChat.CONTAINER);
+        assertEquals(List.of(), EvidenceChatPrivacy.masks(client(widgets), false, 800, 600));
+    }
+
+    @Test public void hidingChatMasksPlayerMessagesAndKeepsGameMessages() {
+        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), true, 800, 600);
+        assertEquals(6, masks.size()); // split message, two chat rows of two cells, typed input
+        assertTrue(masks.stream().noneMatch(mask -> mask.contains(100, 437)));
+        assertTrue(masks.stream().anyMatch(mask -> mask.contains(160, 457)));
+        assertTrue(masks.stream().anyMatch(mask -> mask.contains(160, 477)));
     }
 
     @Test public void splitChatDoesNotMaskEmptyParentOrHiddenMessages() {
@@ -90,17 +118,17 @@ public class EvidenceChatPrivacyTest {
         Widget[] children = {text(5, 450, 120, "From Player:", false),
             text(130, 450, 250, "private", false), null, null};
         Widget area = widget(WidgetType.LAYER, CHAT, "", false, children, null, 0);
-        assertNull(EvidenceChatPrivacy.normalChatMasks(area, id -> null, false));
-        assertNull(EvidenceChatPrivacy.normalChatMasks(area, id -> row(null), false));
+        assertNull(EvidenceChatPrivacy.normalChatMasks(area, id -> null));
+        assertNull(EvidenceChatPrivacy.normalChatMasks(area, id -> row(null)));
         Widget malformed = widget(WidgetType.LAYER, CHAT, "", false,
             new Widget[]{children[0]}, null, 0);
-        assertNull(EvidenceChatPrivacy.normalChatMasks(malformed, id -> row(ChatMessageType.PRIVATECHAT), false));
+        assertNull(EvidenceChatPrivacy.normalChatMasks(malformed, id -> row(ChatMessageType.PRIVATECHAT)));
     }
 
     @Test public void reformattedPrivateLabelIsRedactedEvenWithoutNativeListener() {
         Widget[] children = {null, text(5, 450, 250, "<col=ff0000>[12:34] To Player: secret</col>", false), null, null};
         Widget area = widget(WidgetType.LAYER, CHAT, "", false, children, null, 0);
-        var masks = EvidenceChatPrivacy.normalChatMasks(area, id -> row(null), false);
+        var masks = EvidenceChatPrivacy.normalChatMasks(area, id -> row(null));
         assertEquals(List.of(new Rectangle(3, 448, 254, 19)), masks);
     }
 
@@ -110,15 +138,14 @@ public class EvidenceChatPrivacyTest {
         assertFalse(EvidenceChatPrivacy.splitChildren(split, CANVAS, new ArrayList<>(), 0));
     }
 
-    @Test public void privateTypesAreAlwaysRedactedAndPublicTypesAreOptional() {
+    @Test public void playerMessageTypesAreRedactedAndGameMessagesAreNot() {
         for (ChatMessageType type : List.of(ChatMessageType.PRIVATECHAT,
             ChatMessageType.PRIVATECHATOUT, ChatMessageType.MODPRIVATECHAT)) {
             assertEquals(type, EvidenceChatPrivacy.rowType(new Object[]{86, -2147483644, "event_opbase", type.getType()}));
-            assertTrue(EvidenceChatPrivacy.redactType(type, false));
+            assertTrue(EvidenceChatPrivacy.redactType(type));
         }
-        assertFalse(EvidenceChatPrivacy.redactType(ChatMessageType.GAMEMESSAGE, true));
-        assertFalse(EvidenceChatPrivacy.redactType(ChatMessageType.PUBLICCHAT, false));
-        assertTrue(EvidenceChatPrivacy.redactType(ChatMessageType.PUBLICCHAT, true));
+        assertFalse(EvidenceChatPrivacy.redactType(ChatMessageType.GAMEMESSAGE));
+        assertTrue(EvidenceChatPrivacy.redactType(ChatMessageType.PUBLICCHAT));
         assertNull(EvidenceChatPrivacy.rowType(new Object[]{86, 3}));
         assertNull(EvidenceChatPrivacy.rowType(new Object[]{86, 0, "event_opbase", 99999}));
     }
