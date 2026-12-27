@@ -41,16 +41,6 @@ public final class VisualShowcase {
                 disabled.setEnabled(false);
                 p.add(Box.createVerticalStrut(8));
                 p.add(disabled);
-                EffectPanel effects = new EffectPanel(theme, VisualMotion.Profile.BALANCED, false);
-                p.add(Box.createVerticalStrut(8));
-                p.add(effects);
-                p.add(Box.createVerticalStrut(8));
-                JComboBox<EffectPanel.Effect> effectChoice = new JComboBox<>(EffectPanel.Effect.values());
-                effectChoice.setSelectedItem(EffectPanel.Effect.TROPHY);
-                effectChoice.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
-                effectChoice.setAlignmentX(Component.LEFT_ALIGNMENT);
-                p.add(effectChoice);
-                p.add(ui.button("Preview effect", () -> effects.play((EffectPanel.Effect) effectChoice.getSelectedItem())));
                 JComboBox<VisualMotion.Profile> profile = new JComboBox<>(VisualMotion.Profile.values());
                 profile.setSelectedItem(VisualMotion.Profile.BALANCED);
                 profile.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
@@ -63,7 +53,6 @@ public final class VisualShowcase {
                 p.add(reduced);
                 Runnable settings = () -> {
                     VisualMotion.Profile selected = (VisualMotion.Profile) profile.getSelectedItem();
-                    effects.configure(selected, reduced.isSelected());
                     disclosure.configure(selected, reduced.isSelected());
                 };
                 profile.addActionListener(e -> settings.run());
@@ -73,7 +62,7 @@ public final class VisualShowcase {
                 p.add(Box.createVerticalStrut(8));
                 p.add(ui.sprite(null, "Example item sprite"));
                 frame.addWindowListener(new java.awt.event.WindowAdapter() {
-                    @Override public void windowClosed(java.awt.event.WindowEvent e) { effects.close(); disclosure.close(); }
+                    @Override public void windowClosed(java.awt.event.WindowEvent e) { disclosure.close(); }
                 });
                 JScrollPane scroll = new JScrollPane(p, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
                 scroll.setBorder(null);

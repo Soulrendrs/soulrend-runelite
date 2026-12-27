@@ -50,12 +50,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final ItemManager items;
 	final SkillIconManager skills;
 	final JButton refreshButton = new JButton("Refresh");
-    final JButton companionBack = new JButton("Back to events");
+    /** The event companion frame. It holds this panel's board, inbox and sign-in as pages. */
     CompanionSidebarSession companionSession;
-    private boolean legacyChoice;
-    private String fallbackToken, fallbackCharacter;
     private boolean companionPreferencesPending;
-    private int pendingCompanionClassicId;
+    /** The one bingo the companion opened a board page for, or 0 to choose from the event list. */
+    private int boardEvent;
+    private JPanel header, titleRow;
     final JButton budgetPilotButton = new JButton("Lower the Better");
     final JLabel budgetPilotStatus = small("", MUTED);
     final JPanel budgetPilotRow = new JPanel(new BorderLayout(0, 3));
@@ -137,7 +137,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		setBorder(createEmptyBorder(BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET));
 		setBackground(BACKGROUND);
 
-		add(buildHeader(), NORTH);
+		header = buildHeader();
+		add(header, NORTH);
 		SlimScrollBarUI.applyTo(getWrappedPanel());
 		getWrappedPanel().setBackground(BACKGROUND);
 		getScrollPane().getViewport().setBackground(BACKGROUND);
@@ -172,7 +173,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		refreshButton.setPreferredSize(refreshButton.getPreferredSize());
 		refreshing(false);
 
-		var titleRow = left(new JPanel(new BorderLayout(6, 0)));
+		titleRow = left(new JPanel(new BorderLayout(6, 0)));
 		titleRow.setBackground(BACKGROUND);
 		titleRow.add(title, CENTER);
 		styleFlatButton(inboxButton, TEXT);
@@ -248,10 +249,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         budgetPilotRow.add(budgetPilotStatus, SOUTH);
         budgetPilotRow.setVisible(false);
         var top = column();
-        styleFlatButton(companionBack, TEXT);
-        companionBack.addActionListener(e -> { clearCompatibilityFallback(); legacyChoice = false; refresh(true); });
-        companionBack.setVisible(false);
-        addAll(top, titleRow, gap(6), companionBack, gap(6), signInRow, accountRowPanel, gap(6), budgetPilotRow);
+        addAll(top, titleRow, gap(12), signInRow, accountRowPanel, gap(6), budgetPilotRow);
 		header.add(top, NORTH);
 
 		return header;
@@ -262,8 +260,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		tabBody.removeAll();
 		tabBody.add(next == NOTIFICATIONS ? notificationPanel : content, NORTH);
 		if (next == NOTIFICATIONS) {
-			// "Back to events" above already leads back when the inbox was opened from the companion.
-			notificationPanel.showBack(!companionBack.isVisible());
+			// An inbox page of the companion already has its own way back.
+			notificationPanel.showBack(companionSession == null || companionSession.lobby);
 			notificationPanel.refresh(true);
 		}
 		redraw(tabBody);
@@ -295,15 +293,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	public void onDeactivate() {
         closeCompanion();
-        clearCompatibilityFallback();
-        legacyChoice = false;
-        pendingCompanionClassicId = 0;
         budgetPilotTimer.stop();
-        generation++;
-        reading = false;
-        liveReadPending = false;
+        forgetBoardRead();
         cancelScopedRefresh();
-        nextRead = 0;
 		onScreen = false;
 		signInTimer.stop();
 		autoRefresh.stop();
@@ -533,7 +525,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		Object[] options = {"Enable", "Cancel", "Disable screenshots"};
 		String message = "Sends bingo screenshots, activity and your IP address to " + SoulrendBuild.SITE_HOST + ", "
 			+ "a third-party server not controlled or verified by RuneLite. Your chatbox is visible in them, including private messages in it. Split private messages are hidden.";
-		int choice = showOptionDialog(companionSession == null ? this : companionSession.component(), message,
+		int choice = showOptionDialog(dialogParent(), message,
 			connecting ? "Connect to Soulrend" : "Automatic evidence",
 			DEFAULT_OPTION, PLAIN_MESSAGE, null, options, options[1]);
 		if (choice != 0 && choice != 2) return;
@@ -633,6 +625,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		var menu = new JPopupMenu();
 		if (shownAccountRow != null && shownAccountRow.state == AccountRow.State.TRACKING)
 			item(menu, "Pause tracking on this computer…", null, this::onAccountButton);
+		if (companionSession != null && !companionSession.lobby) {
+			// The companion shows no account strip, so everything the strip offers is here.
+			if (shownAccountRow != null && shownAccountRow.state == AccountRow.State.OTHER)
+				item(menu, "This character is mine…", null, this::onAccountButton);
+			if (!evidenceConsentReviewed()) item(menu, "Review screenshot privacy…", null, this::chooseEvidenceConsent);
+		}
 		item(menu, "Sign out…", null, this::signOut);
 		menu.show(anchor, 0, anchor.getHeight());
 	}
@@ -645,7 +643,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
 	void signOut() {
-		if (showConfirmDialog(this, "Sign this computer out of Soulrend? Tracking stops until you sign in again.",
+		if (showConfirmDialog(dialogParent(), "Sign this computer out of Soulrend? Tracking stops until you sign in again.",
 			"Soulrend", OK_CANCEL_OPTION, PLAIN_MESSAGE) != OK_OPTION) return;
 		if (api != null) api.revokeToken();
 		connectedWebsiteUser = null;
@@ -744,7 +742,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 					+ "Your website account links are unchanged. You can resume tracking from this panel.";
 				break;
 		}
-		if (question != null && showConfirmDialog(this, question, "Soulrend",
+		if (question != null && showConfirmDialog(dialogParent(), question, "Soulrend",
 			OK_CANCEL_OPTION, QUESTION_MESSAGE) != OK_OPTION) {
 			return;
 		}
@@ -756,6 +754,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			refreshAccountRow();
 			setAccountStatus(outcome);
 			refresh();
+			if (companionSession != null) companionSession.accountNotice(outcome);
 		}));
 	}
 
@@ -819,15 +818,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	 */
 	void clearForCredentialChange() {
         closeCompanion();
-        legacyChoice = false;
-        pendingCompanionClassicId = 0;
         nextNotificationCountAt = 0;
-		generation++;
-		reading = false;
-		liveReadPending = false;
+        forgetBoardRead();
         cancelScopedRefresh();
-		nextRead = 0;
-		lastBingoRenderKey = null;
 		if (tab != CLAN) selectTab(CLAN);
 		setSignInStatus("");
 		refreshSignInRow();
@@ -903,8 +896,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
         return events.get(0);
     }
 
+    static BingoApiClient.EventSummary findBingoEvent(List<BingoApiClient.EventSummary> events, int id) {
+        if (events != null) for (var event : events) if (event.id == id) return event;
+        return null;
+    }
+
     void readBingos(boolean manual) {
-        if (companionSession != null) { companionSession.refresh(manual); return; }
         String token = api.playerToken;
         String character = data.myRsn();
         boolean tokenChanged = !Objects.equals(token, panelToken);
@@ -937,11 +934,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
             return;
         }
         if (api.isAccountPaused()) { setContent(boardText("Paused for this character")); return; }
-        if (pendingCompanionClassicId > 0) {
-            selectedEvent = pendingCompanionClassicId;
-            pendingCompanionClassicId = 0;
-            caReminderDismissed = false;
-        }
+        int only = boardEvent;
+        if (only > 0) selectedEvent = only;
         if (reading || (!manual && System.currentTimeMillis() < nextRead)) return;
         long version = ++generation;
         long readStartedAt = System.currentTimeMillis();
@@ -949,7 +943,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
         reading = true;
         interactive().execute(() -> {
             var list = api.bingoEvents(token, character, true);
-            var event = selectBingoEvent(list == null ? null : list.events, selected);
+            var event = only > 0 ? findBingoEvent(list == null ? null : list.events, only)
+                : selectBingoEvent(list == null ? null : list.events, selected);
             var board = event == null ? null : api.bingoRead("/" + event.id + "/board?view=planning", token, character, BingoApiClient.TeamBoard.class);
             invokeLater(() -> {
                 if (generation != version) return;
@@ -973,7 +968,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 characterLabel.setToolTipText(character);
                 account.add(characterLabel, CENTER);
                 var sounds = flatButton("", "Bingo notification sounds", TEXT, () ->
-                    showMessageDialog(this, buildBingoSoundControls(), "Bingo notification sounds", PLAIN_MESSAGE));
+                    showMessageDialog(dialogParent(), buildBingoSoundControls(), "Bingo notification sounds", PLAIN_MESSAGE));
                 sounds.setIcon(new GlyphIcon(GEAR, 13));
                 sounds.getAccessibleContext().setAccessibleName("Bingo notification sounds");
                 account.add(sounds, EAST);
@@ -1012,7 +1007,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
                     sessionStatsLabel = left(small("", MUTED));
                     sessionStatsLabel.setToolTipText("Local session observations only; not bingo score.");
                     rows.add(sessionStatsLabel);
-                    if (list.events.isEmpty()) {
+                    if (only > 0) {
+                        // The companion's event list owns choosing and signing up; this page is one board.
+                        if (event == null) rows.add(boardText("This bingo is no longer available for this character."));
+                    } else if (list.events.isEmpty()) {
                         if (list.rename_check_available) {
                             rows.add(boardText("Character not verified yet. If you changed your name, approve it on Wise Old Man. Soulrend will check again automatically."));
                         } else if (list.registration_events == null || list.registration_events.isEmpty()) {
@@ -1041,7 +1039,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                             if (e.prize_pool_gp != null) hero.add(boardText("Prize pool: "
                                 + java.text.NumberFormat.getIntegerInstance().format(e.prize_pool_gp) + " GP", REGULAR, GOLD));
                             rows.add(hero);
-                        } else {
+                        } else if (only == 0) {
                             rows.add(fullWidthButton(Ui.plainText(e.name),
                                 "active".equals(e.status) ? "Switch to live bingo" : "View upcoming bingo", () -> {
                                     if (reading) return;
@@ -1257,7 +1255,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                         rows.add(fullWidthButton("Open event on website", "Open the full event, standings and administration on Soulrend",
                             () -> LinkBrowser.browse(BingoApiClient.site() + "/events/" + event.id + "/")));
                     }
-                    if (list.registration_events != null && !list.registration_events.isEmpty()) {
+                    if (only == 0 && list.registration_events != null && !list.registration_events.isEmpty()) {
                         rows.add(boardText("Upcoming registration", BOLD, TEXT));
                         for (var entry : list.registration_events) {
                             if (entry == null || entry.id <= 0 || entry.name == null) continue;
@@ -1376,7 +1374,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
     private void requestRegistration(BingoApiClient.EventSummary event, String token, String character) {
         if (!canRequestClassicRegistration(token, character)
-                || !ClassicRegistration.confirm(this, event.name, event.buy_in_amount, event.allow_outside_clan)
+                || !ClassicRegistration.confirm(dialogParent(), event.name, event.buy_in_amount, event.allow_outside_clan)
                 || !canRequestClassicRegistration(token, character)) return;
         planningWriteInFlight = true;
         ClassicRegistration.dispatch(interactive(), () -> api.registrationRequest(event.id, token, character), outcome -> {
@@ -1390,7 +1388,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     private boolean canRequestClassicRegistration(String token, String character) {
-        return onScreen && companionSession == null && !planningWriteInFlight && !reading
+        return onScreen && boardShown() && !planningWriteInFlight && !reading
             && api.trackerIdentityMatches(token, character);
     }
 
@@ -1412,7 +1410,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         var input = new JTextArea(5, 23);
         input.setLineWrap(true);
         input.setWrapStyleWord(true);
-        if (showConfirmDialog(this, new JScrollPane(input), "Add private team note", OK_CANCEL_OPTION)
+        if (showConfirmDialog(dialogParent(), new JScrollPane(input), "Add private team note", OK_CANCEL_OPTION)
                 != OK_OPTION) return;
         String note = input.getText().strip();
         if (note.isEmpty() || note.length() > 2000) {
@@ -1519,7 +1517,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         details.setLineWrap(true);
         details.setWrapStyleWord(true);
         details.setCaretPosition(0);
-        showMessageDialog(this, new JScrollPane(details), title, INFORMATION_MESSAGE);
+        showMessageDialog(dialogParent(), new JScrollPane(details), title, INFORMATION_MESSAGE);
     }
 
     static JPanel bingoCard(Color accent) {
@@ -1689,8 +1687,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (!matchesRefreshScope(token, character)) return;
         // An authenticated receipt/push invalidates the authorized catalog, not just
         // the legacy board. Local pin changes still use the ordinary polling path.
-        if (companionSession != null) companionSession.liveInvalidated();
-        else liveBingoRefresh();
+        if (boardShown()) liveBingoRefresh();
+        else companionSession.liveInvalidated();
     }
 
     private void cancelScopedRefresh() {
@@ -1701,7 +1699,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
     void liveBingoRefresh() {
         if (!onScreen) return;
-        if (companionSession != null) { refresh(false); return; }
+        if (!boardShown()) { refresh(false); return; }
         if (reading) {
             liveReadPending = true;
             return;
@@ -1710,10 +1708,15 @@ public class SoulrendSidebarPanel extends PluginPanel {
         readBingos(false);
     }
 
-    boolean companionPreviewEnabled() {
-        if (!SoulrendBuild.STAGING_ONLY || configManager == null) return false;
-        String stored = configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionPreview");
-        return stored == null || "true".equals(stored);
+    /** The event companion is the only sidebar in the staging build; the release build keeps this panel. */
+    private boolean companionEnabled() {
+        return SoulrendBuild.STAGING_ONLY && configManager != null
+            && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site());
+    }
+
+    /** Whether this panel's own board, or its sign-in help, is what the player is looking at. */
+    private boolean boardShown() {
+        return companionSession == null || companionSession.boardShown();
     }
 
     void companionPreferencesChanged() {
@@ -1728,24 +1731,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
         });
     }
 
-    private boolean canMountCompanion(String token, String character) {
-        return companionPreviewEnabled() && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
-            && api.trackerIdentityMatches(token, character);
-    }
-
     /** Mount in RuneLite's existing wrapper, not inside a second nested scrolling sidebar. */
     private void mountCompanion(String token, String character) {
         closeCompanion();
-        generation++;
-        reading = false;
-        liveReadPending = false;
         cancelScopedRefresh();
-        nextRead = 0;
-        lastBingoRenderKey = null;
         companionSession = new CompanionSidebarSession(this, token, character);
-        getWrappedPanel().removeAll();
-        getWrappedPanel().add(companionSession.component(), CENTER);
-        getWrappedPanel().revalidate(); getWrappedPanel().repaint();
+        setBorder(createEmptyBorder());
+        titleRow.setVisible(false);
+        budgetPilotRow.setVisible(false);
+        showInWrapper(companionSession.component());
+        if (companionSession.lobby) companionSession.showLobby(getScrollPane());
     }
 
     private void closeCompanion() {
@@ -1753,59 +1748,57 @@ public class SoulrendSidebarPanel extends PluginPanel {
         CompanionSidebarSession old = companionSession;
         companionSession = null;
         old.close();
-        getWrappedPanel().removeAll();
-        getWrappedPanel().add(getScrollPane(), CENTER);
-        getWrappedPanel().revalidate(); getWrappedPanel().repaint();
+        boardEvent = 0;
+        forgetBoardRead();
+        header.setVisible(true);
+        titleRow.setVisible(true);
+        setBorder(createEmptyBorder(BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET));
+        if (tab != CLAN) selectTab(CLAN);
+        showInWrapper(getScrollPane());
         if (onScreen) budgetPilotTimer.start();
     }
 
-    void fallbackToLegacy(CompanionSidebarSession source, String token, String character) {
-        if (companionSession != source || !onScreen || !canMountCompanion(token, character)) return;
-        fallbackToken = token;
-        fallbackCharacter = character;
-        openLegacyFromCompanion(0, false);
-        companionBack.setText("Retry companion");
+    private void showInWrapper(JComponent component) {
+        getWrappedPanel().removeAll();
+        getWrappedPanel().add(component, CENTER);
+        redraw(getWrappedPanel());
     }
 
-    private void clearCompatibilityFallback() {
-        fallbackToken = null;
-        fallbackCharacter = null;
-        companionBack.setText("Back to events");
-    }
-
-    /** Transitional access to existing authoritative Classic controls and account inbox. */
-    void openLegacyFromCompanion(int eventId, boolean inbox) {
-        if (companionSession == null || !onScreen) return;
-        legacyChoice = true;
-        closeCompanion();
-        pendingCompanionClassicId = eventId;
+    /** Drop any board read in progress, so the next one starts at once and always paints. */
+    private void forgetBoardRead() {
+        generation++;
+        reading = false;
+        liveReadPending = false;
         nextRead = 0;
-        companionBack.setVisible(companionPreviewEnabled());
+        lastBingoRenderKey = null;
+    }
+
+    /** This panel as a page of the companion: one bingo's board (0 to choose one), or the inbox. */
+    JComponent companionPage(boolean inbox, int eventId) {
+        boardEvent = eventId;
+        forgetBoardRead();
+        header.setVisible(false);
+        if (!inbox) renderLoading();
         selectTab(inbox ? NOTIFICATIONS : CLAN);
-        refresh(true);
+        return getScrollPane();
+    }
+
+    /** The companion's frame takes some of the width, so a page must ask for less. */
+    @Override
+    public Dimension getPreferredSize() {
+        var size = super.getPreferredSize();
+        return companionSession == null ? size : new Dimension(size.width - 2 * BORDER_OFFSET, size.height);
     }
 
 	void refresh(boolean manual) {
         if (!onScreen) return;
-        String token = api.playerToken, character = data.myRsn();
-        if (companionSession != null && (!canMountCompanion(token, character) || !companionSession.matches(token, character))) {
-            closeCompanion();
-            legacyChoice = false;
-        }
-        boolean available = canMountCompanion(token, character);
-        if (fallbackToken != null && (!available || !Objects.equals(fallbackToken, token)
-                || !Objects.equals(fallbackCharacter, character))) {
-            clearCompatibilityFallback();
-            legacyChoice = false;
-        }
-        companionBack.setVisible(available && legacyChoice);
-        if (!available) legacyChoice = false;
-        if (available && !legacyChoice) {
-            if (companionSession == null) mountCompanion(token, character);
-            companionSession.refresh(manual);
-        } else {
+        if (!companionEnabled()) {
             readBingos(manual);
+            return;
         }
+        String token = api.playerToken, character = data.myRsn();
+        if (companionSession == null || !companionSession.matches(token, character)) mountCompanion(token, character);
+        companionSession.refresh(manual);
 	}
 
 	void refreshing(boolean on) {

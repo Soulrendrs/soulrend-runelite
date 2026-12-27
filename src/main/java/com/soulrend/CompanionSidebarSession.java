@@ -20,11 +20,18 @@ import java.util.*;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** EDT-owned transitional staging host. All legacy gameplay/control paths remain authoritative. */
+/**
+ * EDT-owned event companion: the one sidebar for every event type. The bingo board, inbox and sign-in
+ * are {@link SoulrendSidebarPanel}'s own controls, shown as pages inside this frame.
+ */
 final class CompanionSidebarSession implements AutoCloseable, EventActions {
     private final SoulrendSidebarPanel owner;
     private final BingoApiClient api;
     private final String token, character;
+    /** Nobody is signed in on a tracked character yet, so there are no events to list. */
+    final boolean lobby;
+    private enum Page { NONE, BOARD, INBOX }
+    private Page page = Page.NONE;
     private final EventCatalog catalog = new EventCatalog();
     private final ActivityPanel activity;
     private final VisualTheme theme;
@@ -41,6 +48,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
 
     CompanionSidebarSession(SoulrendSidebarPanel owner, String token, String character) {
         this.owner = owner; this.api = owner.api; this.token = token; this.character = character;
+        this.lobby = !api.trackerIdentityMatches(token, character);
         if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("EDT required");
         Font font = UIManager.getFont("Label.font");
         if (font == null) font = new Font(Font.DIALOG, Font.PLAIN, 12);
@@ -65,8 +73,8 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         panel = new CompanionPanel(this, new EventRendererRegistry(List.of(
             factory(EventKey.CLASSIC_BINGO), factory(EventKey.LOWER_THE_BETTER))),
             activity, profileView(), () -> refresh(true),
-            () -> owner.openLegacyFromCompanion(0, true), this::settings,
-            () -> owner.openLegacyFromCompanion(0, false), theme, motion, reducedMotion);
+            this::toggleInbox, this::settings, this::accountMenu, theme, motion, reducedMotion);
+        panel.onIncompatible("Open bingo board", () -> openPage(Page.BOARD, 0));
         panel.updateAccount(character, null, null, "Checking connection", 0);
     }
 
@@ -77,6 +85,40 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     }
 
     JComponent component() { return panel; }
+
+    void showLobby(JComponent signIn) { panel.showLobby(signIn); }
+
+    boolean boardShown() { return lobby || page == Page.BOARD; }
+
+    private void openPage(Page next, int eventId) {
+        if (!valid() || lobby) return;
+        page = next;
+        panel.showPage(owner.companionPage(next == Page.INBOX, eventId), () -> {
+            page = Page.NONE;
+            refresh(true);
+        });
+        if (next == Page.BOARD) owner.readBingos(true);
+    }
+
+    private void toggleInbox() {
+        if (!valid()) return;
+        if (lobby) owner.selectTab(owner.tab == SoulrendSidebarPanel.Tab.NOTIFICATIONS
+            ? SoulrendSidebarPanel.Tab.CLAN : SoulrendSidebarPanel.Tab.NOTIFICATIONS);
+        else if (page == Page.INBOX) panel.closePage();
+        else openPage(Page.INBOX, 0);
+    }
+
+    private void accountMenu() {
+        if (!valid()) return;
+        owner.refreshAccountRow();
+        owner.showAccountMenu(panel.accountButton());
+    }
+
+    /** The outcome of an account action, on the connection line until the next read. */
+    void accountNotice(String text) {
+        if (!valid() || lobby || text == null || text.isEmpty()) return;
+        panel.updateAccount(character, null, current == null ? null : current.username, text, unread);
+    }
 
     private final JPanel pilotHost = new JPanel(new BorderLayout());
     private String pilotShown;
@@ -109,11 +151,12 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         pilotHost.revalidate(); pilotHost.repaint();
     }
     boolean matches(String token, String character) {
-        return !closed && Objects.equals(this.token, token) && Objects.equals(this.character, character);
+        return !closed && Objects.equals(this.token, token) && Objects.equals(this.character, character)
+            && lobby != api.trackerIdentityMatches(token, character);
     }
     private boolean valid() {
-        return !closed && owner.onScreen && owner.companionSession == this && owner.companionPreviewEnabled()
-            && api.trackerIdentityMatches(token, character);
+        return !closed && owner.onScreen && owner.companionSession == this
+            && lobby != api.trackerIdentityMatches(token, character);
     }
 
     /** Coalesced scoped push/receipt: bypass the healthy polling deadline, never the outage
@@ -122,9 +165,11 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         refresh(current == null || current.state == CompanionCatalogResponse.State.READY);
     }
 
-    /** At most one read in flight; legacy reads are not polled alongside the companion. */
+    /** At most one read in flight; an open board is read instead of the event list, not beside it. */
     void refresh(boolean manual) {
         if (!valid()) return;
+        if (boardShown()) { owner.readBingos(manual); return; }
+        if (manual && page == Page.INBOX) owner.notificationPanel.refresh(true);
         if (writing || reading) { if (manual) readAgain = true; return; }
         if (!manual && System.currentTimeMillis() < nextRead) return;
         reading = true;
@@ -151,10 +196,6 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
 
     private void apply(long ticket, CompanionCatalogResponse result) {
         if (!valid()) return;
-        if (result.state == CompanionCatalogResponse.State.INCOMPATIBLE) {
-            owner.fallbackToLegacy(this, token, character);
-            return;
-        }
         current = result;
         if (result.state == CompanionCatalogResponse.State.READY && !catalog.publish(ticket, result.events))
             current = CompanionCatalogResponse.failure(CompanionCatalogResponse.State.MALFORMED);
@@ -418,7 +459,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     @Override public void open(EventKey key) {
         if (valid() && EventKey.CLASSIC_BINGO.equals(key.type()) && key.id() <= Integer.MAX_VALUE
                 && catalog.allows(key, EventDescriptor.Capability.VIEW_BOARD))
-            owner.openLegacyFromCompanion((int) key.id(), false);
+            openPage(Page.BOARD, (int) key.id());
     }
 
     @Override public void requestRegistration(EventKey key, Consumer<Outcome> callback) {

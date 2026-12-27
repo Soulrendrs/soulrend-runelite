@@ -4,6 +4,7 @@ import java.util.regex.Matcher;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -64,10 +65,8 @@ public class SepulchreLineTest
 	@Test
 	public void sepulchreLinesDoNotMatchTheGenericKcParser()
 	{
-		assertFalse(TestPatterns.get("kc.count")
-			.matcher("You have completed Floor 3 of the Hallowed Sepulchre! Total completions: 12.").find());
-		assertFalse(TestPatterns.get("kc.count")
-			.matcher("You have opened the Grand Hallowed Coffin 42 times!").find());
+		assertNull(KillCountLine.find("You have completed Floor 3 of the Hallowed Sepulchre! Total completions: 12."));
+		assertNull(KillCountLine.find("You have opened the Grand Hallowed Coffin 42 times!"));
 	}
 
 	@Test
@@ -141,10 +140,8 @@ public class SepulchreLineTest
 	@Test
 	public void brimhavenTicketCounterWordStaysOutOfTheName()
 	{
-		Matcher m = TestPatterns.get("kc.count")
-			.matcher("Your Agility Arena Total Ticket count is: 480.");
-		assertTrue(m.find());
-		assertEquals("Agility Arena", m.group(1).trim());
-		assertEquals("480", m.group(2));
+		KillCountLine line = KillCountLine.find("Your Agility Arena Total Ticket count is: 480.");
+		assertEquals("Agility Arena", line.name);
+		assertEquals(480, line.count);
 	}
 }

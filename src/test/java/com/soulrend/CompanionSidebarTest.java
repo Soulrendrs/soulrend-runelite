@@ -33,17 +33,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
-public class CompanionSidebarFallbackTest {
+public class CompanionSidebarTest {
     private static final String LEGACY = "{\"events\":[{\"id\":7,\"name\":\"Classic fixture\",\"status\":\"active\"}]}";
     private static final String READY = "{\"companion_schema\":1,\"companion_state\":\"no_available_events\","
         + "\"companion_truncated\":false,\"companion_activity\":[],\"companion_events\":[]}";
 
-    @Test public void legacyOnlyResponseOpensClassicBoardAndCanRetryCompanion() throws Exception {
-        verifyFallback(LEGACY);
+    @Test public void withoutAnEventListTheBoardStillOpensInTheSameSidebar() throws Exception {
+        verifyWithoutEventList(LEGACY);
     }
 
-    @Test public void unsupportedSchemaOpensClassicBoardAndCanRetryCompanion() throws Exception {
-        verifyFallback("{\"companion_schema\":2}");
+    @Test public void withAnUnsupportedEventListTheBoardStillOpensInTheSameSidebar() throws Exception {
+        verifyWithoutEventList("{\"companion_schema\":2}");
     }
 
     @Test public void malformedExpiredAndOfflineResponsesDoNotOpenLegacyBoard() throws Exception {
@@ -59,7 +59,7 @@ public class CompanionSidebarFallbackTest {
         }
     }
 
-    @Test public void incompatibleReplyCannotOpenLegacyBoardAfterCharacterSwitch() throws Exception {
+    @Test public void aReplyForThePreviousCharacterIsDropped() throws Exception {
         assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = LEGACY;
@@ -68,7 +68,8 @@ public class CompanionSidebarFallbackTest {
                 fixture.work.remove().run();
                 fixture.api.setCurrentRsn("Different Player");
             });
-            SwingUtilities.invokeAndWait(() -> assertFalse(fixture.sidebar.companionBack.isVisible()));
+            SwingUtilities.invokeAndWait(() ->
+                assertFalse(hasText(fixture.sidebar.getWrappedPanel(), "Event list unavailable")));
             assertTrue(fixture.work.isEmpty());
             assertEquals(1, fixture.requests.size());
         }
@@ -113,7 +114,6 @@ public class CompanionSidebarFallbackTest {
             });
             SwingUtilities.invokeAndWait(() -> {
                 assertNotNull(fixture.sidebar.companionSession);
-                assertFalse(fixture.sidebar.companionBack.isVisible());
                 assertEquals(1, fixture.work.size());
             });
             fixture.completeRead();
@@ -123,16 +123,6 @@ public class CompanionSidebarFallbackTest {
             });
             assertEquals(3, fixture.requests.size());
             assertTrue(fixture.work.isEmpty());
-        }
-    }
-
-    @Test public void stagingCompanionDefaultRespectsExplicitOptOut() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
-        try (Fixture defaults = new Fixture(null); Fixture optedOut = new Fixture("false")) {
-            SwingUtilities.invokeAndWait(() -> {
-                assertTrue(defaults.sidebar.companionPreviewEnabled());
-                assertFalse(optedOut.sidebar.companionPreviewEnabled());
-            });
         }
     }
 
@@ -199,6 +189,113 @@ public class CompanionSidebarFallbackTest {
         }
     }
 
+    @Test public void boardInboxAndBackStayInsideTheOneSidebar() throws Exception {
+        assumeTrue(SoulrendBuild.STAGING_ONLY);
+        try (Fixture fixture = new Fixture()) {
+            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
+            Container panel = fixture.sidebar.getWrappedPanel();
+            var session = fixture.sidebar.companionSession;
+            SwingUtilities.invokeAndWait(() -> {
+                clickTooltip(panel, "View Classic fixture");
+                clickText(panel, "Open bingo board");
+            });
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                assertSame(session, fixture.sidebar.companionSession);
+                assertTrue(hasText(panel, "Captain: Fixture Captain"));
+                assertTrue("the header stays", hasText(panel, "Account"));
+                assertFalse("no second header", visibleText(panel, "Connect to Soulrend"));
+                // A push reads the open board, not the event list behind it.
+                fixture.scopedRefresh("fixture-token", "Fixture Player");
+            });
+            int before = fixture.requests.size();
+            fixture.completeRead();
+            assertNull(fixture.requests.get(before).url().queryParameter("companion_schema"));
+
+            SwingUtilities.invokeAndWait(() -> clickTooltip(panel, "Notifications"));
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                assertSame(session, fixture.sidebar.companionSession);
+                assertTrue(hasText(panel, "No notifications yet."));
+                assertFalse(hasText(panel, "Captain: Fixture Captain"));
+                clickTooltip(panel, "Back to events");
+            });
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue("back on the event it was opened from", hasText(panel, "Open bingo board"));
+                clickTooltip(panel, "Back to event list");
+                assertTrue(hasText(panel, "Budget fixture"));
+            });
+            assertTrue(fixture.work.isEmpty());
+        }
+    }
+
+    @Test public void aBoardPageShowsOnlyTheEventItWasOpenedFor() throws Exception {
+        assumeTrue(SoulrendBuild.STAGING_ONLY);
+        try (Fixture fixture = new Fixture()) {
+            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
+            fixture.legacyBody = "{\"events\":[{\"id\":8,\"name\":\"Another bingo\",\"status\":\"active\"}]}";
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
+            Container panel = fixture.sidebar.getWrappedPanel();
+            SwingUtilities.invokeAndWait(() -> {
+                clickTooltip(panel, "View Classic fixture");
+                clickText(panel, "Open bingo board");
+            });
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(hasText(panel, "This bingo is no longer available"));
+                assertFalse(hasText(panel, "Another bingo"));
+            });
+        }
+    }
+
+    @Test public void signingInAndOutOfTheGameKeepsTheSameSidebar() throws Exception {
+        assumeTrue(SoulrendBuild.STAGING_ONLY);
+        try (Fixture fixture = new Fixture()) {
+            fixture.companionBody = READY;
+            fixture.api.setCurrentRsn(null);
+            Container panel = fixture.sidebar.getWrappedPanel();
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(fixture.sidebar.companionSession.lobby);
+                assertTrue(hasText(panel, "Enter the game to see events"));
+                assertFalse("no account or tabs yet", visibleText(panel, "Activity"));
+                assertTrue(fixture.work.isEmpty());
+                fixture.api.setCurrentRsn("Fixture Player");
+                fixture.sidebar.refresh(false);
+                assertFalse(fixture.sidebar.companionSession.lobby);
+            });
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(hasText(panel, "No events available"));
+                assertTrue(visibleText(panel, "Activity"));
+                fixture.api.configure("");
+                fixture.sidebar.refresh(false);
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(fixture.sidebar.companionSession.lobby);
+                assertTrue(visibleText(panel, "Connect to Soulrend"));
+                assertTrue(hasText(panel, "New here?"));
+            });
+            assertEquals(1, fixture.requests.size());
+        }
+    }
+
+    @Test public void theReleaseBuildKeepsTheBingoPanel() throws Exception {
+        org.junit.Assume.assumeFalse(SoulrendBuild.STAGING_ONLY);
+        SwingUtilities.invokeAndWait(() -> {
+            var api = new BingoApiClient(new Gson(), new OkHttpClient());
+            var sidebar = new SoulrendSidebarPanel(new SoulrendSidebarDataSource(api), api, null, null, null, null, null);
+            sidebar.onScreen = true;
+            sidebar.refresh(true);
+            assertNull(sidebar.companionSession);
+            sidebar.onDeactivate();
+        });
+    }
+
     private static String liveBudgetCatalog(String gameplay) {
         return budgetCatalog("accepted", gameplay, false).replace("\"phase\":\"upcoming\"", "\"phase\":\"active\"")
             .replace("\"runelite_required\":true", "\"runelite_required\":true,\"boss_key\":\"abyssal_sire\",\"prize\":\"50,000,000 GP\"")
@@ -238,22 +335,30 @@ public class CompanionSidebarFallbackTest {
         return null;
     }
 
-    private static void verifyFallback(String body) throws Exception {
+    private static void clickText(Container panel, String text) {
+        for (Component c : panel.getComponents()) {
+            if (c instanceof JButton && text.equals(((JButton) c).getText())) { ((JButton) c).doClick(0); return; }
+            if (c instanceof Container && hasText(c, text)) { clickText((Container) c, text); return; }
+        }
+        fail("Missing button " + text);
+    }
+
+    private static void verifyWithoutEventList(String body) throws Exception {
         assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = body;
+            Container panel = fixture.sidebar.getWrappedPanel();
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
-                fixture.sidebar.refresh(true);
-                assertNotNull(fixture.sidebar.companionSession);
+                assertTrue(hasText(panel, "Event list unavailable"));
+                clickText(panel, "Open bingo board");
             });
             fixture.completeRead();
-            fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
-                assertNull(fixture.sidebar.companionSession);
-                assertTrue(fixture.sidebar.companionBack.isVisible());
-                assertEquals("Retry companion", fixture.sidebar.companionBack.getText());
-                assertTrue(hasText(fixture.sidebar.getWrappedPanel(), "Classic fixture"));
-                assertTrue(hasText(fixture.sidebar.getWrappedPanel(), "Captain: Fixture Captain"));
+                assertNotNull(fixture.sidebar.companionSession);
+                assertTrue(hasText(panel, "Classic fixture"));
+                assertTrue(hasText(panel, "Captain: Fixture Captain"));
             });
             assertEquals(3, fixture.requests.size());
             assertEquals("1", fixture.requests.get(0).url().queryParameter("companion_schema"));
@@ -262,17 +367,23 @@ public class CompanionSidebarFallbackTest {
             assertEquals("planning", fixture.requests.get(2).url().queryParameter("view"));
 
             fixture.companionBody = READY;
-            SwingUtilities.invokeAndWait(() -> fixture.sidebar.companionBack.doClick(0));
+            SwingUtilities.invokeAndWait(() -> clickTooltip(panel, "Back to events"));
             fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
-                assertNotNull(fixture.sidebar.companionSession);
-                assertFalse(fixture.sidebar.companionBack.isVisible());
-                assertFalse(hasText(fixture.sidebar.getWrappedPanel(), "Classic fixture"));
-                assertTrue(hasText(fixture.sidebar.getWrappedPanel(), "No events available"));
+                assertFalse(hasText(panel, "Classic fixture"));
+                assertTrue(hasText(panel, "No events available"));
             });
             assertEquals(4, fixture.requests.size());
             assertTrue(fixture.work.isEmpty());
         }
+    }
+
+    /** Like hasText, but ignores anything inside a hidden container. */
+    private static boolean visibleText(Component component, String text) {
+        if (!component.isVisible()) return false;
+        if (!(component instanceof Container) || ((Container) component).getComponentCount() == 0) return hasText(component, text);
+        for (Component child : ((Container) component).getComponents()) if (visibleText(child, text)) return true;
+        return false;
     }
 
     private static boolean hasText(Component component, String text) {
@@ -299,12 +410,10 @@ public class CompanionSidebarFallbackTest {
         private final List<Request> requests = new ArrayList<>();
         private final BingoApiClient api;
         private SoulrendSidebarPanel sidebar;
-        private String companionBody;
+        private String companionBody, legacyBody = LEGACY;
         private int status = 200;
 
-        private Fixture() throws Exception { this("true"); }
-
-        private Fixture(String preview) throws Exception {
+        private Fixture() throws Exception {
             var gson = new Gson();
             var client = new OkHttpClient.Builder().addInterceptor(chain -> {
                 Request request = chain.request();
@@ -312,10 +421,12 @@ public class CompanionSidebarFallbackTest {
                 assertEquals("staging.soulrend.events", request.url().host());
                 assertEquals("GET", request.method());
                 assertEquals("Bearer fixture-token", request.header("Authorization"));
-                assertEquals("Fixture Player", request.url().queryParameter("character"));
+                boolean inbox = request.url().encodedPath().contains("notifications");
+                if (!inbox) assertEquals("Fixture Player", request.url().queryParameter("character"));
                 boolean negotiated = request.url().queryParameter("companion_schema") != null;
-                String body = LEGACY;
-                if (negotiated) {
+                String body = legacyBody;
+                if (inbox) body = "{\"unread_count\":0,\"items\":[]}";
+                else if (negotiated) {
                     body = companionBody;
                 } else if (request.url().encodedPath().endsWith("/board")) {
                     body = "{\"captain\":\"Fixture Captain\",\"tiles\":[]}";
@@ -331,7 +442,7 @@ public class CompanionSidebarFallbackTest {
                 @Override String myRsn() { return api.getCurrentRsn(); }
             };
             try {
-                var config = isolatedConfig(gson, preview);
+                var config = isolatedConfig(gson);
                 SwingUtilities.invokeAndWait(() -> {
                     sidebar = new SoulrendSidebarPanel(data, api, config, null, null, null, null) {
                         @Override Executor interactive() { return work::add; }
@@ -344,7 +455,7 @@ public class CompanionSidebarFallbackTest {
             }
         }
 
-        private ConfigManager isolatedConfig(Gson gson, String preview) throws Exception {
+        private ConfigManager isolatedConfig(Gson gson) throws Exception {
             // Instantiate only the config reader, without loading RuneLite's active profile or session.
             var constructor = ConfigManager.class.getDeclaredConstructor(String.class, ScheduledExecutorService.class,
                 EventBus.class, Client.class, Gson.class, ConfigClient.class, ProfileManager.class, SessionManager.class);
@@ -356,7 +467,6 @@ public class CompanionSidebarFallbackTest {
             dataConstructor.setAccessible(true);
             var settings = Files.createTempFile("soulrend-sidebar-test-", ".properties");
             try {
-                Files.writeString(settings, preview == null ? "" : SoulrendBuild.CONFIG_GROUP + ".companionPreview=" + preview + "\n");
                 profile.set(config, dataConstructor.newInstance(settings.toFile()));
             } finally {
                 Files.delete(settings);
@@ -381,7 +491,6 @@ public class CompanionSidebarFallbackTest {
             completeRead();
             SwingUtilities.invokeAndWait(() -> {
                 assertNotNull(sidebar.companionSession);
-                assertFalse(sidebar.companionBack.isVisible());
                 assertTrue(hasText(sidebar.getWrappedPanel(), label));
             });
             assertTrue(work.isEmpty());

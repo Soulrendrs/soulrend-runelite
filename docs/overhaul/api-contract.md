@@ -1,5 +1,7 @@
 # Event API and extension contract v1
 
+> 2026-12-27: `EventCatalogSource` and `CaptureAdapter` never got a caller and were removed.
+
 ## Existing wire (do not change)
 Device bearer via /api/runelite/v1/device/start, /device/poll, /me and /session/revoke; same existing character verification and identity guard. Classic GET /api/runelite/v1/events?character=...&view=sidebar returns events and registration_events; existing EventSummary id,name,status,team,characters,start_at_epoch,board_release_at_epoch,prize_pool_gp,buy_in_amount,allow_outside_clan. Existing board, plan, registration, evidence, inferred-evidence and live-stats routes stay unchanged. Legacy registration request and evidence semantics stay unchanged; 401 revoke, 409 uploads_paused retains captures, 429 backoff. Preserve hidden objectives and authorization.
 

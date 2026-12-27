@@ -59,9 +59,6 @@ review, browser editor and real client smoke tests before activation.
 No changes to production configuration.
 
 ## Branch implementation status
-CombatCompletionParser and CombatRunTracker are isolated Java helpers. The
-latter consumes a verified start/end lifetime, counts only local deaths and
-invalidates on uncertain continuity; the supplied final raid level remains
-optional. No live adapter, trusted event-type subscription, capability,
+CombatCompletionParser is an isolated Java helper. No live adapter, trusted event-type subscription, capability,
 screenshot or queue integration is registered. Fixture tests do not certify
 live detection. Keep all combat automation unavailable.
