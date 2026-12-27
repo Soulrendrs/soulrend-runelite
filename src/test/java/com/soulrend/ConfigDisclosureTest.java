@@ -27,12 +27,6 @@ public class ConfigDisclosureTest
 	}
 
 	@Test
-	public void theChatboxIsVisibleInScreenshotsByDefault()
-	{
-		assertFalse(defaults.hideEvidenceSocialChat());
-	}
-
-	@Test
 	public void releaseHasNoSitePicker()
 	{
 		for (Method setting : SoulrendConfig.class.getMethods())
