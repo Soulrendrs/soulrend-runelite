@@ -75,7 +75,7 @@ public class EvidenceChatPrivacyTest {
     }
 
     @Test public void splitMessagesStillInTheFrameAreMasked() {
-        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), false, false, 800, 600);
+        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), false, 800, 600);
         assertEquals(List.of(new Rectangle(8, 378, 204, 19)), masks);
         var frame = new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB);
         var graphics = frame.createGraphics();
@@ -88,21 +88,13 @@ public class EvidenceChatPrivacyTest {
     }
 
     @Test public void nothingIsBlackedOutWhenSplitMessagesWereHidden() {
-        assertEquals(List.of(), EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), false, true, 800, 600));
+        assertEquals(List.of(), EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), true, 800, 600));
     }
 
     @Test public void nothingIsMaskedWithoutSplitPrivateChat() {
         var widgets = chatWithSplitMessage();
         widgets.remove(InterfaceID.PmChat.CONTAINER);
-        assertEquals(List.of(), EvidenceChatPrivacy.masks(client(widgets), false, false, 800, 600));
-    }
-
-    @Test public void hidingChatMasksPlayerMessagesAndKeepsGameMessages() {
-        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), true, false, 800, 600);
-        assertEquals(6, masks.size()); // split message, two chat rows of two cells, typed input
-        assertTrue(masks.stream().noneMatch(mask -> mask.contains(100, 437)));
-        assertTrue(masks.stream().anyMatch(mask -> mask.contains(160, 457)));
-        assertTrue(masks.stream().anyMatch(mask -> mask.contains(160, 477)));
+        assertEquals(List.of(), EvidenceChatPrivacy.masks(client(widgets), false, 800, 600));
     }
 
     @Test public void splitChatDoesNotMaskEmptyParentOrHiddenMessages() {
@@ -118,39 +110,9 @@ public class EvidenceChatPrivacyTest {
         assertTrue(masks.isEmpty());
     }
 
-    @Test public void unrecognizedLayoutsDoNotProduceSelectiveMasks() {
-        Widget[] children = {text(5, 450, 120, "From Player:", false),
-            text(130, 450, 250, "private", false), null, null};
-        Widget area = widget(WidgetType.LAYER, CHAT, "", false, children, null, 0);
-        assertNull(EvidenceChatPrivacy.normalChatMasks(area, id -> null));
-        assertNull(EvidenceChatPrivacy.normalChatMasks(area, id -> row(null)));
-        Widget malformed = widget(WidgetType.LAYER, CHAT, "", false,
-            new Widget[]{children[0]}, null, 0);
-        assertNull(EvidenceChatPrivacy.normalChatMasks(malformed, id -> row(ChatMessageType.PRIVATECHAT)));
-    }
-
-    @Test public void reformattedPrivateLabelIsRedactedEvenWithoutNativeListener() {
-        Widget[] children = {null, text(5, 450, 250, "<col=ff0000>[12:34] To Player: secret</col>", false), null, null};
-        Widget area = widget(WidgetType.LAYER, CHAT, "", false, children, null, 0);
-        var masks = EvidenceChatPrivacy.normalChatMasks(area, id -> row(null));
-        assertEquals(List.of(new Rectangle(3, 448, 254, 19)), masks);
-    }
-
     @Test public void unknownSplitWidgetFailsClosed() {
         Widget split = widget(WidgetType.LAYER, CANVAS, "", false,
             new Widget[]{widget(WidgetType.MODEL, CHAT, "", false, null, null, 0)}, null, 0);
         assertFalse(EvidenceChatPrivacy.splitChildren(split, CANVAS, new ArrayList<>(), 0));
-    }
-
-    @Test public void playerMessageTypesAreRedactedAndGameMessagesAreNot() {
-        for (ChatMessageType type : List.of(ChatMessageType.PRIVATECHAT,
-            ChatMessageType.PRIVATECHATOUT, ChatMessageType.MODPRIVATECHAT)) {
-            assertEquals(type, EvidenceChatPrivacy.rowType(new Object[]{86, -2147483644, "event_opbase", type.getType()}));
-            assertTrue(EvidenceChatPrivacy.redactType(type));
-        }
-        assertFalse(EvidenceChatPrivacy.redactType(ChatMessageType.GAMEMESSAGE));
-        assertTrue(EvidenceChatPrivacy.redactType(ChatMessageType.PUBLICCHAT));
-        assertNull(EvidenceChatPrivacy.rowType(new Object[]{86, 3}));
-        assertNull(EvidenceChatPrivacy.rowType(new Object[]{86, 0, "event_opbase", 99999}));
     }
 }

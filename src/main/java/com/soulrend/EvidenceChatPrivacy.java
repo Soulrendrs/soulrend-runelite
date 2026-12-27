@@ -3,25 +3,18 @@ package com.soulrend;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.IntFunction;
-import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetType;
 
-/** Screenshot-only native chat redaction; no message contents are retained or exported. */
+/** Fallback masks for split private messages that are still in a frame. The chatbox stays visible. */
 final class EvidenceChatPrivacy {
-    private static final int CHILDREN_PER_LINE = 4;
-    // The native ChatBuilder sets script 86 (operation, target, message type)
-    // on player chat rows. RuneLite ChatHistoryPlugin uses the same LINE0/4-child
-    // mapping for Copy to clipboard. Keep the fallback if this layout changes.
-    private static final int CHAT_ROW_OP = 86;
     private static final int MARGIN = 2;
 
     private EvidenceChatPrivacy() {}
 
-    static List<Rectangle> masks(Client client, boolean hideSocial, boolean splitChatAbsent, int width, int height) {
+    static List<Rectangle> masks(Client client, boolean splitChatAbsent, int width, int height) {
         var area = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);
         var input = client.getWidget(InterfaceID.Chatbox.INPUT);
         var prompt = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
@@ -40,22 +33,6 @@ final class EvidenceChatPrivacy {
             // Its parent can span the entire left side of the game.
             else return null;
         }
-        // Only split private messages are hidden unless the player asks to hide the chatbox too.
-        if (!hideSocial) return masks;
-
-        if (visible(area)) {
-            var chatMasks = normalChatMasks(area, client::getWidget);
-            if (chatMasks == null) {
-                if (!addBounds(area, canvas, masks)) return null;
-            } else {
-                for (Rectangle mask : chatMasks) {
-                    var clipped = mask.intersection(canvas);
-                    if (!clipped.isEmpty()) masks.add(clipped);
-                }
-            }
-        }
-        if (visible(input) && !addBounds(input, canvas, masks)) return null;
-        if (visible(prompt) && !addBounds(prompt, canvas, masks)) return null;
         return masks;
     }
 
@@ -85,75 +62,6 @@ final class EvidenceChatPrivacy {
         // Unexpected nested interfaces are not part of the native split-PM layout.
         var nested = widget.getNestedChildren();
         return nested == null || nested.length == 0;
-    }
-
-    static List<Rectangle> normalChatMasks(Widget area, IntFunction<Widget> rowLookup) {
-        Rectangle clip = area.getBounds();
-        if (clip == null || clip.isEmpty()) return null;
-        Widget[] children = area.getChildren(); // sparse array, indices must be preserved
-        if (children == null || children.length % CHILDREN_PER_LINE != 0) return null;
-        if (area.getNestedChildren() != null && area.getNestedChildren().length != 0) return null;
-        var masks = new ArrayList<Rectangle>();
-        for (int i = 0; i < children.length; i += CHILDREN_PER_LINE) {
-            boolean populated = false;
-            for (int j = 0; j < CHILDREN_PER_LINE; j++) {
-                Widget w = children[i + j];
-                if (visible(w) && (hasText(w) || w.getType() == WidgetType.GRAPHIC)) populated = true;
-            }
-            if (!populated) continue;
-            Widget row = rowLookup.apply(InterfaceID.Chatbox.LINE0 + i / CHILDREN_PER_LINE);
-            if (row == null || row.getParentId() != InterfaceID.Chatbox.SCROLLAREA || row.isHidden()) return null;
-            var listener = row.getOnOpListener();
-            ChatMessageType type = rowType(listener);
-            // A malformed native row operation, or an unclassified named message, is
-            // unsafe. A normal unnamed game/system line does not have the player op.
-            if (listener != null && listener.length > 0 && Integer.valueOf(CHAT_ROW_OP).equals(listener[0])
-                && type == null) return null;
-            if (type == null && visible(children[i]) && hasText(children[i])
-                && visible(children[i + 1]) && hasText(children[i + 1])) return null;
-            // A PM may be reformatted by other chat plugins. Native type metadata
-            // remains authoritative; also redact rows with native PM labels if the
-            // listener is missing or replaced. Never use text to unmask a row.
-            boolean privateLabel = false;
-            for (int j = 0; j < CHILDREN_PER_LINE; j++) {
-                Widget w = children[i + j];
-                if (visible(w) && hasText(w) && hasPrivateLabel(w.getText())) privateLabel = true;
-            }
-            if (!privateLabel && !redactType(type)) continue;
-            for (int j = 0; j < CHILDREN_PER_LINE; j++) {
-                Widget w = children[i + j];
-                if (visible(w) && (hasText(w) || w.getType() == WidgetType.GRAPHIC)
-                    && !addBounds(w, clip, masks)) return null;
-            }
-        }
-        return masks;
-    }
-
-    static ChatMessageType rowType(Object[] listener) {
-        if (listener == null || listener.length != 4
-            || !Integer.valueOf(CHAT_ROW_OP).equals(listener[0])
-            || !"event_opbase".equals(listener[2]) || !(listener[3] instanceof Integer)) return null;
-        ChatMessageType type = ChatMessageType.of((Integer) listener[3]);
-        return type == ChatMessageType.UNKNOWN ? null : type;
-    }
-
-    private static boolean hasPrivateLabel(String text) {
-        // Strip presentation tags and an optional timestamp, not message content
-        // from the live client. The value is only inspected locally.
-        String plain = net.runelite.client.util.Text.removeTags(text).trim()
-            .replaceFirst("^\\[?\\d{1,2}:\\d{2}(?::\\d{2})?\\]?\\s*", "");
-        return plain.matches("(?is)^(?:From|To)\\s+[^:]+:.*");
-    }
-
-    static boolean redactType(ChatMessageType type) {
-        return type == ChatMessageType.PRIVATECHAT || type == ChatMessageType.PRIVATECHATOUT
-            || type == ChatMessageType.MODPRIVATECHAT || type == ChatMessageType.PUBLICCHAT || type == ChatMessageType.MODCHAT
-            || type == ChatMessageType.AUTOTYPER || type == ChatMessageType.MODAUTOTYPER
-            || type == ChatMessageType.FRIENDSCHAT || type == ChatMessageType.CLAN_CHAT
-            || type == ChatMessageType.CLAN_GUEST_CHAT || type == ChatMessageType.CLAN_GIM_CHAT
-            || type == ChatMessageType.CLAN_MESSAGE || type == ChatMessageType.CLAN_GUEST_MESSAGE
-            || type == ChatMessageType.CLAN_GIM_MESSAGE || type == ChatMessageType.FRIENDSCHATNOTIFICATION
-            || type == ChatMessageType.LOGINLOGOUTNOTIFICATION;
     }
 
     private static boolean visible(Widget widget) { return widget != null && !widget.isHidden(); }

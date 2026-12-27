@@ -453,9 +453,6 @@ public class SoulrendPlugin extends Plugin {
 	/** How many times a never-configured install has been told where to sign in. See SetupNudge. */
 	static final String CFG_FIRST_RUN_NUDGES = "firstRunNudges";
 
-	/** Left by the version that turned chat hiding on by itself; migrateSettings undoes that. */
-	static final String CFG_SOCIAL_CHAT_DEFAULT = "socialChatHiddenByDefault";
-
 	/** Characters marked "Not my account" on this install (AccountOptOut digests). */
 	static final String CFG_OPTED_OUT_ACCOUNTS = "optedOutAccounts";
 
@@ -853,7 +850,7 @@ public class SoulrendPlugin extends Plugin {
 		return delegate;
 	}
 
-	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES, CFG_SOCIAL_CHAT_DEFAULT);
+	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES);
 	// Per-RSN state keys are stored as "<prefix>:<rsn>".
 	static final List<String> INTERNAL_STATE_PREFIXES = List.of(
 			"vestigeRolls:", "pbSyncState:", "pbImportedFromRuneLite:");
@@ -1790,10 +1787,9 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Bring settings saved by earlier versions in line, before the API client reads them. */
 	void migrateSettings() {
-		// One version switched chat hiding on without asking. Turn it off again once.
-		if (cfgGet(CFG_SOCIAL_CHAT_DEFAULT) != null) {
-			configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "hideEvidenceSocialChat", false);
-			configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, CFG_SOCIAL_CHAT_DEFAULT);
+		// The chat hiding option is gone; the chatbox is always visible in proofs.
+		for (String key : List.of("hideEvidenceSocialChat", "socialChatHiddenByDefault")) {
+			if (cfgGet(key) != null) configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, key);
 		}
 		// The site picker is gone. A token issued by staging must not be sent to production.
 		String server = SoulrendBuild.STAGING_ONLY ? null : cfgGet("server");
@@ -2235,7 +2231,7 @@ public class SoulrendPlugin extends Plugin {
 		// clipping and the subsequent pixel transform.
 		var size = client.getRealDimensions();
 		if (size == null || size.width <= 0 || size.height <= 0) return;
-		var masks = EvidenceChatPrivacy.masks(client, config.hideEvidenceSocialChat(), splitChatAbsent, size.width, size.height);
+		var masks = EvidenceChatPrivacy.masks(client, splitChatAbsent, size.width, size.height);
 		if (masks == null) return;
 		var redacted = EvidenceFramePrivacy.redact((BufferedImage) image, masks, size.width, size.height);
 		if (redacted == null || !execLive()) return;

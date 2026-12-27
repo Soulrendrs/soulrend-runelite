@@ -101,11 +101,6 @@ public interface SoulrendConfig extends Config {
         position = 23, section = "bingoSection")
     default boolean submitInferredDuplicates() { return false; }
 
-	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide chat in proofs",
-		description = "Also black out player messages in the chatbox in automatic screenshots. Game messages stay visible. Split private messages are always hidden.",
-		position = 19, section = "bingoSection")
-	default boolean hideEvidenceSocialChat() { return false; }
-
 	@ConfigItem(
 		keyName = "selfTileBanner",
 		name = "My tile popups",
