@@ -15,3 +15,6 @@ Errors distinguish unauthorized/revoked, unavailable, paused, rate limited, offl
 
 ## Published extension signatures
 See the immutable RuneLite contract commit `b9f097ebbb777902f9d2f9f6ff8f74d355586e62`, package com.soulrend.overhaul. The concrete Java interfaces supersede earlier tentative method descriptions. The HTTP schema remains a proposal for Session 2 review; no HTTP endpoint change is approved here. EventDescriptor exposes typed capability gates; no ranking capability. EventCatalogSource.load is off-thread; EventRenderer.Factory.create and renderer methods on EDT; EventActions.open/requestRegistration and CaptureAdapter.abort remain coordinator-wired. Event-specific action interfaces must be agreed before shared integration.
+
+## Additive Lower the Better fields (2026-12-27)
+requirements.gameplay_state may also be recording_ready or attempts_finished. It is explanatory: the sidebar offers a start button on recording_ready, and the capture endpoints still authorize every attempt. requirements.prize (string, may be empty) and progress.recent_attempts[].scored_gp (own cost, nullable) are optional.

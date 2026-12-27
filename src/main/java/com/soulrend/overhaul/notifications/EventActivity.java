@@ -74,8 +74,8 @@ public final class EventActivity {
     public String statusLabel() {
         switch (status) {
             case LOCAL_PENDING: return "Local pending";
-            case UPLOADED: return "Uploaded — awaiting verification";
-            case CONFIRMED: return "Server confirmed";
+            case UPLOADED: return "Awaiting review";
+            case CONFIRMED: return "Confirmed";
             case REJECTED: return "Rejected";
             default: return "Invalidated";
         }

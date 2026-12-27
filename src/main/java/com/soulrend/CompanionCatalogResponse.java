@@ -12,13 +12,16 @@ final class CompanionCatalogResponse {
         final long number;
         final String status, verification;
         final Long started, ended;
-        Attempt(long number, String status, String verification, Long started, Long ended) {
+        /** The player's own recorded cost; null when unknown or not scored. */
+        final Long gp;
+        Attempt(long number, String status, String verification, Long started, Long ended, Long gp) {
+            this.gp = gp;
             this.number = number; this.status = status; this.verification = verification;
             this.started = started; this.ended = ended;
         }
     }
     enum GameplayState {
-        UNKNOWN("Recording unavailable", "The server has not supplied a gameplay status."),
+        UNKNOWN("Recording unavailable", "The server did not say whether you can play yet. Check the event on the website."),
         EVENT_ENDED("Event closed", "This event is no longer accepting attempts."),
         DIFFERENT_CHARACTER("Different registered character", "Sign in with the RuneScape character registered on the website."),
         PARTICIPATION_SUSPENDED("Participation unavailable", "Contact event staff to review your participation."),
@@ -27,7 +30,10 @@ final class CompanionCatalogResponse {
         AWAITING_KICKOFF("Registration confirmed", "The event will start automatically at its scheduled time."),
         KICKOFF_DELAYED("Kickoff delayed", "The server is waiting for readiness checks. It will retry automatically."),
         ROSTER_MISSING("Roster unavailable", "Your registration is accepted, but this character has no initialized gameplay roster. Contact event staff."),
-        CAPTURE_DISABLED("Recording unavailable", "Your character is on the roster, but live recording is disabled pending verification."),
+        CAPTURE_DISABLED("Recording unavailable", "You're on the roster, but recording is switched off on the server right now."),
+        /** Offers the start button only. The server still authorizes every attempt itself. */
+        RECORDING_READY("Ready to play", "Start an attempt before you head to the boss. It ends by itself when the boss dies."),
+        ATTEMPTS_FINISHED("Attempts finished", "Your attempts or your time are used up. Check the event page for the standings."),
         REGISTRATION_REQUIRED("Registration required", "Register on the event website before kickoff."),
         REGISTRATION_CLOSED("Registration closed", "This character has no accepted registration.");
 
@@ -45,8 +51,10 @@ final class CompanionCatalogResponse {
         final GameplayState gameplay;
         final long challengeMinutes;
         final Long maxAttempts, used, deadline;
+        final String prize, buyIn;
         final List<Attempt> attempts;
-        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, List<Attempt> attempts, GameplayState gameplay) {
+        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, List<Attempt> attempts, GameplayState gameplay, String prize, String buyIn) {
+            this.prize = prize; this.buyIn = buyIn;
             this.gameplay = gameplay;
             this.boss = boss; this.challengeMinutes = challengeMinutes; this.maxAttempts = maxAttempts;
             this.used = used; this.deadline = deadline; this.attempts = List.copyOf(attempts);
@@ -211,7 +219,7 @@ final class CompanionCatalogResponse {
                 if (start == null || end != null && end < start) throw new IllegalArgumentException();
                 if (!"sealed".equals(status) && !"none".equals(verification))
                     throw new IllegalArgumentException();
-                attempts.add(new Attempt(n, status, verification, start, end));
+                attempts.add(new Attempt(n, status, verification, start, end, optionalInteger(a.get("scored_gp"))));
             }
         }
         // This additive field is explanatory only. A malformed future diagnostic
@@ -222,7 +230,8 @@ final class CompanionCatalogResponse {
         } catch (IllegalArgumentException ignored) {
             // Unknown status never grants recording, registration or ranking.
         }
-        return new BudgetDetail(boss, minutes, max, used, deadline, attempts, gameplay);
+        return new BudgetDetail(boss, minutes, max, used, deadline, attempts, gameplay,
+            optionalString(requirements.get("prize"), 100), optionalString(requirements.get("buy_in_amount"), 100));
     }
     private static EventKey eventKey(JsonObject row) {
         // Explicit null, numbers, whitespace, mismatched type/id and noncanonical

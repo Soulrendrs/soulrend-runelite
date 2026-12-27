@@ -69,6 +69,9 @@ public final class CompanionPanelChecks {
             List<EventDescriptor> rows = fixture(); p.showSnapshot(CompanionPanel.State.READY, rows);
             check(contains(p, "Active events") && contains(p, "Upcoming events"), "Groups missing");
             check(!contains(p, "Previous bingo"), "Completed should be collapsed");
+            check(contains(p, "You're in") && contains(p, "Registration open"), "Participation line missing");
+            check("Starts in 2d 3h".equals(CompanionPanel.timing(new EventDescriptor(CLASSIC, "x", EventDescriptor.Phase.UPCOMING,
+                EventDescriptor.Registration.OPEN, EventDescriptor.Eligibility.ELIGIBLE, Set.of(), "", 1_000_000L, null), 1_000_000L - 183_600L)), "Countdown text");
             click(p, "+ Completed events (1)"); check(contains(p, "Previous bingo"), "Completed expand");
             open(p, "Trial by Bingo"); check(r.creates == 1, "Classic renderer not used");
             p.showSnapshot(CompanionPanel.State.READY, fixture()); check(r.updates == 1 && r.disposes == 0, "Refresh recreated renderer");

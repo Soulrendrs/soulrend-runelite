@@ -147,8 +147,8 @@ public class CompanionSidebarFallbackTest {
                 clickTooltip(panel, "View Budget fixture");
                 assertTrue(hasText(panel, "Registration required"));
                 assertTrue(hasText(panel, "Register on Soulrend"));
-                assertTrue(hasText(panel, "Live recording and rankings remain disabled"));
-                assertFalse(hasText(panel, "Open bingo controls"));
+                assertTrue(hasText(panel, "Attempts:"));
+                assertFalse(hasText(panel, "Open bingo board"));
             });
 
             fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
@@ -161,12 +161,50 @@ public class CompanionSidebarFallbackTest {
                 assertTrue(hasText(panel, "View event on website"));
                 clickTooltip(panel, "Back to event list");
                 clickTooltip(panel, "View Classic fixture");
-                assertTrue(hasText(panel, "Open bingo controls"));
+                assertTrue(hasText(panel, "Open bingo board"));
                 assertFalse(hasText(panel, "Kickoff delayed"));
             });
             assertEquals(2, fixture.requests.size());
             assertTrue(fixture.work.isEmpty());
         }
+    }
+
+    @Test public void liveCompetitionOffersTheAttemptButtonOnlyWhenTheServerIsReady() throws Exception {
+        assumeTrue(SoulrendBuild.STAGING_ONLY);
+        try (Fixture fixture = new Fixture()) {
+            var plugin = new SoulrendPlugin();
+            plugin.budgetPilot = new BudgetPilotController(fixture.api, Runnable::run);
+            fixture.sidebar.data.setPlugin(plugin);
+            fixture.companionBody = liveBudgetCatalog("capture_disabled");
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                Container panel = fixture.sidebar.getWrappedPanel();
+                clickTooltip(panel, "View Budget fixture");
+                assertTrue(hasText(panel, "Recording unavailable"));
+                assertFalse(hasText(panel, "Start attempt"));
+                assertTrue(hasText(panel, "#2 · 388,500 GP"));
+                assertTrue(hasText(panel, "Prize: 50,000,000 GP"));
+                assertTrue(hasText(panel, "Boss: Abyssal Sire"));
+            });
+            fixture.companionBody = liveBudgetCatalog("recording_ready");
+            SwingUtilities.invokeAndWait(() -> fixture.scopedRefresh("fixture-token", "Fixture Player"));
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                Container panel = fixture.sidebar.getWrappedPanel();
+                assertTrue(hasText(panel, "Ready to play"));
+                assertTrue(hasText(panel, "Start attempt"));
+                fixture.sidebar.data.setPlugin(null);
+            });
+        }
+    }
+
+    private static String liveBudgetCatalog(String gameplay) {
+        return budgetCatalog("accepted", gameplay, false).replace("\"phase\":\"upcoming\"", "\"phase\":\"active\"")
+            .replace("\"runelite_required\":true", "\"runelite_required\":true,\"boss_key\":\"abyssal_sire\",\"prize\":\"50,000,000 GP\"")
+            .replace("\"ranking_enabled\":false", "\"ranking_enabled\":false,\"progress\":{\"attempts_used\":2,\"max_attempts\":3,"
+                + "\"recent_attempts\":[{\"number\":2,\"status\":\"sealed\",\"verification\":\"pending\","
+                + "\"started_at_epoch\":1798343948,\"ended_at_epoch\":1798344248,\"scored_gp\":388500}]}");
     }
 
     private static String budgetCatalog(String registration, String gameplay, boolean open) {

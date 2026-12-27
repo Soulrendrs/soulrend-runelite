@@ -263,7 +263,7 @@ final class BudgetPilotController {
         pump(current);
     }
 
-    synchronized void abort() { stop("Capture aborted"); }
+    synchronized void abort() { stop("Attempt aborted"); }
 
     private void pump(Run current) {
         if (run != current || current.inFlight) return;

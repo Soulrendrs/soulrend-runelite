@@ -17,6 +17,9 @@ public enum VisualTheme {
         success = new Color(0x82C89A), warning = new Color(0xE9B96B), error = new Color(0xF29A9A);
     public final Color shadow = new Color(0, 0, 0, 65);
 
+    /** Shown in the theme pickers; stored by constant name. */
+    @Override public String toString() { return name().charAt(0) + name().substring(1).toLowerCase(java.util.Locale.ROOT); }
+
     VisualTheme(int background, int surface, int raised, int border, int gold, int purple) {
         this.background = new Color(background);
         this.surface = new Color(surface);
