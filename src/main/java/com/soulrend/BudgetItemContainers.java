@@ -24,7 +24,13 @@ final class BudgetItemContainers {
         var items = counts(client, InventoryID.INV);
         var worn = counts(client, InventoryID.WORN);
         worn.forEach((id, count) -> items.merge(id, count, Math::addExact));
-        value.update(items, worn, false);
+        value.update(items, worn, false, id -> name(client, id));
+    }
+
+    /** Game thread. A noted item cannot be drunk or used up, so it has no name to count doses by. */
+    static String name(Client client, int id) {
+        var item = client.getItemDefinition(id);
+        return item == null || item.getNote() != -1 ? null : item.getName();
     }
 
     private static Map<Integer, Integer> counts(Client client, int containerId) {

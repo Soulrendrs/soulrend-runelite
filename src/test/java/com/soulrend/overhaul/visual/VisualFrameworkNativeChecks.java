@@ -43,14 +43,6 @@ public final class VisualFrameworkNativeChecks {
                             active.setVisible(false);
                             check(!motion.running() && value[0] == 1, "hidden transition settles");
                         } finally { motion.close(); }
-                        EffectPanel effect = new EffectPanel(theme, VisualMotion.Profile.ENHANCED, false);
-                        stack.add(effect); frame.validate();
-                        try {
-                            effect.play(EffectPanel.Effect.TROPHY);
-                            check(effect.running(), "effect started");
-                            effect.configure(VisualMotion.Profile.BALANCED, true);
-                            check(!effect.running(), "effect reduced motion");
-                        } finally { effect.close(); }
                     } finally { frame.dispose(); }
                 }
             }

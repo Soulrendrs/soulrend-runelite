@@ -1,5 +1,7 @@
 # Overhaul status — 2026-12-14
 
+> 2026-12-27: `EventCatalogSource` and `CaptureAdapter` never got a caller and were removed.
+
 Coordinator owns overhaul/integration in both repositories. Raw baselines:
 - RuneLite d081b7ed83e45a9a4e7ca692dac720114385fbf7 (draft/lower-the-better #110).
 - Website 3a38a8de19fcd391a39306965b828502d90e913b (claude/staging-combo-ltb). Compared with #1007 head d97682c0b9fb3a250ff79ec04ae583245467a9ac: diverged 25 ahead/1 behind; missing change is one wording fix in templates/lower_the_better/manage.html. Do not merge the entire draft again. This is source baseline, not verified deployed SHA.

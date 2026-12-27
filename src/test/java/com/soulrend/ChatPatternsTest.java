@@ -57,8 +57,8 @@ public class ChatPatternsTest
 	@Test
 	public void bundledHintsAndRealWordingAreRequired() {
 		assertFalse(ChatPatterns.mayMatch("drop.personal", "Nisbro got loot: Twisted bow (Olm)"));
-		assertNull(ChatPatterns.find("kc.count", "Your Vorkath tally is now 5"));
-		assertNotNull(ChatPatterns.find("kc.count", "Your Vorkath kill count is: 5."));
+		assertNull(ChatPatterns.find("kc.deep_delves", "Deep delves done: 5"));
+		assertNotNull(ChatPatterns.find("kc.deep_delves", "Deep delves completed: 5"));
 	}
 
 	@Test

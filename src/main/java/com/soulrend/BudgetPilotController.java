@@ -230,7 +230,7 @@ final class BudgetPilotController {
             var sample = BudgetItemContainers.capture(client, current.capture);
             if (current.value != null) {
                 try {
-                    current.value.update(sample.holdings, sample.worn, true);
+                    current.value.update(sample.holdings, sample.worn, true, id -> BudgetItemContainers.name(client, id));
                     describe(current.value);
                 } catch (RuntimeException ex) { current.value = null; detail = ""; }
             }

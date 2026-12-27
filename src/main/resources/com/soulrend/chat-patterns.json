@@ -2,46 +2,6 @@
   "version": 1,
   "patterns": [
     {
-      "key": "kc.count",
-      "description": "Boss/raid/activity count line. Drives kill-count tiles, KC on drop posts, timed-clear identity, guaranteed awards (Fire/Infernal cape).",
-      "types": [
-        "GAMEMESSAGE",
-        "SPAM",
-        "MESBOX",
-        "FRIENDSCHATNOTIFICATION"
-      ],
-      "input": "plain",
-      "match": "find",
-      "regex": "Your (?:completed |subdued )?(?<name>.+?) (?:kill |completion |success |chest |harvest |lap |Total Ticket )?count is: (?<count>[\\d,]+)",
-      "groups": [
-        "name",
-        "count"
-      ],
-      "samples": [
-        {
-          "line": "Your Duke Sucellus kill count is: 7.",
-          "expect": {
-            "name": "Duke Sucellus",
-            "count": "7"
-          }
-        },
-        {
-          "line": "Your completed Chambers of Xeric count is: 306.",
-          "expect": {
-            "name": "Chambers of Xeric",
-            "count": "306"
-          }
-        },
-        {
-          "line": "Your Gauntlet completion count is: 45.",
-          "expect": {
-            "name": "Gauntlet",
-            "count": "45"
-          }
-        }
-      ]
-    },
-    {
       "key": "sepulchre.floor",
       "description": "Hallowed Sepulchre floor clear. Credits that floor and the any-floor target.",
       "types": [

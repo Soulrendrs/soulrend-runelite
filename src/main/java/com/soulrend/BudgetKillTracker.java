@@ -3,8 +3,6 @@ package com.soulrend;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Pairs a boss death with its kill-count game message for one Lower the Better attempt.
@@ -13,8 +11,6 @@ import java.util.regex.Pattern;
  */
 final class BudgetKillTracker {
     static final int WINDOW_TICKS = 5;
-    private static final Pattern KILL_COUNT = Pattern.compile(
-        "^Your (.+?) kill count is: ([0-9]{1,10}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,3})\\.?$");
 
     private final Set<Integer> npcIds = new HashSet<>();
     private final String label;
@@ -47,21 +43,16 @@ final class BudgetKillTracker {
 
     void chat(String message, int tick) {
         if (message == null || tick < 0 || label.isEmpty() || ambiguous || confirmed()) return;
-        Matcher matcher = KILL_COUNT.matcher(message.trim());
-        if (!matcher.matches() || !label.equalsIgnoreCase(matcher.group(1).trim())) return;
-        try {
-            int value = Integer.parseInt(matcher.group(2).replace(",", ""));
-            if (value <= 0) return;
-            if (died()) {
-                if (withinWindow(tick)) accept(value);
-                return;
-            }
-            recent.merge(tick, value, (first, second) -> first.equals(second) ? first : 0);
-            long oldest = (long) recent.lastKey() - WINDOW_TICKS;
-            recent.entrySet().removeIf(entry -> entry.getKey() < oldest);
-        } catch (NumberFormatException ignored) {
-            // Out of range: never confirms a kill.
+        KillCountLine line = KillCountLine.exact(message.trim());
+        // An unreadable number is a count of 0, which never confirms a kill.
+        if (line == null || !line.kill || line.count <= 0 || !label.equalsIgnoreCase(line.name)) return;
+        if (died()) {
+            if (withinWindow(tick)) accept(line.count);
+            return;
         }
+        recent.merge(tick, line.count, (first, second) -> first.equals(second) ? first : 0);
+        long oldest = (long) recent.lastKey() - WINDOW_TICKS;
+        recent.entrySet().removeIf(entry -> entry.getKey() < oldest);
     }
 
     private boolean withinWindow(int tick) {

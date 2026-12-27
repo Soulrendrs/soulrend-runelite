@@ -24,7 +24,7 @@ public final class CompanionPanel extends JPanel {
         RATE_LIMITED("Refresh temporarily limited", "Wait before requesting another refresh."),
         EXPIRED("Session expired", "Press Account, sign out and connect again."),
         PAUSED("Character paused", "Check your account controls."),
-        INCOMPATIBLE("Plugin version incompatible", "Update through your approved plugin channel.");
+        INCOMPATIBLE("Event list unavailable", "This plugin version and the website can't share the event list. Your bingo board still works.");
         final String title, message;
         State(String title, String message) { this.title = title; this.message = message; }
         /** Short text for the connection line. */
@@ -42,7 +42,7 @@ public final class CompanionPanel extends JPanel {
     private final JLabel character, website;
     private final JScrollPane scroll;
     private final JLabel connection;
-    private final JButton inbox, refresh;
+    private final JButton inbox, refresh, accountButton;
     private final JPanel tabs = new JPanel(new GridLayout(1, 3, 3, 0));
     private final Map<EventKey, EventDescriptor> rows = new LinkedHashMap<>();
     private final Map<EventKey, Long> pending = new HashMap<>();
@@ -57,6 +57,12 @@ public final class CompanionPanel extends JPanel {
     private boolean completedExpanded, visible = true, disposed;
     private long identityGeneration, viewGeneration, attemptSequence;
     private int listScroll, detailScroll;
+    /** A coordinator-owned view shown in place of the tab body, such as a board or the inbox. */
+    private JComponent page;
+    private Runnable pageClosed;
+    private boolean lobby;
+    private String incompatibleLabel;
+    private Runnable incompatibleAction;
 
     public CompanionPanel(EventActions actions, EventRendererRegistry registry, JComponent activity,
                           JComponent profile, Runnable onRefresh, Runnable onInbox, Runnable onSettings,
@@ -95,7 +101,8 @@ public final class CompanionPanel extends JPanel {
         website = label("", MUTED); website.setVisible(false);
         JPanel identity = column(SURFACE);
         identity.add(character); identity.add(website); identity.add(connection);
-        account.add(row(identity, button("Account", "Manage account", onAccount)));
+        accountButton = button("Account", "Manage account", onAccount);
+        account.add(row(identity, accountButton));
         header.add(account);
         tabs.setOpaque(false); tabs.setAlignmentX(LEFT_ALIGNMENT);
         for (String name : List.of("Events", "Activity", "Profile")) tabs.add(button(name, name, () -> navigate(name)));
@@ -176,21 +183,52 @@ public final class CompanionPanel extends JPanel {
     public void clearIdentity() {
         edt(); if (disposed) return;
         identityGeneration++; rows.clear(); pending.clear(); awaitingStatus.clear(); retryBlocked.clear(); feedback.clear(); selected = null;
-        listScroll = 0; detailScroll = 0; completedExpanded = false; state = State.LOADING; tab = "Events";
+        listScroll = 0; detailScroll = 0; completedExpanded = false; state = State.LOADING; tab = "Events"; page = null; pageClosed = null;
         updateAccount(null, null, null, "Disconnected", 0); render();
     }
-    private void navigate(String next) { if (disposed || next.equals(tab)) return; saveScroll(); tab = next; render(); }
+    public JButton accountButton() { return accountButton; }
+    /** The action offered when the server cannot list events for this plugin version. */
+    public void onIncompatible(String label, Runnable action) { incompatibleLabel = label; incompatibleAction = action; }
+    /** Show a view under the same header until the player goes back or picks a tab. Snapshots leave it alone. */
+    public void showPage(JComponent next, Runnable onClosed) {
+        edt(); if (disposed || lobby) return;
+        saveScroll(); page = Objects.requireNonNull(next); pageClosed = Objects.requireNonNull(onClosed);
+        JPanel back = new JPanel(new BorderLayout()); back.setOpaque(false); back.setBorder(new EmptyBorder(0, 0, 6, 0));
+        back.add(button("‹ Back", "Back to " + tab.toLowerCase(Locale.ROOT), this::closePage), BorderLayout.WEST);
+        body.removeAll(); body.add(back, BorderLayout.NORTH); body.add(page, BorderLayout.CENTER);
+        render(); body.revalidate(); body.repaint();
+    }
+    public void closePage() {
+        edt(); if (disposed || page == null || lobby) return;
+        Runnable closed = pageClosed;
+        page = null; pageClosed = null;
+        render(); closed.run();
+    }
+    /** Before anyone is signed in there are no events or account to show, only the way in. */
+    public void showLobby(JComponent signIn) {
+        edt(); if (disposed) return;
+        lobby = true; page = Objects.requireNonNull(signIn); pageClosed = null;
+        account.setVisible(false); tabs.setVisible(false);
+        body.removeAll(); body.add(page, BorderLayout.CENTER);
+        render(); body.revalidate(); body.repaint();
+    }
+    private void navigate(String next) {
+        if (disposed || lobby || page == null && next.equals(tab)) return;
+        saveScroll(); tab = next;
+        if (page != null) closePage(); else render();
+    }
     private void saveScroll() {
-        if (!"Events".equals(tab) || state != State.READY) return;
+        if (page != null || !"Events".equals(tab) || state != State.READY) return;
         if (selected == null) listScroll = scroll.getVerticalScrollBar().getValue();
         else detailScroll = scroll.getVerticalScrollBar().getValue();
     }
     private void render() {
         long generation = ++viewGeneration;
-        refresh.setEnabled(state != State.LOADING);
+        refresh.setEnabled(state != State.LOADING || page != null);
         for (Component component : tabs.getComponents()) if (component instanceof JButton) {
             JButton b = (JButton) component; b.setSelected(b.getText().equals(tab));
         }
+        if (page != null) return;
         EventDescriptor detail = state == State.READY && "Events".equals(tab) ? rows.get(selected) : null;
         if (renderer != null && (detail == null || !detail.key().equals(renderedDescriptor.key()) || !registry.find(detail).isPresent())) releaseRenderer();
         body.removeAll(); list.removeAll();
@@ -212,7 +250,12 @@ public final class CompanionPanel extends JPanel {
             if (!disposed && generation == viewGeneration && "Events".equals(tab)) scroll.getVerticalScrollBar().setValue(selected == null ? listScroll : detailScroll);
         });
     }
-    private void addState(State value) { list.add(card(value.title, value.message)); }
+    private void addState(State value) {
+        JPanel card = card(value.title, value.message); list.add(card);
+        if (value == State.INCOMPATIBLE && incompatibleAction != null) {
+            card.add(Box.createVerticalStrut(6)); card.add(wide(incompatibleLabel, incompatibleLabel, incompatibleAction));
+        }
+    }
     private void group(String title, EventDescriptor.Phase phase, boolean expanded) {
         List<EventDescriptor> events = new ArrayList<>();
         for (EventDescriptor row : rows.values()) if (row.phase() == phase) events.add(row);

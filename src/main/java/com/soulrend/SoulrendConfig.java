@@ -39,11 +39,6 @@ public interface SoulrendConfig extends Config {
 		return "";
 	}
 
-	@ConfigItem(keyName = "companionPreview", name = "Event companion preview", position = 3,
-        hidden = !SoulrendBuild.STAGING_ONLY,
-        description = "Show the unified read-only event catalog in the isolated development build. Turn off to use legacy bingo controls.")
-    default boolean companionPreview() { return SoulrendBuild.STAGING_ONLY; }
-
     @ConfigItem(keyName = "companionTheme", name = "Companion theme", position = 4,
         hidden = !SoulrendBuild.STAGING_ONLY, description = "Colour palette for the event companion.")
     default com.soulrend.overhaul.visual.VisualTheme companionTheme() {

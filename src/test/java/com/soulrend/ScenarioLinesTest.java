@@ -46,6 +46,7 @@ public class ScenarioLinesTest
 				}
 				String line = step.getAsJsonObject("chat").get("message").getAsString();
 				boolean read = catalogReads(line)
+					|| KillCountLine.find(SoulrendPlugin.stripChatTags(line)) != null
 					// The clan's pet broadcast is read by a pattern in SoulrendPlugin, not the catalog.
 					|| SoulrendPlugin.CLAN_PET_BROADCAST_PATTERN.matcher(SoulrendPlugin.stripChatTags(line)).matches()
 					|| TimedClearParser.parseDurationSeconds(SoulrendPlugin.stripChatTags(line).toLowerCase()) != null
@@ -75,7 +76,7 @@ public class ScenarioLinesTest
 	@Test
 	public void kcLinesCaptureTheBossAndCount() throws Exception
 	{
-		assertKc("boss-pet", Map.of("kc", "1,999"), "Scurrius", "1,999");
+		assertKc("boss-pet", Map.of("kc", "1,999"), "Scurrius", "1999");
 		assertKc("cox-raid", Map.of(), "Chambers of Xeric", "125");
 		assertKc("agility-lap", Map.of(), "Seers' Village Rooftop", "1234");
 		assertKc("boss-kc", Map.of("boss", "Phantom Muspah"), "Phantom Muspah", "10");
@@ -112,17 +113,16 @@ public class ScenarioLinesTest
 			if ("chat".equals(Scenario.kindOf(step)))
 			{
 				String l = step.getAsJsonObject("chat").get("message").getAsString();
-				if (ChatPatterns.find("kc.count", l) != null)
+				if (KillCountLine.find(l) != null)
 				{
 					line = l;
 				}
 			}
 		}
 		assertNotNull(scenario + " has no KC line", line);
-		Matcher m = ChatPatterns.find("kc.count", line);
-		assertNotNull(m);
-		assertEquals(boss, m.group("name").trim());
-		assertEquals(kc, m.group("count"));
+		KillCountLine count = KillCountLine.find(line);
+		assertEquals(boss, count.name);
+		assertEquals(kc, String.valueOf(count.count));
 	}
 
 	private static String firstChat(String scenario, Map<String, String> args) throws Exception

@@ -97,22 +97,9 @@ public class ActivityStoreTest {
         assertNull(store.poll(scope));
     }
 
-    @Test public void soundGatesAndReducedMotionPaint() throws Exception {
+    @Test public void panelAcceptsAnUpdateAndDisposes() throws Exception {
         EventActivity a = item(BINGO, "completion", EventActivity.Kind.OBJECTIVE_COMPLETED, EventActivity.Status.CONFIRMED);
-        EnumSet<FeedbackSounds.Cue> all = EnumSet.allOf(FeedbackSounds.Cue.class);
-        assertEquals(FeedbackSounds.Cue.OBJECTIVE_COMPLETE, FeedbackSounds.select(a, false, false, true, 25, all));
-        assertNull(FeedbackSounds.select(a, true, false, true, 25, all));
-        assertNull(FeedbackSounds.select(a, false, true, true, 25, all));
-        assertNull(FeedbackSounds.select(a, false, false, false, 25, all));
-        assertNull(FeedbackSounds.select(a, false, false, true, 0, all));
         SwingUtilities.invokeAndWait(() -> {
-            FeedbackCard card = new FeedbackCard(a, null);
-            card.setSize(200, 104);
-            card.frame(0, true);
-            BufferedImage image = new BufferedImage(200, 104, BufferedImage.TYPE_INT_ARGB);
-            java.awt.Graphics2D g = image.createGraphics();
-            try { card.paint(g); } finally { g.dispose(); }
-            assertNotEquals(0, image.getRGB(100, 40) >>> 24);
             ActivityPanel panel = new ActivityPanel();
             panel.update(Collections.singletonList(a));
             panel.dispose();

@@ -18,7 +18,6 @@ public final class VisualFrameworkChecks {
     public static void main(String[] args) throws Exception {
         assertions = 0;
         SwingUtilities.invokeAndWait(VisualFrameworkChecks::swing);
-        artwork();
         System.out.println("PASS: " + assertions + " visual framework assertions");
     }
     private static void swing() {
@@ -73,12 +72,6 @@ public final class VisualFrameworkChecks {
         check(!hidden.running(), "hidden timer");
         hidden.close();
         VisualMotion staticMotion = new VisualMotion(surface, VisualMotion.Profile.PERFORMANCE, false);
-        JProgressBar progress = new JProgressBar(0, 100);
-        AnimatedValues.progress(staticMotion, progress, 87);
-        check(progress.getValue() == 87 && !staticMotion.running(), "instant progress");
-        JLabel number = new JLabel();
-        AnimatedValues.number(staticMotion, number, 0, Long.MAX_VALUE);
-        check(number.getText().equals(Long.toString(Long.MAX_VALUE)), "exact numeric endpoint");
         staticMotion.close();
         VisualMotion failed = new VisualMotion(surface, VisualMotion.Profile.ENHANCED, false, clock::get);
         try { failed.play(t -> { throw new IllegalStateException("fixture"); }); throw new AssertionError("callback not thrown"); }
@@ -91,34 +84,5 @@ public final class VisualFrameworkChecks {
         reveal.showContent(false);
         check(!reveal.isVisible() && !reveal.running(), "collapsed static");
         reveal.close();
-    }
-    private static void artwork() throws Exception {
-        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ImageIO.write(image, "png", out);
-        byte[] png = out.toByteArray();
-        ArtworkCache cache = new ArtworkCache(2, 2 * 64 * 64 * 4);
-        long g = cache.generation();
-        check(cache.decodeAndPut(g, "a", png) != null, "decode");
-        cache.decodeAndPut(g, "b", png);
-        cache.get("a");
-        cache.decodeAndPut(g, "c", png);
-        check(cache.get("b") == null && cache.get("a") != null && cache.size() == 2, "LRU");
-        check(cache.bytes() <= 2 * 64 * 64 * 4, "bytes");
-        check(cache.decodeAndPut(g, "bad", new byte[]{1,2}) == null, "bad bytes");
-        check(cache.decodeAndPut(g, "failed-fetch", null) == null, "failed fetch");
-        BufferedImage large = new BufferedImage(1024, 512, BufferedImage.TYPE_INT_RGB);
-        out.reset(); ImageIO.write(large, "png", out);
-        BufferedImage scaled = cache.decodeAndPut(g, "large", out.toByteArray());
-        check(scaled != null && scaled.getWidth() == 512 && scaled.getHeight() == 256, "downscale");
-        check(cache.get("large") == null && cache.size() == 2, "image exceeds cache budget");
-        out.reset(); ImageIO.write(new BufferedImage(2049, 1, BufferedImage.TYPE_INT_RGB), "png", out);
-        check(cache.decodeAndPut(g, "wide", out.toByteArray()) == null, "dimension bound");
-        check(cache.decodeAndPut(g, "oversize", new byte[ArtworkCache.MAX_INPUT_BYTES + 1]) == null, "oversize");
-        cache.clear();
-        check(cache.size() == 0 && cache.bytes() == 0, "clear");
-        check(cache.decodeAndPut(g, "stale", png) == null, "stale");
-        cache.close();
-        check(cache.decodeAndPut(cache.generation(), "closed", png) == null, "closed");
     }
 }

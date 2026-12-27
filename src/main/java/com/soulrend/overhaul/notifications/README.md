@@ -1,5 +1,7 @@
 # Session 6 handoff — isolated notification components
 
+> 2026-12-27: `FeedbackCard` and `FeedbackSounds` never got a caller and were removed; mentions below are history.
+
 Coordinator baseline b9f097ebbb777902f9d2f9f6ff8f74d355586e62; raw d081b7ed83e45a9a4e7ca692dac720114385fbf7. Branch ownership per docs/overhaul/ownership.md. No legacy files edited.
 
 ## Integration requests (not implemented)

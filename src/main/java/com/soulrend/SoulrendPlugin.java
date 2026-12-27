@@ -147,12 +147,6 @@ public class SoulrendPlugin extends Plugin {
 
 	final SessionGains sessionGains = new SessionGains();
 
-	// The counter word varies by activity ("kill", "completion" for the Gauntlet, "chest" for
-	// Barrows, "success" for Zalcano, "harvest" for Herbiboar, "lap" for agility courses, and
-	// "Total Ticket" for the Brimhaven Agility Arena) and Wintertodt prefixes "subdued" — all must
-	// be kept OUT of the captured boss name or it never matches a stat rule.
-	// Package-private for KillCountLineTest.
-	// → chat-patterns.json "kc.count" (ChatPatterns).
 	// The Doom of Mokhaiotl has no "Your <X> kill count is" line either. Its hiscores count is deep
 	// delves (delve 9+) completed, which the game announces after each one as
 	//   "Deep delves completed: 893"
@@ -874,10 +868,6 @@ public class SoulrendPlugin extends Plugin {
             if (sidebarPanel != null) invokeLater(sidebarPanel::companionPreferencesChanged);
             return;
         }
-        if ("companionPreview".equals(key)) {
-            if (sidebarPanel != null) invokeLater(() -> sidebarPanel.refresh(true));
-            return;
-        }
 		if ("playerToken".equals(key) || "automaticEvidence".equals(key) || EvidenceConsent.KEY.equals(key)) {
             pendingPet = null;
             npcKillEvidenceSignals.clear();
@@ -1556,15 +1546,8 @@ public class SoulrendPlugin extends Plugin {
 		// allows the same type for exactly this reason.
 		if (!PARSED_CHAT.contains(ct)) return;
 		// Absolute boss count observations are local session statistics; WOM is authoritative.
-		var kcMatcher = find("kc.count", plain);
-		if (kcMatcher != null) {
-			try {
-				var kcName = kcMatcher.group("name").trim();
-				int kc = Integer.parseInt(kcMatcher.group("count").replace(",", ""));
-				observeBossCount(kcName, kc);
-			} catch (NumberFormatException ignored) {
-			}
-		}
+		var killCount = KillCountLine.find(plain);
+		if (killCount != null && killCount.count > 0) observeBossCount(killCount.name, killCount.count);
 		var delveMatcher = find("kc.deep_delves", plain);
 		if (delveMatcher != null) {
 			try {

@@ -17,15 +17,11 @@ import static org.junit.Assert.assertTrue;
  */
 public class KillCountLineTest
 {
-	/** Runs a line through the plugin's KC parse: [bossName, count], or null when it doesn't match. */
+	/** Runs a line through the session-statistics KC parse: [bossName, count], or null when it doesn't match. */
 	private static String[] parse(String line)
 	{
-		Matcher m = TestPatterns.get("kc.count").matcher(line);
-		if (!m.find())
-		{
-			return null;
-		}
-		return new String[]{m.group(1).trim(), m.group(2)};
+		KillCountLine found = KillCountLine.find(line);
+		return found == null ? null : new String[]{found.name, String.valueOf(found.count)};
 	}
 
 	@Test
@@ -97,7 +93,7 @@ public class KillCountLineTest
 	{
 		String[] r = parse("Your Zulrah kill count is: 1,250.");
 		assertEquals("Zulrah", r[0]);
-		assertEquals("1,250", r[1]);
+		assertEquals("1250", r[1]);
 	}
 
 	/**
@@ -118,7 +114,7 @@ public class KillCountLineTest
 	{
 		String[] r = parse("Your Seers' Village Rooftop lap count is: 1,234.");
 		assertEquals("Seers' Village Rooftop", r[0]);
-		assertEquals("1,234", r[1]);
+		assertEquals("1234", r[1]);
 	}
 
 	/** The Colossal Wyrm courses parenthesise their tier — the brackets are part of the name. */
@@ -164,6 +160,30 @@ public class KillCountLineTest
 		assertFalse(p.matcher("Deep delves completed: 893").find());
 		assertFalse(TestPatterns.get("kc.deep_delves").matcher("Delve level: 3 duration: 1:12. Personal best: 0:58").find());
 		assertNull(parse("Delve level: 3 duration: 1:12. Personal best: 0:58"));
+	}
+
+	/** Evidence reads whole lines only, and only the kill, completion and raid wordings. */
+	@Test
+	public void exactReadingIsStricterThanFinding()
+	{
+		KillCountLine kill = KillCountLine.exact("Your Sarachnis kill count is: 1,250.");
+		assertEquals("Sarachnis", kill.name);
+		assertEquals(1250, kill.count);
+		assertTrue(kill.kill);
+		KillCountLine raid = KillCountLine.exact("Your completed Chambers of Xeric count is: 306");
+		assertEquals("Chambers of Xeric", raid.name);
+		assertFalse(raid.kill);
+		assertFalse(KillCountLine.exact("Your Gauntlet completion count is: 45.").kill);
+		for (String line : new String[]{"Player: Your Sarachnis kill count is: 5.", "Your Sarachnis kill count is: 5. gz",
+			"Your Barrows chest count is: 5.", "Your subdued Wintertodt count is: 5."})
+			assertNull(line, KillCountLine.exact(line));
+	}
+
+	@Test
+	public void unreadableNumbersNeverCount()
+	{
+		for (String digits : new String[]{"0", "007", "1,2", "12,34", ",", "9999999999"})
+			assertEquals(digits, 0, KillCountLine.exact("Your Sarachnis kill count is: " + digits + ".").count);
 	}
 
 	@Test
