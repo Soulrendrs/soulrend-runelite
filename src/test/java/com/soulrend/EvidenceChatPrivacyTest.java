@@ -74,8 +74,8 @@ public class EvidenceChatPrivacyTest {
         return widgets;
     }
 
-    @Test public void onlySplitPrivateMessagesAreMaskedByDefault() {
-        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), false, 800, 600);
+    @Test public void splitMessagesStillInTheFrameAreMasked() {
+        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), false, false, 800, 600);
         assertEquals(List.of(new Rectangle(8, 378, 204, 19)), masks);
         var frame = new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB);
         var graphics = frame.createGraphics();
@@ -87,14 +87,18 @@ public class EvidenceChatPrivacyTest {
         for (int y : new int[]{435, 455, 475, 565}) assertEquals(Color.WHITE.getRGB(), copy.getRGB(160, y));
     }
 
+    @Test public void nothingIsBlackedOutWhenSplitMessagesWereHidden() {
+        assertEquals(List.of(), EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), false, true, 800, 600));
+    }
+
     @Test public void nothingIsMaskedWithoutSplitPrivateChat() {
         var widgets = chatWithSplitMessage();
         widgets.remove(InterfaceID.PmChat.CONTAINER);
-        assertEquals(List.of(), EvidenceChatPrivacy.masks(client(widgets), false, 800, 600));
+        assertEquals(List.of(), EvidenceChatPrivacy.masks(client(widgets), false, false, 800, 600));
     }
 
     @Test public void hidingChatMasksPlayerMessagesAndKeepsGameMessages() {
-        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), true, 800, 600);
+        var masks = EvidenceChatPrivacy.masks(client(chatWithSplitMessage()), true, false, 800, 600);
         assertEquals(6, masks.size()); // split message, two chat rows of two cells, typed input
         assertTrue(masks.stream().noneMatch(mask -> mask.contains(100, 437)));
         assertTrue(masks.stream().anyMatch(mask -> mask.contains(160, 457)));

@@ -2190,30 +2190,57 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-	/** Capture and redact the same rendered frame without modifying live widgets. */
+	private static final long SPLIT_CHAT_RESTORE_NANOS = TimeUnit.SECONDS.toNanos(1);
+	private final SplitChatHider splitChatHider = new SplitChatHider();
+
+	/** Capture the next rendered frame, with split private messages off the screen for just that frame. */
 	void onEvidenceFrame(Consumer<BufferedImage> work) {
 		clientThread.invoke(() -> {
 			if (!execLive() || drawManager == null) return;
+			var splitChat = splitChatHider.hide(client);
+			// Every-frame listeners run before all next-frame ones, so another plugin's
+			// screenshot of the same frame cannot restore the messages before this check.
+			Runnable frameDrawn = splitChat::frameDrawn;
+			drawManager.registerEveryFrameListener(frameDrawn);
+			Runnable restore = () -> {
+				drawManager.unregisterEveryFrameListener(frameDrawn);
+				splitChat.release();
+			};
+			// RuneLite drops the frame listener if it cannot read the image. Bring the messages back anyway.
+			long started = System.nanoTime();
+			clientThread.invokeLater(() -> {
+				if (!splitChat.released() && System.nanoTime() - started < SPLIT_CHAT_RESTORE_NANOS) return false;
+				restore.run();
+				return true;
+			});
 			drawManager.requestNextFrameListener(image -> {
-				if (!execLive() || !(image instanceof BufferedImage) || !client.isClientThread()) return;
-				if (client.getGameState() != GameState.LOGGED_IN) return;
-				// Resolve widget bounds at draw completion, not when the request was queued.
-				// Chat, scroll position and window size can change before the rendered frame.
-				var pin = client.getWidget(InterfaceID.BankpinKeypad.UNIVERSE);
-				if (pin != null && !pin.isHidden()) return;
-				// Widget coordinates are in the unstretched render space; DrawManager's
-				// image can be stretched and/or HiDPI. Use one logical size for both
-				// clipping and the subsequent pixel transform.
-				var size = client.getRealDimensions();
-				if (size == null || size.width <= 0 || size.height <= 0) return;
-				var masks = EvidenceChatPrivacy.masks(client, config.hideEvidenceSocialChat(), size.width, size.height);
-				if (masks == null) return;
-				var redacted = EvidenceFramePrivacy.redact((BufferedImage) image, masks, size.width, size.height);
-				if (redacted == null || !execLive()) return;
-				try { executor.submit(() -> work.accept(redacted)); }
-				catch (RejectedExecutionException ignored) { }
+				try {
+					acceptEvidenceFrame(image, splitChat.absentFromFrame(), work);
+				} finally {
+					restore.run();
+				}
 			});
 		});
+	}
+
+	private void acceptEvidenceFrame(Image image, boolean splitChatAbsent, Consumer<BufferedImage> work) {
+		if (!execLive() || !(image instanceof BufferedImage) || !client.isClientThread()) return;
+		if (client.getGameState() != GameState.LOGGED_IN) return;
+		// Resolve widget bounds at draw completion, not when the request was queued.
+		// Chat, scroll position and window size can change before the rendered frame.
+		var pin = client.getWidget(InterfaceID.BankpinKeypad.UNIVERSE);
+		if (pin != null && !pin.isHidden()) return;
+		// Widget coordinates are in the unstretched render space; DrawManager's
+		// image can be stretched and/or HiDPI. Use one logical size for both
+		// clipping and the subsequent pixel transform.
+		var size = client.getRealDimensions();
+		if (size == null || size.width <= 0 || size.height <= 0) return;
+		var masks = EvidenceChatPrivacy.masks(client, config.hideEvidenceSocialChat(), splitChatAbsent, size.width, size.height);
+		if (masks == null) return;
+		var redacted = EvidenceFramePrivacy.redact((BufferedImage) image, masks, size.width, size.height);
+		if (redacted == null || !execLive()) return;
+		try { executor.submit(() -> work.accept(redacted)); }
+		catch (RejectedExecutionException ignored) { }
 	}
 
 	/** Wider than this (a big or HiDPI window), a proof is scaled down: the stamp and the detail read the same. */

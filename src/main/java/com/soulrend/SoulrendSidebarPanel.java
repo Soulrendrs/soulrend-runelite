@@ -532,7 +532,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		String token = api.playerToken;
 		Object[] options = {"Enable", "Cancel", "Disable screenshots"};
 		String message = "Sends bingo screenshots, activity and your IP address to " + SoulrendBuild.SITE_HOST + ", "
-			+ "a third-party server not controlled or verified by RuneLite. Your chatbox is visible in them, including private messages in it. Split private messages are blacked out.";
+			+ "a third-party server not controlled or verified by RuneLite. Your chatbox is visible in them, including private messages in it. Split private messages are hidden.";
 		int choice = showOptionDialog(companionSession == null ? this : companionSession.component(), message,
 			connecting ? "Connect to Soulrend" : "Automatic evidence",
 			DEFAULT_OPTION, PLAIN_MESSAGE, null, options, options[1]);

@@ -10,7 +10,7 @@ public interface SoulrendConfig extends Config {
 
 	@ConfigItem(keyName = "automaticEvidence", name = "Automatic bingo evidence", section = bingoSection,
 		description = "Automatically submit bingo proof.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to " + SoulrendBuild.SITE_HOST + ". Your chatbox is visible, including private messages in it. Split private messages are blacked out.")
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to " + SoulrendBuild.SITE_HOST + ". Your chatbox is visible, including private messages in it. Split private messages are hidden.")
 	default boolean automaticEvidence() { return false; }
 
 	// ---- Sections (collapsible groups, top to bottom) ----
@@ -102,7 +102,7 @@ public interface SoulrendConfig extends Config {
     default boolean submitInferredDuplicates() { return false; }
 
 	@ConfigItem(keyName = "hideEvidenceSocialChat", name = "Hide chat in proofs",
-		description = "Also black out player messages in the chatbox in automatic screenshots. Game messages stay visible. Split private messages are always blacked out.",
+		description = "Also black out player messages in the chatbox in automatic screenshots. Game messages stay visible. Split private messages are always hidden.",
 		position = 19, section = "bingoSection")
 	default boolean hideEvidenceSocialChat() { return false; }
 
