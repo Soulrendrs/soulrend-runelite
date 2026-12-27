@@ -1,6 +1,6 @@
 package com.soulrend;
 
-import static net.runelite.client.ui.ColorScheme.*;
+import static com.soulrend.SidebarLook.*;
 import java.awt.*;
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicScrollBarUI;
@@ -13,8 +13,8 @@ import javax.swing.plaf.basic.BasicScrollBarUI;
 final class SlimScrollBarUI extends BasicScrollBarUI {
 	static final int WIDTH = 7;
 
-	static final Color THUMB = MEDIUM_GRAY_COLOR;
-	static final Color THUMB_HOVER = LIGHT_GRAY_COLOR;
+	static final Color THUMB = BORDER;
+	static final Color THUMB_HOVER = Ui.MUTED;
 
 	/** Restyle every scroll pane directly under {@code root} (the PluginPanel's wrapper). */
 	static void applyTo(Container root) {
@@ -28,7 +28,7 @@ final class SlimScrollBarUI extends BasicScrollBarUI {
 		bar.setUI(new SlimScrollBarUI());
 		bar.setPreferredSize(new Dimension(WIDTH, 0));
 		bar.setOpaque(true);
-		bar.setBackground(DARK_GRAY_COLOR);
+		bar.setBackground(BACKGROUND);
 		bar.setBorder(null);
 		bar.setUnitIncrement(16);
 	}
@@ -51,7 +51,7 @@ final class SlimScrollBarUI extends BasicScrollBarUI {
 	}
 
 	protected void paintTrack(Graphics g, JComponent c, Rectangle r) {
-		g.setColor(DARK_GRAY_COLOR);
+		g.setColor(BACKGROUND);
 		g.fillRect(r.x, r.y, r.width, r.height);
 	}
 

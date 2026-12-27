@@ -3,7 +3,6 @@ package com.soulrend;
 import static javax.swing.BorderFactory.*;
 import static java.util.Collections.*;
 import static javax.swing.SwingUtilities.invokeLater;
-import static net.runelite.client.ui.ColorScheme.*;
 import com.soulrend.SoulrendSidebarDataSource.*;
 import java.awt.*;
 import java.util.*;
@@ -20,8 +19,8 @@ import net.runelite.client.util.LinkBrowser;
 import net.runelite.client.game.*;
 
 import static com.soulrend.Ui.*;
+import static com.soulrend.SidebarLook.*;
 import static com.soulrend.GlyphIcon.Shape.*;
-import static java.awt.Color.WHITE;
 import static com.soulrend.SoulrendSidebarPanel.Tab.*;
 import static javax.swing.JOptionPane.*;
 import static java.awt.BorderLayout.*;
@@ -37,13 +36,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
     static final int LIVE_READ_INTERVAL_MS = 30_000;
     static final int INVALIDATION_COALESCE_MS = 250;
 
-
-	// Soulrend theme for the interactive widgets: flat dark surfaces with the gold/orange accent the
-	// rest of the sidebar (title, bars, links) already uses — default Swing chrome sticks out badly.
-	static final Color WIDGET_BG = DARKER_GRAY_COLOR;
-	static final Color WIDGET_BORDER = new Color(0x47_47_47);
-	// Buttons sit a step above the panel, not sunk below it, so they read as something to press.
-	static final Color BUTTON_BG = new Color(0x3a_3a_3a);
 
 	/** Wrap width for the connect-status line so a long notice wraps instead of clipping (tooltip carries full text). */
 	static final int STATUS_WRAP_PX = PANEL_WIDTH - 40;
@@ -107,7 +99,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	/** The plain tracked account name. */
 	final JPanel accountLine = new JPanel();
 	JLabel accountName;
-	final JLabel accountLink = small("", BRAND_ORANGE);
+	final JLabel accountLink = small("", GOLD);
 	final JLabel accountStatus = small("", MUTED);
 	final JPanel accountRowPanel = new JPanel(new BorderLayout(4, 2));
 	AccountRow shownAccountRow;
@@ -143,12 +135,15 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 		setLayout(new BorderLayout());
 		setBorder(createEmptyBorder(BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET));
-		setBackground(DARK_GRAY_COLOR);
+		setBackground(BACKGROUND);
 
 		add(buildHeader(), NORTH);
 		SlimScrollBarUI.applyTo(getWrappedPanel());
+		getWrappedPanel().setBackground(BACKGROUND);
+		getScrollPane().getViewport().setBackground(BACKGROUND);
+		if (getScrollPane().getViewport().getView() != null) getScrollPane().getViewport().getView().setBackground(BACKGROUND);
 
-		tabBody.setBackground(DARK_GRAY_COLOR);
+		tabBody.setBackground(BACKGROUND);
 		tabBody.add(content, NORTH);
 		add(tabBody, CENTER);
 
@@ -165,12 +160,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	JPanel buildHeader() {
 		var header = new JPanel(new BorderLayout(0, 8));
-		header.setBackground(DARK_GRAY_COLOR);
+		header.setBackground(BACKGROUND);
 		header.setBorder(createEmptyBorder(0, 0, 8, 0));
 
-		var title = label("Soulrend", BOLD, BRAND_ORANGE);
+		var title = label("Soulrend", BOLD, GOLD);
 
-		styleFlatButton(refreshButton, WHITE);
+		styleFlatButton(refreshButton, TEXT);
 		refreshButton.addActionListener(e -> refresh(true));
 		// As wide as "Refreshing…" from the start, so the header doesn't shift while it works.
 		refreshing(true);
@@ -178,21 +173,20 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		refreshing(false);
 
 		var titleRow = left(new JPanel(new BorderLayout(6, 0)));
-		titleRow.setBackground(DARK_GRAY_COLOR);
+		titleRow.setBackground(BACKGROUND);
 		titleRow.add(title, CENTER);
-		styleFlatButton(inboxButton, WHITE);
-		inboxButton.setBorder(createEmptyBorder(5, 6, 5, 6));
+		styleFlatButton(inboxButton, TEXT);
 		inboxButton.setToolTipText("Notifications");
 		inboxButton.addActionListener(e -> selectTab(tab == NOTIFICATIONS ? CLAN : NOTIFICATIONS));
 		var headerActions = new JPanel(new BorderLayout(4, 0));
-		headerActions.setBackground(DARK_GRAY_COLOR);
+		headerActions.setBackground(BACKGROUND);
 		headerActions.add(inboxButton, WEST);
 		headerActions.add(refreshButton, EAST);
 		titleRow.add(headerActions, EAST);
 		capH(titleRow);
 
 		// Sign-in affordance — visible whenever there is no token (see refreshSignInRow).
-		styleFlatButton(signInButton, BRAND_ORANGE);
+		styleFlatButton(signInButton, TEXT);
 		signInButton.addActionListener(e -> {
 			if (signInInFlight) {
 				var flow = signIn;
@@ -200,25 +194,25 @@ public class SoulrendSidebarPanel extends PluginPanel {
 					setSignInStatus("Open " + SetupNudge.SITE_HOST + DeviceSignIn.LINK_PATH + " and enter the code.");
 			} else chooseEvidenceConsent();
 		});
-		styleFlatButton(signInCancel, MUTED);
+		styleFlatButton(signInCancel, TEXT);
 		signInCancel.addActionListener(e -> cancelSignIn());
 		signInCancel.setVisible(false);
 		signInExpiry.setVisible(false);
 		signInStatus.setVisible(false);
-		signInRow.setBackground(DARK_GRAY_COLOR);
+		signInRow.setBackground(BACKGROUND);
 		signInRow.add(signInButton, NORTH);
 		signInCode.setFont(new Font(Font.MONOSPACED, Font.BOLD, 22));
-		signInCode.setForeground(WHITE);
-		signInCode.setBackground(DARKER_GRAY_COLOR);
+		signInCode.setForeground(TEXT);
+		signInCode.setBackground(SURFACE);
 		signInCode.setOpaque(true);
 		signInCode.setBorder(createEmptyBorder(8, 6, 8, 6));
 		signInCode.putClientProperty("html.disable", Boolean.TRUE);
 		signInCode.setVisible(false);
 		signInRow.add(signInCode, CENTER);
 		var signInFooter = new JPanel(new BorderLayout(4, 2));
-		signInFooter.setBackground(DARK_GRAY_COLOR);
+		signInFooter.setBackground(BACKGROUND);
 		var signInActions = new JPanel(new BorderLayout(4, 0));
-		signInActions.setBackground(DARK_GRAY_COLOR);
+		signInActions.setBackground(BACKGROUND);
 		signInActions.add(signInExpiry, WEST);
 		signInActions.add(signInCancel, EAST);
 		signInFooter.add(signInStatus, NORTH);
@@ -233,10 +227,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		// about the sign-in itself behind the ⋯ menu on the right. BorderLayout, not FlowLayout: every
 		// label is centred on the same line, where FlowLayout sat the link on its own baseline.
 		var accountActions = new JPanel(new BorderLayout(8, 0));
-		accountActions.setBackground(DARKER_GRAY_COLOR);
+		accountActions.setBackground(SURFACE);
 		accountActions.add(accountLink, CENTER);
 		accountActions.add(accountMenuLink, EAST);
-		accountRowPanel.setBackground(DARKER_GRAY_COLOR);
+		accountRowPanel.setBackground(SURFACE);
 		accountRowPanel.setBorder(createEmptyBorder(6, 8, 6, 8));
 		accountLine.setLayout(new BoxLayout(accountLine, BoxLayout.X_AXIS));
 		accountLine.setOpaque(false);
@@ -246,7 +240,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		accountRowPanel.add(accountStatus, SOUTH);
 		left(accountRowPanel).setVisible(false);
 
-		styleFlatButton(budgetPilotButton, BRAND_ORANGE);
+		styleFlatButton(budgetPilotButton, TEXT);
         budgetPilotButton.addActionListener(e -> budgetPilotAction());
         budgetPilotRow.setOpaque(false);
         left(budgetPilotRow); // one centred child would push every left-aligned row above it sideways
@@ -254,10 +248,10 @@ public class SoulrendSidebarPanel extends PluginPanel {
         budgetPilotRow.add(budgetPilotStatus, SOUTH);
         budgetPilotRow.setVisible(false);
         var top = column();
-        styleFlatButton(companionBack, BRAND_ORANGE);
+        styleFlatButton(companionBack, TEXT);
         companionBack.addActionListener(e -> { clearCompatibilityFallback(); legacyChoice = false; refresh(true); });
         companionBack.setVisible(false);
-        addAll(top, titleRow, gap(6), signInRow, accountRowPanel, budgetPilotRow, gap(6), companionBack);
+        addAll(top, titleRow, gap(6), companionBack, gap(6), signInRow, accountRowPanel, gap(6), budgetPilotRow);
 		header.add(top, NORTH);
 
 		return header;
@@ -273,6 +267,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			notificationPanel.refresh(true);
 		}
 		redraw(tabBody);
+		getScrollPane().getVerticalScrollBar().setValue(0);
 	}
 	<T> void async(Supplier<T> fetch, Consumer<T> then) {
 		interactive().execute(() -> {
@@ -625,7 +620,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	/** A small orange link that runs {@code action}. */
 	static JLabel styleLink(JLabel link, String tooltip, Runnable action) {
 		link.setFont(SMALL);
-		link.setForeground(BRAND_ORANGE);
+		link.setForeground(GOLD);
 		link.setToolTipText(tooltip);
 		return onClick(link, action);
 	}
@@ -768,7 +763,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	void showAccountName(String rsn) {
 		var l = new JLabel(rsn);
 		l.setFont(accountLabel.getFont().deriveFont(Font.BOLD));
-		l.setForeground(WHITE);
+		l.setForeground(TEXT);
 		l.setToolTipText(accountLabel.getToolTipText());
 		accountName = l;
 		accountLine.add(l);
@@ -974,15 +969,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 var rows = column();
                 var account = new JPanel(new BorderLayout(4, 0));
                 account.setOpaque(false);
-                var characterLabel = small("Playing as " + character, BINGO_TEXT);
+                var characterLabel = small("Playing as " + character, MUTED);
                 characterLabel.setToolTipText(character);
                 account.add(characterLabel, CENTER);
-                var sounds = flatButton("", "Bingo notification sounds", BINGO_TEXT, () ->
+                var sounds = flatButton("", "Bingo notification sounds", TEXT, () ->
                     showMessageDialog(this, buildBingoSoundControls(), "Bingo notification sounds", PLAIN_MESSAGE));
                 sounds.setIcon(new GlyphIcon(GEAR, 13));
                 sounds.getAccessibleContext().setAccessibleName("Bingo notification sounds");
                 account.add(sounds, EAST);
                 rows.add(left(capH(account)));
+                rows.add(gap(4));
                 boolean failed = list == null || list.events == null || (event != null && board == null);
                 retrySeconds = failed ? Math.min(240, retrySeconds * 2) : 30;
                 // Base healthy polling on request start, not response completion.
@@ -1027,23 +1023,23 @@ public class SoulrendSidebarPanel extends PluginPanel {
                     }
                     for (var e : list.events) {
                         if (e.id == selectedEvent) {
-                            var hero = bingoCard(BINGO_GOLD);
-                            hero.add(boardText("active".equals(e.status) ? "LIVE BINGO" : "UPCOMING BINGO", SMALL, BINGO_GOLD));
-                            hero.add(boardText(e.name, BOLD, WHITE));
-                            if (e.team != null) hero.add(boardText(e.team, SMALL, BINGO_TEXT));
+                            var hero = bingoCard(GOLD);
+                            hero.add(boardText("active".equals(e.status) ? "LIVE BINGO" : "UPCOMING BINGO", REGULAR, GOLD));
+                            hero.add(boardText(e.name, BOLD, TEXT));
+                            if (e.team != null) hero.add(boardText(e.team, REGULAR, MUTED));
                             if ("upcoming".equals(e.status) && e.start_at_epoch > 0) {
                                 eventStartEpoch = e.start_at_epoch;
-                                eventCountdown = left(small("", BINGO_GOLD));
+                                eventCountdown = left(small("", GOLD));
                                 updateEventCountdown();
                                 hero.add(eventCountdown);
                                 if (e.board_release_at_epoch != null && e.board_release_at_epoch > 0) {
                                     String releaseTime = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
                                         .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(e.board_release_at_epoch));
-                                    hero.add(boardText("Board release: " + releaseTime, SMALL, BINGO_TEXT));
+                                    hero.add(boardText("Board release: " + releaseTime, REGULAR, MUTED));
                                 }
                             }
                             if (e.prize_pool_gp != null) hero.add(boardText("Prize pool: "
-                                + java.text.NumberFormat.getIntegerInstance().format(e.prize_pool_gp) + " GP", SMALL, BINGO_GOLD));
+                                + java.text.NumberFormat.getIntegerInstance().format(e.prize_pool_gp) + " GP", REGULAR, GOLD));
                             rows.add(hero);
                         } else {
                             rows.add(fullWidthButton(Ui.plainText(e.name),
@@ -1063,48 +1059,49 @@ public class SoulrendSidebarPanel extends PluginPanel {
                         if (board == null) rows.add(boardText("Board unavailable"));
                         else {
                             if (board.progress != null || board.captain != null) {
-                                var overview = bingoCard(BINGO_PURPLE);
+                                var overview = bingoCard(PURPLE);
                                 if (board.progress != null) {
                                     var progress = board.progress;
-                                    overview.add(boardText("Team objectives", BOLD, WHITE));
+                                    overview.add(boardText("Team objectives", BOLD, TEXT));
                                     if (progress.main_total != null && progress.main_completed != null
                                         && progress.main_total > 0) {
                                         overview.add(boardText(progress.main_completed + " / " + progress.main_total
-                                            + " main objectives cleared", SMALL, BINGO_TEXT));
-                                        overview.add(bingoMeter(progress.main_completed, progress.main_total, BINGO_GREEN));
+                                            + " main objectives cleared", REGULAR, MUTED));
+                                        overview.add(bingoMeter(progress.main_completed, progress.main_total, GREEN));
                                     } else {
                                         overview.add(boardText(progress.completed + " cleared · "
-                                            + progress.visible + " listed", SMALL, BINGO_TEXT));
+                                            + progress.visible + " listed", REGULAR, MUTED));
                                     }
                                     int open = Math.max(0, progress.visible - progress.completed);
                                     overview.add(boardText(open == 0 ? "Every visible objective is cleared"
-                                        : open + (open == 1 ? " visible objective" : " visible objectives") + " still open", SMALL, BINGO_TEXT));
+                                        : open + (open == 1 ? " visible objective" : " visible objectives") + " still open", REGULAR, MUTED));
                                 }
-                                if (board.captain != null) overview.add(boardText("Captain: " + board.captain, SMALL, BINGO_TEXT));
+                                if (board.captain != null) overview.add(boardText("Captain: " + board.captain, REGULAR, MUTED));
                                 rows.add(overview);
                             }
                             if (board.highlights != null && !board.highlights.isEmpty()) {
-                                var highlights = bingoCard(BINGO_GOLD);
-                                highlights.add(boardText("Team highlights", BOLD, WHITE));
+                                var highlights = bingoCard(GOLD);
+                                highlights.add(boardText("Team highlights", BOLD, TEXT));
                                 for (var highlight : board.highlights) {
                                     if (highlight == null || highlight.name == null) continue;
                                     highlights.add(boardText(highlight.name + (highlight.contributor == null
-                                        ? "" : " · " + highlight.contributor), SMALL, BINGO_TEXT));
+                                        ? "" : " · " + highlight.contributor), REGULAR, MUTED));
                                 }
                                 rows.add(gap(6));
                                 rows.add(highlights);
                             }
                             if ("upcoming".equals(event.status) && board.prestart_tiles != null
                                     && !board.prestart_tiles.isEmpty() && data.canTrackTiles(event.id, true)) {
-                                var prestart = bingoCard(BINGO_GOLD);
-                                prestart.add(boardText("Pin a board position", BOLD, WHITE));
+                                var prestart = bingoCard(GOLD);
+                                prestart.add(boardText("Pin a board position", BOLD, TEXT));
                                 boolean released = board.prestart_tiles.stream().anyMatch(tile -> tile != null && tile.name != null && !tile.name.isBlank());
                                 prestart.add(boardText(released ? "Released objectives can be pinned for planning. No credit before start."
-                                    : "Objective names remain hidden until the board is released.", SMALL, BINGO_TEXT));
+                                    : "Objective names remain hidden until the board is released.", REGULAR, MUTED));
                                 var positions = new JComboBox<BingoApiClient.PrestartTile>(
                                     board.prestart_tiles.toArray(new BingoApiClient.PrestartTile[0]));
+                                styleCombo(positions);
                                 prestart.add(left(capH(positions)));
-                                var pin = flatButton("Pin / unpin", "Toggle the selected board position", BINGO_GOLD, () -> {
+                                var pin = flatButton("Pin / unpin", "Toggle the selected board position", GOLD, () -> {
                                     var position = (BingoApiClient.PrestartTile) positions.getSelectedItem();
                                     if (position == null || selectedEvent != event.id || !Objects.equals(token, api.playerToken)
                                             || !Objects.equals(character, data.myRsn()) || api.isAccountPaused()) return;
@@ -1114,7 +1111,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                 prestart.add(left(pin));
                                 for (var position : board.prestart_tiles) {
                                     if (data.pinnedTiles(event.id).contains(position.id))
-                                        prestart.add(boardText("Pinned: #" + position.number, SMALL, BINGO_TEXT));
+                                        prestart.add(boardText("Pinned: #" + position.number, REGULAR, MUTED));
                                 }
                                 rows.add(prestart);
                             }
@@ -1134,16 +1131,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     .sorted(Comparator.comparingDouble(SoulrendSidebarPanel::completionRatio).reversed()
                                         .thenComparingInt(t -> t.id)).limit(3).collect(java.util.stream.Collectors.toList());
                                 if (!nearest.isEmpty()) {
-                                    var next = bingoCard(BINGO_GOLD);
-                                    next.add(boardText("Up next", BOLD, WHITE));
+                                    var next = bingoCard(GOLD);
+                                    next.add(boardText("Up next", BOLD, TEXT));
                                     for (var tile : nearest) {
-                                        next.add(boardText(tile.name + " · " + Math.round(completionRatio(tile) * 100) + "%", SMALL, BINGO_TEXT));
+                                        next.add(boardText(tile.name + " · " + Math.round(completionRatio(tile) * 100) + "%", REGULAR, MUTED));
                                     }
                                     rows.add(next);
                                 }
                                 var search = new JTextField(objectiveSearch);
                                 search.getAccessibleContext().setAccessibleName("Search objectives by name");
-                                rows.add(boardText("Search objectives", SMALL, BINGO_TEXT));
+                                rows.add(boardText("Search objectives", REGULAR, MUTED));
+                                styleSearch(search);
                                 rows.add(left(capH(search)));
                                 var statuses = new JComboBox<>(new String[]{"All", "Open", "Pending", "Rejected", "Completed"});
                                 statuses.getAccessibleContext().setAccessibleName("Objective status");
@@ -1156,15 +1154,18 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                 if (!kinds.contains(objectiveType)) objectiveType = "All";
                                 types.setSelectedItem(objectiveType);
                                 types.getAccessibleContext().setAccessibleName("Objective type");
+                                styleCombo(statuses);
+                                styleCombo(types);
                                 var filters = left(new JPanel(new GridLayout(2, 2, 6, 2)));
                                 filters.setOpaque(false);
-                                addAll(filters, small("Status", BINGO_TEXT), small("Type", BINGO_TEXT), statuses, types);
+                                addAll(filters, small("Status", MUTED), small("Type", MUTED), statuses, types);
                                 rows.add(gap(4));
                                 rows.add(capH(filters));
+                                rows.add(gap(6));
                                 var objectiveCards = new LinkedHashMap<BingoApiClient.BoardTile, JPanel>();
                                 for (var tile : available) {
-                                    var accent = "pending".equals(tile.status) ? BINGO_GOLD : tile.credited ? BINGO_GREEN
-                                        : "rejected".equals(tile.status) ? BINGO_RED : "expired".equals(tile.status) ? MUTED : BINGO_PURPLE;
+                                    var accent = "pending".equals(tile.status) ? GOLD : tile.credited ? GREEN
+                                        : "rejected".equals(tile.status) ? RED : "expired".equals(tile.status) ? MUTED : PURPLE;
                                     var card = bingoCard(accent);
                                     card.add(objectiveHeading(tile));
                                     String status = bingoStatus(tile);
@@ -1173,29 +1174,29 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     // Two per row: one button per line made every card twice as tall.
                                     var actions = new ArrayList<JButton>();
                                     boolean open = !tile.credited && !"expired".equals(tile.status);
-                                    actions.add(flatButton("Details", tile.name, BINGO_TEXT,
+                                    actions.add(flatButton("Details", tile.name, TEXT,
                                         () -> showObjectiveDetails(tile, status, scope)));
                                     if (tile.assignments != null && !tile.assignments.isEmpty()) {
                                         var working = tile.assignments.stream().filter(x -> "working".equals(x.intention))
                                             .map(x -> x.name).filter(Objects::nonNull).collect(java.util.stream.Collectors.joining(", "));
-                                        if (!working.isEmpty()) card.add(boardText("Working: " + working, SMALL, BINGO_TEXT));
+                                        if (!working.isEmpty()) card.add(boardText("Working: " + working, REGULAR, MUTED));
                                     }
                                     if (linked && board.plan_editable && board.plan_revision != null && open && tile.id > 0) {
                                         boolean mine = tile.assignments != null && tile.assignments.stream()
                                             .anyMatch(x -> x.mine && "working".equals(x.intention));
                                         actions.add(flatButton(mine ? "Unclaim" : "Claim",
-                                            "Update your own intention in Team plan", BINGO_GOLD,
+                                            "Update your own intention in Team plan", GOLD,
                                             () -> writePlan(event.id, token, character, Map.of(
                                                 "revision", board.plan_revision, "tile_id", tile.id,
                                                 "action", "intent", "intention", mine ? "remove" : "working"))));
-                                        actions.add(flatButton("Add note", "Visible only to your event team", BINGO_TEXT,
+                                        actions.add(flatButton("Add note", "Visible only to your event team", TEXT,
                                             () -> addPlanningNote(event.id, token, character, board.plan_revision, tile.id)));
                                     }
                                     if (linked && tile.id > 0 && data.canTrackTiles(event.id, false)) {
                                         boolean pinned = data.pinnedTiles(event.id).contains(tile.id);
                                         if (pinned || open) {
                                             actions.add(flatButton(pinned ? "Unpin" : "Pin",
-                                                "Show this objective in a movable in-game overlay", BINGO_GOLD, () -> {
+                                                "Show this objective in a movable in-game overlay", GOLD, () -> {
                                                     if (!Objects.equals(token, api.playerToken)
                                                         || !Objects.equals(character, data.myRsn()) || api.isAccountPaused()) return;
                                                     data.setTileTracked(event.id, tile.id, !pinned);
@@ -1206,7 +1207,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     card.add(gap(5));
                                     card.add(actionGrid(actions));
                                     if (linked && tile.id > 0 && open) {
-                                        JLabel queued = left(small("", BINGO_GOLD));
+                                        JLabel queued = left(small("", GOLD));
                                         queued.setVisible(false);
                                         queuedRows.put(queued, tile.id);
                                         card.add(queued);
@@ -1224,7 +1225,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                         card.add(observed);
                                     }
                                 }
-                                var empty = boardText("No matching objectives", SMALL, MUTED);
+                                var empty = boardText("No matching objectives", REGULAR, MUTED);
                                 rows.add(empty);
                                 Runnable applyFilters = () -> {
                                     objectiveSearch = search.getText();
@@ -1257,22 +1258,22 @@ public class SoulrendSidebarPanel extends PluginPanel {
                             () -> LinkBrowser.browse(BingoApiClient.site() + "/events/" + event.id + "/")));
                     }
                     if (list.registration_events != null && !list.registration_events.isEmpty()) {
-                        rows.add(boardText("Upcoming registration", BOLD, WHITE));
+                        rows.add(boardText("Upcoming registration", BOLD, TEXT));
                         for (var entry : list.registration_events) {
                             if (entry == null || entry.id <= 0 || entry.name == null) continue;
-                            var card = bingoCard(BINGO_GOLD);
-                            card.add(boardText(entry.name, BOLD, WHITE));
+                            var card = bingoCard(GOLD);
+                            card.add(boardText(entry.name, BOLD, TEXT));
                             if (entry.start_at_epoch > 0) card.add(boardText(countdownText(entry.start_at_epoch,
-                                System.currentTimeMillis() / 1000), SMALL, BINGO_TEXT));
+                                System.currentTimeMillis() / 1000), REGULAR, MUTED));
                             if (entry.prize_pool_gp != null) card.add(boardText("Prize pool: "
-                                + java.text.NumberFormat.getIntegerInstance().format(entry.prize_pool_gp) + " GP", SMALL, BINGO_GOLD));
+                                + java.text.NumberFormat.getIntegerInstance().format(entry.prize_pool_gp) + " GP", REGULAR, GOLD));
                             card.add(boardText("Buy-in: " + (entry.buy_in_amount == null || entry.buy_in_amount.isBlank()
-                                ? "Free entry" : entry.buy_in_amount), SMALL, BINGO_TEXT));
+                                ? "Free entry" : entry.buy_in_amount), REGULAR, MUTED));
                             if ("available".equals(entry.status)) {
-                                card.add(left(flatButton("Request registration", "Organizer approval required", BINGO_GOLD,
+                                card.add(left(flatButton("Request registration", "Organizer approval required", GOLD,
                                     () -> requestRegistration(entry, token, character))));
                             } else card.add(boardText("pending".equals(entry.status) ? "Awaiting organizer approval"
-                                : "Registration " + entry.status, SMALL, BINGO_TEXT));
+                                : "Registration " + entry.status, REGULAR, MUTED));
                             rows.add(card);
                         }
                     }
@@ -1288,7 +1289,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         var grid = left(new JPanel(new GridLayout(0, actions.size() == 1 ? 1 : 2, 4, 4)));
         grid.setOpaque(false);
         for (var action : actions) {
-            action.setBorder(createEmptyBorder(5, 4, 5, 4));
             grid.add(action);
         }
         return capH(grid);
@@ -1309,16 +1309,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
         + "Some tasks may send no repeat message. Only new attempts can count, and the website handles approval.";
 
     private JPanel combatAchievementReminder(boolean allowsRepeats) {
-        var reminder = bingoCard(BINGO_GOLD);
-        var info = flatButton("Combat Achievement info", "Open OSRS repeat-completion instructions", BINGO_GOLD,
+        var reminder = bingoCard(GOLD);
+        var info = flatButton("Combat Achievement info", "Open OSRS repeat-completion instructions", GOLD,
             () -> showBingoDetails("Combat Achievements", CA_REPEAT_GUIDANCE));
-        info.setIcon(new GlyphIcon(STAR, 12, BINGO_GOLD));
+        info.setIcon(new GlyphIcon(STAR, 12, GOLD));
         reminder.add(left(info));
-        var setting = boardText("Repeat notifications: Not verified", SMALL, BINGO_GOLD);
+        var setting = boardText("Repeat notifications: Not verified", REGULAR, GOLD);
         setting.setVisible(!caReminderDismissed);
         reminder.add(setting);
         var dismiss = new JButton("Got it");
-        styleFlatButton(dismiss, BINGO_TEXT);
+        styleFlatButton(dismiss, TEXT);
         dismiss.addActionListener(e -> {
             caReminderDismissed = true;
             setting.setVisible(false);
@@ -1334,7 +1334,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     private JComponent objectiveHeading(BingoApiClient.BoardTile tile) {
         var header = new JPanel(new BorderLayout(5, 0));
         header.setOpaque(false);
-        var icon = new JLabel(new GlyphIcon(tile.credited ? CHECK : STAR, 15, BINGO_GOLD));
+        var icon = new JLabel(new GlyphIcon(tile.credited ? CHECK : STAR, 15, GOLD));
         icon.setPreferredSize(new Dimension(34, 34));
         icon.setHorizontalAlignment(SwingConstants.CENTER);
         icon.setVerticalAlignment(SwingConstants.CENTER);
@@ -1367,7 +1367,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         }
         var title = new ClipLabel(wrapHtml(esc(fontSafe(tile.name)), STATUS_WRAP_PX - 51));
         title.setFont(BOLD);
-        title.setForeground(WHITE);
+        title.setForeground(TEXT);
         title.setVerticalAlignment(SwingConstants.CENTER);
         title.setToolTipText(wrapHtml(esc(tile.name), STATUS_WRAP_PX));
         header.add(title, CENTER);
@@ -1522,12 +1522,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         showMessageDialog(this, new JScrollPane(details), title, INFORMATION_MESSAGE);
     }
 
-    private static final Color BINGO_PURPLE = new Color(0xa981ed);
-    private static final Color BINGO_GOLD = new Color(0xd9ae65);
-    private static final Color BINGO_GREEN = new Color(0xa0e7bc);
-    private static final Color BINGO_RED = new Color(0xf09192);
-    private static final Color BINGO_TEXT = new Color(0xd7caeb);
-
     static JPanel bingoCard(Color accent) {
         // Rows and session-progress labels are added after construction. Measure the card
         // when its parent lays it out, so a once-empty card cannot clip its own contents.
@@ -1536,12 +1530,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
             public Dimension getMaximumSize() {
                 return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
             }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                VISUALS.paintCard(g, getWidth(), getHeight());
+                g.setColor(accent);
+                g.fillRect(1, 4, 3, Math.max(0, getHeight() - 11));
+            }
         };
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setOpaque(true);
-        card.setBackground(new Color(0x20172c));
-        card.setBorder(createCompoundBorder(createMatteBorder(1, 3, 1, 1, accent),
-            createEmptyBorder(7, 8, 7, 8)));
+        card.setOpaque(false);
+        card.setBorder(createEmptyBorder(10, 13, 13, 10));
         return left(card);
     }
 
@@ -1552,28 +1551,28 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     static void addBingoProgress(JPanel card, BingoApiClient.BoardTile tile, String status, String scope, Color accent) {
-        card.add(boardText(status, SMALL, accent));
-        if (tile.timing != null) card.add(boardText((tile.timing.mission ? "Mission · " : "") + tile.timing.points + (tile.timing.points == 1 ? " pt" : " pts") + (tile.timing.first_bonus > 0 ? " · +" + tile.timing.first_bonus + " first" : ""), SMALL, BINGO_GOLD));
+        card.add(boardText(status, REGULAR, accent));
+        if (tile.timing != null) card.add(boardText((tile.timing.mission ? "Mission · " : "") + tile.timing.points + (tile.timing.points == 1 ? " pt" : " pts") + (tile.timing.first_bonus > 0 ? " · +" + tile.timing.first_bonus + " first" : ""), REGULAR, GOLD));
         card.add(boardText(tile.target == null ? scope
-            : ("solo".equals(tile.scope) ? "Solo best" : scope) + " · " + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_TEXT));
-        if (tile.live_estimate != null) card.add(boardText("Est. " + String.format(Locale.ROOT, "%,d", tile.live_estimate) + " · WOM pending", SMALL, BINGO_GOLD));
+            : ("solo".equals(tile.scope) ? "Solo best" : scope) + " · " + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit), REGULAR, MUTED));
+        if (tile.live_estimate != null) card.add(boardText("Est. " + String.format(Locale.ROOT, "%,d", tile.live_estimate) + " · WOM pending", REGULAR, GOLD));
         if (tile.target != null && tile.value_amount != null && tile.target_amount != null) {
             card.add(bingoMeter(tile.value_amount, tile.target_amount, accent));
         }
         if (tile.projected_amount != null && tile.value_amount != null && tile.projected_amount > tile.value_amount) {
             card.add(boardText("Including pending · " + String.format(Locale.ROOT, "%,d", tile.projected_amount)
-                + BingoApiClient.unitSuffix(tile.unit), SMALL, BINGO_GOLD));
+                + BingoApiClient.unitSuffix(tile.unit), REGULAR, GOLD));
         }
         String cap = contributionCapText(tile);
-        if (cap != null) card.add(boardText(cap, SMALL, BINGO_TEXT));
+        if (cap != null) card.add(boardText(cap, REGULAR, MUTED));
         String collaboration = collaborationProgressText(tile);
         if (collaboration != null) {
-            var teammates = boardText(collaboration, SMALL, BINGO_TEXT);
+            var teammates = boardText(collaboration, REGULAR, MUTED);
             teammates.setToolTipText("Both the team target and minimum number of teammates must be confirmed by the website.");
             card.add(teammates);
         }
         if (hasPersonalProgress(tile)) {
-            var personal = boardText(personalProgressText(tile), SMALL, BINGO_TEXT);
+            var personal = boardText(personalProgressText(tile), REGULAR, MUTED);
             personal.setToolTipText("Your credited website-player progress in this event, across eligible characters. Individual item-pool totals need not add up to team progress.");
             card.add(personal);
         }
@@ -1621,7 +1620,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         var meter = new JProgressBar(0, 100);
         meter.setValue(target > 0 ? (int) Math.min(100, Math.max(0, 100.0 * value / target)) : 0);
         meter.setForeground(accent);
-        meter.setBackground(new Color(0x392a4a));
+        meter.setBackground(BORDER);
         meter.setBorderPainted(false);
         meter.setPreferredSize(new Dimension(0, 5));
         meter.getAccessibleContext().setAccessibleName(value + " of " + target);
@@ -1654,7 +1653,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     private static JLabel boardText(String text) {
-        return boardText(text, SMALL, MUTED);
+        return boardText(text, REGULAR, MUTED);
     }
 
     static JLabel boardText(String text, Font font, Color color) {
@@ -1837,7 +1836,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	JPanel firstRunCard() {
 		// A column that opens with a small gold section label (the panel's header style) and the gap under it.
 		var card = column();
-		addAll(card, small("New here?", BRAND_ORANGE), gap(6));
+		addAll(card, small("New here?", GOLD), gap(6));
 		card.setBorder(createEmptyBorder(8, 0, 0, 0));
 		card.add(note("Connect your Soulrend account to see your events, progress and notifications in RuneLite."));
 		var site = styleLink(new ClipLabel(BingoApiClient.site().replaceFirst("^https?://", "")), "Open Soulrend in your browser",
@@ -1875,7 +1874,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	/** Small white bold text. */
 	static JLabel bold(String text) {
-		return label(text, SMALL.deriveFont(Font.BOLD), WHITE);
+		return label(text, SMALL.deriveFont(Font.BOLD), TEXT);
 	}
 
 	/**
@@ -1887,13 +1886,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	 */
 	JPanel buildBingoSoundControls() {
 		var panel = column();
+		panel.setOpaque(false);
 		// Read the same typed configuration as BannerSoundService and RuneLite's settings.
 		SoulrendConfig settings = configManager == null ? new SoulrendConfig() {}
 			: configManager.getConfig(SoulrendConfig.class);
 		var volume = new JSlider(0, 100, Math.max(0, Math.min(100, settings.bannerSoundVolume())));
 		volume.setOpaque(false);
 		volume.getAccessibleContext().setAccessibleName("Bingo notification volume");
-		var volumeLabel = small("Volume " + volume.getValue() + "%", WHITE);
+		var volumeLabel = small("Volume " + volume.getValue() + "%", TEXT);
 		volumeLabel.setLabelFor(volume);
 		volume.addChangeListener(event -> {
 			int value = volume.getValue();
@@ -1907,16 +1907,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		panel.add(note("Mute individual cues in RuneLite's Soulrend plugin settings.", 158));
 		panel.add(gap(5));
 		panel.add(fullWidth(flatButton("Preview: My progress", "Play Retro Game Notification at my configured volume",
-			WHITE, () -> data.previewBingoCue(BannerSoundService.BingoCue.SELF_PROGRESS))));
+			TEXT, () -> data.previewBingoCue(BannerSoundService.BingoCue.SELF_PROGRESS))));
 		panel.add(gap(3));
 		panel.add(fullWidth(flatButton("Preview: Teammate progress", "Play Happy Bell at my configured volume",
-			WHITE, () -> data.previewBingoCue(BannerSoundService.BingoCue.TEAM_PROGRESS))));
+			TEXT, () -> data.previewBingoCue(BannerSoundService.BingoCue.TEAM_PROGRESS))));
 		panel.add(gap(3));
 		panel.add(fullWidth(flatButton("Preview: BINGOOOOO!", "Play Small Win at my configured volume",
-			WHITE, () -> data.previewBingoCue(BannerSoundService.BingoCue.COMPLETION))));
+			TEXT, () -> data.previewBingoCue(BannerSoundService.BingoCue.COMPLETION))));
 		panel.add(gap(3));
 		panel.add(fullWidth(flatButton("Preview: Team bingo complete", "Play the team victory sound at my configured volume",
-			WHITE, () -> data.previewBingoCue(BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE))));
+			TEXT, () -> data.previewBingoCue(BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE))));
 		return capH(panel);
 	}
 
@@ -1986,7 +1986,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	/** An orange {@link #flatButton} holding a whole row, so a lone action doesn't sit in half a line. */
 	static JPanel fullWidthButton(String label, String tooltip, Runnable onClick) {
-		return fullWidth(flatButton(label, tooltip, BRAND_ORANGE, onClick));
+		return fullWidth(flatButton(label, tooltip, TEXT, onClick));
 	}
 
 	static JPanel fullWidth(JButton button) {
@@ -1999,51 +1999,31 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	 */
 	static JPanel buttons(GridLayout layout, JButton... buttons) {
 		var row = left(new JPanel(layout));
-		row.setBackground(DARK_GRAY_COLOR);
+		row.setOpaque(false);
 		for (var b : buttons) row.add(b);
 		return capH(row);
 	}
 
 	static void styleFlatButton(JButton b, Color foreground) {
-		b.setFocusPainted(false);
-		b.setForeground(foreground);
-		b.setBackground(BUTTON_BG);
-		b.setFont(SMALL);
-		b.setBorder(createEmptyBorder(5, 10, 5, 10));
-		// A raised row, like the site's: a rounded fill and no outline, painted once for every button.
-		b.setContentAreaFilled(false);
-		b.setOpaque(false);
-		b.setUI(new BasicButtonUI() {
-			public void paint(Graphics g, JComponent c) {
-				var g2 = smooth(g);
-				g2.setColor(c.getBackground());
-				g2.fillRoundRect(0, 0, c.getWidth(), c.getHeight(), 8, 8);
-				g2.dispose();
-				super.paint(g, c);
-			}
-		});
+		VISUALS.style(b, foreground);
 		b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-		b.addMouseListener(new MouseAdapter() {
-			public void mouseEntered(MouseEvent e) {
-				if (b.isEnabled()) b.setBackground(WIDGET_BORDER); // the hover: a step lighter
-			}
-
-			public void mouseExited(MouseEvent e) {
-				b.setBackground(BUTTON_BG);
-			}
-		});
 	}
 
 	/** Flat combo for the clan selector and tile-status filter: dark field, gold arrow — default Swing sticks out. */
 	static void styleCombo(JComboBox<?> combo) {
-		combo.setBackground(WIDGET_BG);
-		combo.setForeground(WHITE);
+		combo.setBackground(SURFACE);
+		combo.setForeground(TEXT);
 		combo.setFont(SMALL);
-		combo.setBorder(createLineBorder(WIDGET_BORDER));
+		combo.setBorder(createLineBorder(BORDER));
 		combo.setUI(new BasicComboBoxUI() {
+			public void paintCurrentValueBackground(Graphics g, Rectangle area, boolean focused) {
+				g.setColor(SURFACE);
+				g.fillRect(area.x, area.y, area.width, area.height);
+			}
+
 			protected JButton createArrowButton() {
 				var arrow = new BasicArrowButton(
-					SwingConstants.SOUTH, WIDGET_BG, WIDGET_BG, BRAND_ORANGE, WIDGET_BG);
+					SwingConstants.SOUTH, SURFACE, SURFACE, GOLD, SURFACE);
 				arrow.setBorder(createEmptyBorder());
 				return arrow;
 			}
