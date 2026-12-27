@@ -6,9 +6,10 @@ import java.util.*;
 import java.util.List;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import com.soulrend.overhaul.visual.VisualComponents;
 import net.runelite.client.util.LinkBrowser;
 
-import static net.runelite.client.ui.ColorScheme.*;
+import static com.soulrend.SidebarLook.*;
 
 /** Private Soulrend inbox; all I/O runs on the sidebar's interactive executor, never the game thread. */
 final class SoulrendNotificationPanel extends JPanel {
@@ -29,34 +30,42 @@ final class SoulrendNotificationPanel extends JPanel {
         this.owner = owner;
         this.api = api;
         setLayout(new BorderLayout(0, 10));
-        setBackground(DARK_GRAY_COLOR);
+        setBackground(BACKGROUND);
         setBorder(new EmptyBorder(8, 0, 6, 0));
 
         var top = new JPanel(new BorderLayout(0, 8));
-        top.setBackground(DARK_GRAY_COLOR);
-        back = SoulrendSidebarPanel.flatButton("Back", "Back to bingo overview", Color.WHITE,
+        top.setBackground(BACKGROUND);
+        back = SoulrendSidebarPanel.flatButton("Back", "Back to bingo overview", TEXT,
             () -> owner.selectTab(SoulrendSidebarPanel.Tab.CLAN));
-        heading.setForeground(Color.WHITE);
-        heading.setFont(heading.getFont().deriveFont(Font.BOLD, 15f));
+        heading.setForeground(GOLD);
+        heading.setFont(Ui.BOLD);
         var headingRow = Ui.row(4);
         headingRow.add(heading, BorderLayout.CENTER);
         headingRow.add(back, BorderLayout.EAST);
         top.add(headingRow, BorderLayout.NORTH);
 
-        var tabs = new JPanel(new GridLayout(1, 3, 4, 0));
-        tabs.setBackground(DARK_GRAY_COLOR);
+        // Spare width is shared, so the longest name still fits beside a scrollbar.
+        var tabs = new JPanel(new GridBagLayout());
+        var cell = new GridBagConstraints();
+        cell.weightx = 1;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        tabs.setBackground(BACKGROUND);
         for (var tab : List.of("all", "unread", "mentions")) {
             var button = new JButton(tab.substring(0, 1).toUpperCase(Locale.ROOT) + tab.substring(1));
-            button.setMargin(new Insets(4, 3, 4, 3));
+            VISUALS.style(button, TEXT);
+            button.setToolTipText(tab.equals("all") ? "All notifications" : "Only " + tab);
             button.addActionListener(e -> {
                 selectedTab = tab;
                 styleTabs();
                 refresh(true);
             });
             filters.put(tab, button);
-            tabs.add(button);
+            cell.insets = new Insets(0, filters.size() == 1 ? 0 : 4, 0, 0);
+            tabs.add(button, cell);
         }
         top.add(tabs, BorderLayout.CENTER);
+        VISUALS.style(readAll, TEXT);
+        VISUALS.style(older, TEXT);
         readAll.addActionListener(e -> {
             readAll.setEnabled(false);
             owner.async(() -> api.markNotificationRead(null), result -> {
@@ -73,14 +82,14 @@ final class SoulrendNotificationPanel extends JPanel {
         add(top, BorderLayout.NORTH);
 
         rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
-        rows.setBackground(DARK_GRAY_COLOR);
+        rows.setBackground(BACKGROUND);
         var list = new JPanel(new BorderLayout(0, 8));
-        list.setBackground(DARK_GRAY_COLOR);
+        list.setBackground(BACKGROUND);
         list.add(rows, BorderLayout.NORTH);
         var footer = new JPanel(new BorderLayout());
-        footer.setBackground(DARK_GRAY_COLOR);
+        footer.setBackground(BACKGROUND);
         footer.add(message, BorderLayout.NORTH);
-        message.setForeground(LIGHT_GRAY_COLOR);
+        message.setForeground(Ui.MUTED);
         older.setVisible(false);
         older.addActionListener(e -> refresh(false));
         footer.add(older, BorderLayout.SOUTH);
@@ -93,9 +102,7 @@ final class SoulrendNotificationPanel extends JPanel {
 
     private void styleTabs() {
         filters.forEach((name, button) -> {
-            button.setForeground(name.equals(selectedTab) ? Color.WHITE : LIGHT_GRAY_COLOR);
-            button.setBackground(name.equals(selectedTab) ? new Color(0x65468c) : DARKER_GRAY_COLOR);
-            button.setOpaque(true);
+            button.setSelected(name.equals(selectedTab));
         });
     }
 
@@ -157,50 +164,19 @@ final class SoulrendNotificationPanel extends JPanel {
     }
 
     private JPanel itemRow(BingoApiClient.NotificationItem item) {
-        var row = new JPanel(new BorderLayout(4, 5));
-        row.setBackground(item.read_at == null ? new Color(0x32283e) : DARKER_GRAY_COLOR);
-        row.setBorder(new EmptyBorder(9, 10, 9, 10));
-        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        boolean unread = item.read_at == null;
+        // The same card, with its title in gold while the notification is new.
+        var card = VISUALS.message(item.title == null ? "Notification" : item.title,
+            item.description == null ? "" : item.description,
+            unread ? VisualComponents.State.WARNING : VisualComponents.State.NEUTRAL);
+        if (item.description == null || item.description.isEmpty()) card.remove(card.getComponentCount() - 1);
+        card.add(VISUALS.status((unread ? "New · " : "") + relative(item.created_at), VisualComponents.State.NEUTRAL));
+        card.add(Box.createVerticalStrut(6));
 
-        var title = new JTextArea(item.title == null ? "Notification" : item.title);
-        title.setEditable(false);
-        title.setOpaque(false);
-        title.setLineWrap(true);
-        title.setWrapStyleWord(true);
-        title.setFont(title.getFont().deriveFont(Font.BOLD));
-        title.setForeground(Color.WHITE);
-        title.setFocusable(false);
-        title.setBorder(null);
-        row.add(title, BorderLayout.NORTH);
-
-        var details = new JPanel();
-        details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS));
-        details.setOpaque(false);
-        if (item.description != null && !item.description.isEmpty()) {
-            var description = new JTextArea(item.description);
-            description.setLineWrap(true);
-            description.setWrapStyleWord(true);
-            description.setEditable(false);
-            description.setFocusable(false);
-            description.setOpaque(false);
-            description.setBorder(null);
-            description.setForeground(LIGHT_GRAY_COLOR);
-            description.setAlignmentX(Component.LEFT_ALIGNMENT);
-            details.add(description);
-        }
-        var timestamp = new JLabel(relative(item.created_at));
-        timestamp.setForeground(LIGHT_GRAY_COLOR);
-        timestamp.setAlignmentX(Component.LEFT_ALIGNMENT);
-        details.add(timestamp);
-        row.add(details, BorderLayout.CENTER);
-
-        var controls = new JPanel(new GridLayout(2, 1, 0, 4));
-        controls.setOpaque(false);
-        var open = new JButton("Open");
-        open.addActionListener(e -> {
-            var destination = safeDestination(item.url);
-            if (destination == null) return;
-            if (item.read_at == null) {
+        var destination = safeDestination(item.url);
+        var actions = new ArrayList<JButton>();
+        if (destination != null) actions.add(SoulrendSidebarPanel.flatButton("Open", "Open on the Soulrend website", TEXT, () -> {
+            if (unread) {
                 owner.async(() -> api.markNotificationRead(item.id), result -> {
                     if (result != null) {
                         updateCount(result.unread_count);
@@ -210,32 +186,31 @@ final class SoulrendNotificationPanel extends JPanel {
                     LinkBrowser.browse(destination);
                 });
             } else LinkBrowser.browse(destination);
-        });
-        controls.add(open);
-        var mark = new JButton("Read");
-        mark.setToolTipText("Mark this notification as read");
-        mark.setEnabled(item.read_at == null);
-        mark.addActionListener(e -> {
-            mark.setEnabled(false);
-            owner.async(() -> api.markNotificationRead(item.id), result -> {
-                if (result == null) {
-                    mark.setEnabled(true);
-                    setMessage("Couldn't save read state; try again.");
-                } else {
-                    updateCount(result.unread_count);
-                    refresh(true);
-                }
+        }));
+        if (unread) {
+            var mark = new JButton("Mark read");
+            VISUALS.style(mark, TEXT);
+            mark.setToolTipText("Mark this notification as read");
+            mark.addActionListener(e -> {
+                mark.setEnabled(false);
+                owner.async(() -> api.markNotificationRead(item.id), result -> {
+                    if (result == null) {
+                        mark.setEnabled(true);
+                        setMessage("Couldn't save read state; try again.");
+                    } else {
+                        updateCount(result.unread_count);
+                        refresh(true);
+                    }
+                });
             });
-        });
-        controls.add(mark);
-        row.add(controls, BorderLayout.EAST);
-        var spacer = new JPanel();
-        spacer.setOpaque(false);
-        spacer.setPreferredSize(new Dimension(1, 7));
+            actions.add(mark);
+        }
+        if (!actions.isEmpty()) card.add(SoulrendSidebarPanel.actionGrid(actions));
+
         var wrapper = new JPanel(new BorderLayout());
-        wrapper.setBackground(DARK_GRAY_COLOR);
-        wrapper.add(row, BorderLayout.CENTER);
-        wrapper.add(spacer, BorderLayout.SOUTH);
+        wrapper.setOpaque(false);
+        wrapper.add(card, BorderLayout.CENTER);
+        wrapper.add(Box.createVerticalStrut(6), BorderLayout.SOUTH);
         wrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
         return wrapper;
     }

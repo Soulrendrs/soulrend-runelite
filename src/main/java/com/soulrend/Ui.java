@@ -1,6 +1,6 @@
 package com.soulrend;
 
-import static net.runelite.client.ui.ColorScheme.*;
+import static com.soulrend.SidebarLook.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.time.*;
@@ -39,7 +39,7 @@ final class Ui {
 	}
 
 	/** Secondary text: counts, hints, the quieter half of a row. */
-	static final Color MUTED = new Color(0xa8_a8_a8);
+	static final Color MUTED = com.soulrend.overhaul.visual.VisualTheme.OBSIDIAN.muted;
 
 	/**
 	 * Neutralize a site-supplied string for Swing. A {@link JLabel}/{@link javax.swing.JToolTip} renders as
@@ -146,7 +146,7 @@ final class Ui {
 		c.setBackground(base);
 		onClick(c, onClick).addMouseListener(new MouseAdapter() {
 			public void mouseEntered(MouseEvent e) {
-				c.setBackground(DARK_GRAY_HOVER_COLOR);
+				c.setBackground(RAISED);
 			}
 
 			public void mouseExited(MouseEvent e) {
@@ -159,14 +159,14 @@ final class Ui {
 	static JPanel column() {
 		var p = new JPanel();
 		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		p.setBackground(DARK_GRAY_COLOR);
+		p.setBackground(BACKGROUND);
 		return left(p);
 	}
 
 	/** A {@link #column} as a card: the darker surface with an 8px inset. */
 	static JPanel block() {
 		var p = column();
-		p.setBackground(DARKER_GRAY_COLOR);
+		p.setBackground(SURFACE);
 		p.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 		return p;
 	}
@@ -182,14 +182,16 @@ final class Ui {
 		return Box.createVerticalStrut(h);
 	}
 
-	/** The search fields' look: white text and caret on the darker surface, an orange selection. */
+	/** The search fields' look: light text and caret on the card surface, a gold selection. */
 	static void styleSearch(JTextField f) {
-		f.setBackground(DARKER_GRAY_COLOR);
-		f.setForeground(Color.WHITE);
-		f.setCaretColor(Color.WHITE);
-		f.setSelectionColor(BRAND_ORANGE);
+		f.setBackground(SURFACE);
+		f.setForeground(TEXT);
+		f.setCaretColor(TEXT);
+		f.setSelectionColor(GOLD);
 		f.setSelectedTextColor(Color.BLACK);
 		f.setFont(REGULAR);
+		f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER),
+			BorderFactory.createEmptyBorder(4, 6, 4, 6)));
 	}
 
 	/** Runs {@code changed} on every edit of the field's text. */

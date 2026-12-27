@@ -9,6 +9,7 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.border.Border;
 import javax.swing.plaf.basic.BasicButtonUI;
 import javax.swing.plaf.basic.BasicToggleButtonUI;
+import javax.swing.text.DefaultCaret;
 import javax.swing.text.View;
 
 /** Composable, presentation-only widgets. No event authorization or transport. */
@@ -39,21 +40,25 @@ public final class VisualComponents {
         @Override public boolean getScrollableTracksViewportHeight() { return false; }
     }
 
+    /** The card surface, for panels that manage their own layout. */
+    public void paintCard(Graphics graphics, int width, int height) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(theme.shadow);
+            g.fillRoundRect(1, 2, width - 2, height - 2, VisualTheme.RADIUS, VisualTheme.RADIUS);
+            g.setPaint(new GradientPaint(0, 0, theme.raised, 0, Math.max(1, height), theme.surface));
+            g.fillRoundRect(0, 0, width - 1, height - 3, VisualTheme.RADIUS, VisualTheme.RADIUS);
+            g.setColor(theme.border);
+            g.drawRoundRect(0, 0, width - 1, height - 3, VisualTheme.RADIUS, VisualTheme.RADIUS);
+        } finally { g.dispose(); }
+    }
     public JPanel card() {
         JPanel panel = new JPanel() {
             @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
             @Override protected void paintComponent(Graphics graphics) {
                 super.paintComponent(graphics);
-                Graphics2D g = (Graphics2D) graphics.create();
-                try {
-                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g.setColor(theme.shadow);
-                    g.fillRoundRect(1, 2, getWidth() - 2, getHeight() - 2, VisualTheme.RADIUS, VisualTheme.RADIUS);
-                    g.setPaint(new GradientPaint(0, 0, theme.raised, 0, Math.max(1, getHeight()), theme.surface));
-                    g.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 3, VisualTheme.RADIUS, VisualTheme.RADIUS);
-                    g.setColor(theme.border);
-                    g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 3, VisualTheme.RADIUS, VisualTheme.RADIUS);
-                } finally { g.dispose(); }
+                paintCard(graphics, getWidth(), getHeight());
             }
         };
         panel.setOpaque(false);
@@ -92,6 +97,10 @@ public final class VisualComponents {
                 if (changed) revalidate();
             }
         };
+        // A caret scrolls its text into view when laid out, which would move the whole page.
+        DefaultCaret caret = new DefaultCaret();
+        caret.setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        text.setCaret(caret);
         text.setEditable(false);
         text.setFocusable(false);
         text.setLineWrap(true);
@@ -126,6 +135,14 @@ public final class VisualComponents {
                 return wide ? new Dimension(Integer.MAX_VALUE, size.height) : size;
             }
         };
+        style(button, text, theme.text);
+        button.addActionListener(e -> action.run());
+        return button;
+    }
+
+    /** Gives an existing button this look, with its own resting text colour. */
+    public void style(JButton button, Color foreground) { style(button, button.getText(), foreground); }
+    private void style(JButton button, String text, Color foreground) {
         button.setUI(new BasicButtonUI() {
             // The basic look draws disabled labels darker than the button, which is unreadable here.
             @Override protected void paintText(Graphics g, AbstractButton b, Rectangle area, String value) {
@@ -135,12 +152,11 @@ public final class VisualComponents {
                 g.drawString(value, area.x, area.y + g.getFontMetrics().getAscent());
             }
         });
-        styleButton(button, text);
-        button.addActionListener(e -> action.run());
-        return button;
+        styleButton(button, text, foreground);
     }
 
-    private void styleButton(AbstractButton button, String text) {
+    private void styleButton(AbstractButton button, String text) { styleButton(button, text, theme.text); }
+    private void styleButton(AbstractButton button, String text, Color foreground) {
         button.putClientProperty("html.disable", Boolean.TRUE);
         button.setText(text);
         button.setFont(fonts.forText(fonts.bold, text));
@@ -152,7 +168,7 @@ public final class VisualComponents {
         Border highlighted = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(theme.gold), new EmptyBorder(6, 9, 6, 9));
         Runnable update = () -> {
             ButtonModel model = button.getModel();
-            button.setForeground(!button.isEnabled() ? theme.muted : model.isSelected() ? theme.gold : theme.text);
+            button.setForeground(!button.isEnabled() ? theme.muted : model.isSelected() ? theme.gold : foreground);
             button.setBackground(model.isPressed() || model.isSelected() ? theme.surface : model.isRollover() ? theme.background : theme.raised);
             Border border = button.hasFocus() || model.isRollover() || model.isSelected() ? highlighted : normal;
             if (button.getBorder() != border) button.setBorder(border);
