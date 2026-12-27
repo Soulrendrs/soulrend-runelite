@@ -21,7 +21,7 @@ final class EvidenceChatPrivacy {
 
     private EvidenceChatPrivacy() {}
 
-    static List<Rectangle> masks(Client client, boolean hideSocial, int width, int height) {
+    static List<Rectangle> masks(Client client, boolean hideSocial, boolean splitChatAbsent, int width, int height) {
         var area = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);
         var input = client.getWidget(InterfaceID.Chatbox.INPUT);
         var prompt = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
@@ -30,15 +30,17 @@ final class EvidenceChatPrivacy {
         var canvas = new Rectangle(0, 0, width, height);
         if (canvas.isEmpty()) return null;
 
+        // Split messages are normally off the screen for this frame (SplitChatHider). If the game
+        // showed them again before it was drawn, black them out instead.
         var split = client.getWidget(InterfaceID.PmChat.CONTAINER);
-        if (visible(split)) {
+        if (!splitChatAbsent && visible(split)) {
             var splitMasks = new ArrayList<Rectangle>();
             if (splitChildren(split, canvas, splitMasks, 0)) masks.addAll(splitMasks);
             // Never replace an unknown split layout with a viewport-sized black box.
             // Its parent can span the entire left side of the game.
             else return null;
         }
-        // Only split private messages are blacked out unless the player asks to hide the chatbox too.
+        // Only split private messages are hidden unless the player asks to hide the chatbox too.
         if (!hideSocial) return masks;
 
         if (visible(area)) {
