@@ -228,6 +228,8 @@ public final class PlayerExperience {
             + "Existing screenshot redaction and consent apply. Live previews are separately controlled.");
         add(privacy, "Competition attempts: an explicitly started, authorized attempt may collect inventory, worn "
             + "items, ticks and kill evidence until it ends or is aborted. Opening an event does not start capture.");
+        add(privacy, "Hide & Seek and Prop Hunt: the hiders you find, your wrong guesses and your disguise are sent "
+            + "during a round you joined. Your position is never sent.");
         add(privacy, "The configured Soulrend service receives authorized data and your IP address. "
             + "Destination: " + (state == null ? "Unknown" : label(state.environment)) + ".");
         add(privacy, "Pending evidence: " + (state == null || state.pending == null ? "Unknown" : state.pending)

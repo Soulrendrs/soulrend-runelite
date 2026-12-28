@@ -5,7 +5,7 @@ import com.soulrend.overhaul.EventDescriptor;
 import com.soulrend.overhaul.EventKey;
 import java.util.*;
 
-/** Strict, bounded projection of the staging companion v1 response. Never grants capture or ranking. */
+/** Strict, bounded projection of the companion v1 response. Never grants capture or ranking. */
 final class CompanionCatalogResponse {
     enum State { READY, UNLINKED, INCOMPATIBLE, MALFORMED, OFFLINE, EXPIRED, PAUSED, RATE_LIMITED }
     static final class Attempt {

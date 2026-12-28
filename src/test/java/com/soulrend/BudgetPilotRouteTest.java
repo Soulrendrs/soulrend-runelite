@@ -6,35 +6,23 @@ import static org.junit.Assert.*;
 
 public class BudgetPilotRouteTest {
     @Test
-    public void captureRouteIsStagingOnlyPostWithoutQuery() {
-        org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
-        String previous = BingoApiClient.site();
-        String path = "/api/runelite/v1/lower-the-better/pilots/12/capture";
-        try {
-            BingoApiClient.useDevSite(BingoApiClient.STAGING_SITE);
-            HttpUrl staging = HttpUrl.parse(BingoApiClient.STAGING_SITE + path);
-            assertTrue(BingoApiClient.productionRequestAllowed(staging, "POST"));
-            String discovery = path.replace("12/capture", "discover");
-            assertTrue(BingoApiClient.productionRequestAllowed(
-                HttpUrl.parse(BingoApiClient.STAGING_SITE + discovery), "POST"));
-            assertFalse(BingoApiClient.productionRequestAllowed(
-                HttpUrl.parse(BingoApiClient.STAGING_SITE + discovery + "?character=test"), "POST"));
-            assertFalse(BingoApiClient.productionRequestAllowed(staging, "GET"));
-            assertFalse(BingoApiClient.productionRequestAllowed(
-                HttpUrl.parse(BingoApiClient.STAGING_SITE + path + "?character=test"), "POST"));
-            assertFalse(BingoApiClient.productionRequestAllowed(
-                HttpUrl.parse(BingoApiClient.STAGING_SITE + path.replace("/12/", "/0/")), "POST"));
-            BingoApiClient.useDevSite(BingoApiClient.CANONICAL_SITE);
-            assertFalse(BingoApiClient.productionRequestAllowed(
-                HttpUrl.parse(BingoApiClient.CANONICAL_SITE + discovery), "POST"));
-            assertFalse(BingoApiClient.productionRequestAllowed(
-                HttpUrl.parse(BingoApiClient.CANONICAL_SITE + path), "POST"));
-            BingoApiClient.useDevSite("https://example.com");
-            assertFalse(BingoApiClient.stagingBudgetRequestAllowed(
-                HttpUrl.parse("https://example.com" + path), "POST"));
-        } finally {
-            BingoApiClient.useDevSite(previous);
+    public void eventRoutesAllowOnlyTheirExactRequestsOnTheSignedInSite() {
+        String site = BingoApiClient.site(), pilots = "/api/runelite/v1/lower-the-better/pilots/", hunts = "/api/runelite/v1/hunts/";
+        for (String path : new String[]{pilots + "12/capture", pilots + "discover",
+                hunts + "rounds/3/find", hunts + "rounds/3/state", hunts + "rounds/3/guesses"}) {
+            assertTrue(path, allowed(site + path, "POST"));
+            assertFalse(path, allowed(site + path, "GET"));
+            assertFalse(path, allowed(site + path + "?character=test", "POST"));
+            assertFalse(path, allowed("https://example.com" + path, "POST"));
         }
+        assertTrue(allowed(site + hunts + "current?character=test&known=a", "GET"));
+        assertFalse(allowed(site + hunts + "current?position=1", "GET"));
+        assertFalse(allowed(site + pilots + "0/capture", "POST"));
+        assertFalse(allowed(site + hunts + "rounds/3/positions", "POST"));
+    }
+
+    private static boolean allowed(String url, String method) {
+        return BingoApiClient.productionRequestAllowed(HttpUrl.parse(url), method);
     }
 
     @Test

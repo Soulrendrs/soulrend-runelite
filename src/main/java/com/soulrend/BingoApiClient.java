@@ -71,8 +71,6 @@ public class BingoApiClient {
 			var url = chain.request().url();
 			if (!allowedOrigin(url, HttpUrl.parse(site()))
 				|| (knownSite() && !productionRequestAllowed(url, chain.request().method()))
-                || (url.encodedPath().startsWith("/api/runelite/v1/lower-the-better/")
-                    && !stagingBudgetRequestAllowed(url, chain.request().method()))
 				|| (isBingoIconPath(url.encodedPath()) && !"GET".equals(chain.request().method())))
 				throw new IOException("Request blocked: not an allowed Soulrend API route.");
 			return chain.proceed(chain.request());
@@ -100,7 +98,10 @@ public class BingoApiClient {
 		if (!allowedOrigin(url, HttpUrl.parse(site()))) return false;
 		String path = url.encodedPath();
 		boolean get = "GET".equals(method), post = "POST".equals(method);
-		if (path.startsWith("/api/runelite/v1/lower-the-better/")) return stagingBudgetRequestAllowed(url, method);
+		if (path.equals("/api/runelite/v1/hunts/current")) return get
+			&& Set.of("character", "known").containsAll(url.queryParameterNames());
+		if (path.matches("/api/runelite/v1/(?:lower-the-better/pilots/(?:discover|[1-9][0-9]*/capture)"
+			+ "|hunts/rounds/[1-9][0-9]*/(?:find|state|guesses))")) return post && url.query() == null;
 		if (isBingoIconPath(path)) return get && url.query() == null;
 		if (path.equals("/api/runelite/v1/device/start") || path.equals("/api/runelite/v1/device/poll")
 			|| path.equals("/api/runelite/v1/session/revoke") || path.equals("/api/runelite/v1/character/verify")) return post;
@@ -115,13 +116,6 @@ public class BingoApiClient {
             && url.queryParameter("character").length() <= 12;
 		return path.matches("/api/runelite/v1/events/[1-9][0-9]*/evidence") && (get || post);
 	}
-
-	/** Explicit staging origin and exact pilot routes. */
-    static boolean stagingBudgetRequestAllowed(HttpUrl url, String method) {
-        return STAGING_SITE.equals(site()) && allowedOrigin(url, HttpUrl.parse(STAGING_SITE))
-            && "POST".equals(method) && url.query() == null
-            && url.encodedPath().matches("/api/runelite/v1/lower-the-better/pilots/(?:discover|[1-9][0-9]*/capture)");
-    }
 
 	static boolean productionMode() { return knownSite(); }
 
@@ -442,10 +436,8 @@ public class BingoApiClient {
         }
     }
 
-    /** Staging-only negotiated read; status belongs to this response, never the shared legacy status. */
+    /** Negotiated read; status belongs to this response, never the shared legacy status. */
     CompanionCatalogResponse companionCatalog(String token, String character) {
-        if (!SoulrendBuild.STAGING_ONLY || !STAGING_SITE.equals(site()))
-            return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.INCOMPATIBLE);
         if (!trackerIdentityMatches(token, character))
             return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.PAUSED);
         var url = HttpUrl.parse(authUrl("/api/runelite/v1/events")).newBuilder()

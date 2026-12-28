@@ -31,7 +31,6 @@ import okhttp3.ResponseBody;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
-import static org.junit.Assume.assumeTrue;
 
 public class CompanionSidebarTest {
     private static final String LEGACY = "{\"events\":[{\"id\":7,\"name\":\"Classic fixture\",\"status\":\"active\"}]}";
@@ -47,7 +46,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void malformedExpiredAndOfflineResponsesDoNotOpenLegacyBoard() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.assertCompanionFailure(200, "Invalid event response");
             fixture.assertCompanionFailure(401, "Session expired");
@@ -60,7 +58,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void aReplyForThePreviousCharacterIsDropped() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = LEGACY;
             SwingUtilities.invokeAndWait(() -> {
@@ -76,7 +73,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void scopedLiveInvalidationBypassesOnlyHealthyPollingCooldown() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = READY;
             SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
@@ -99,7 +95,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void scopedLiveInvalidationDiscardsSupersededReadAndCoalesces() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = READY;
             SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
@@ -127,7 +122,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void lowerTheBetterStatusUpdatesWithoutConfusingSameIdClassicBoard() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = budgetCatalog("open", "registration_required", true);
             SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
@@ -160,7 +154,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void liveCompetitionOffersTheAttemptButtonOnlyWhenTheServerIsReady() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             var plugin = new SoulrendPlugin();
             plugin.budgetPilot = new BudgetPilotController(fixture.api, Runnable::run);
@@ -190,7 +183,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void boardInboxAndBackStayInsideTheOneSidebar() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
             SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
@@ -233,7 +225,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void aBoardPageShowsOnlyTheEventItWasOpenedFor() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
             fixture.legacyBody = "{\"events\":[{\"id\":8,\"name\":\"Another bingo\",\"status\":\"active\"}]}";
@@ -253,7 +244,6 @@ public class CompanionSidebarTest {
     }
 
     @Test public void signingInAndOutOfTheGameKeepsTheSameSidebar() throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = READY;
             fixture.api.setCurrentRsn(null);
@@ -282,18 +272,6 @@ public class CompanionSidebarTest {
             });
             assertEquals(1, fixture.requests.size());
         }
-    }
-
-    @Test public void theReleaseBuildKeepsTheBingoPanel() throws Exception {
-        org.junit.Assume.assumeFalse(SoulrendBuild.STAGING_ONLY);
-        SwingUtilities.invokeAndWait(() -> {
-            var api = new BingoApiClient(new Gson(), new OkHttpClient());
-            var sidebar = new SoulrendSidebarPanel(new SoulrendSidebarDataSource(api), api, null, null, null, null, null);
-            sidebar.onScreen = true;
-            sidebar.refresh(true);
-            assertNull(sidebar.companionSession);
-            sidebar.onDeactivate();
-        });
     }
 
     private static String liveBudgetCatalog(String gameplay) {
@@ -344,7 +322,6 @@ public class CompanionSidebarTest {
     }
 
     private static void verifyWithoutEventList(String body) throws Exception {
-        assumeTrue(SoulrendBuild.STAGING_ONLY);
         try (Fixture fixture = new Fixture()) {
             fixture.companionBody = body;
             Container panel = fixture.sidebar.getWrappedPanel();
@@ -418,7 +395,7 @@ public class CompanionSidebarTest {
             var client = new OkHttpClient.Builder().addInterceptor(chain -> {
                 Request request = chain.request();
                 requests.add(request);
-                assertEquals("staging.soulrend.events", request.url().host());
+                assertEquals(SoulrendBuild.SITE_HOST, request.url().host());
                 assertEquals("GET", request.method());
                 assertEquals("Bearer fixture-token", request.header("Authorization"));
                 boolean inbox = request.url().encodedPath().contains("notifications");

@@ -9,7 +9,7 @@ import java.util.concurrent.Executor;
 import net.runelite.api.Client;
 
 /**
- * Lower the Better attempt recorder (staging server only). Short synchronized sections protect queue state;
+ * Lower the Better attempt recorder. Short synchronized sections protect queue state;
  * all network calls run on the supplied off-thread executor, never on a game tick.
  */
 final class BudgetPilotController {
@@ -105,7 +105,7 @@ final class BudgetPilotController {
     synchronized boolean active() { return run != null; }
     synchronized String status() { return status; }
 
-    /** Called only after the staging sidebar's explicit per-attempt disclosure. */
+    /** Called only after the sidebar's explicit per-attempt disclosure. */
     synchronized void start(BudgetPilotTransport.PilotChoice choice) {
         if (run != null) return;
         try {
@@ -120,7 +120,7 @@ final class BudgetPilotController {
             executor.execute(() -> begin(current));
         } catch (RuntimeException e) {
             run = null;
-            status = "Cannot start: sign into staging";
+            status = "Cannot start: sign in first";
         }
     }
 

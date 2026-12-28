@@ -56,9 +56,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
     /** The one bingo the companion opened a board page for, or 0 to choose from the event list. */
     private int boardEvent;
     private JPanel header, titleRow;
-    final JButton budgetPilotButton = new JButton("Lower the Better");
-    final JLabel budgetPilotStatus = small("", MUTED);
-    final JPanel budgetPilotRow = new JPanel(new BorderLayout(0, 3));
+    private boolean choosingPilot;
     final Timer budgetPilotTimer = new Timer(1000, e -> refreshBudgetPilot());
 	final JButton inboxButton = new JButton(new GlyphIcon(BELL, 15));
 	long nextNotificationCountAt;
@@ -241,15 +239,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		accountRowPanel.add(accountStatus, SOUTH);
 		left(accountRowPanel).setVisible(false);
 
-		styleFlatButton(budgetPilotButton, TEXT);
-        budgetPilotButton.addActionListener(e -> budgetPilotAction());
-        budgetPilotRow.setOpaque(false);
-        left(budgetPilotRow); // one centred child would push every left-aligned row above it sideways
-        budgetPilotRow.add(budgetPilotButton, NORTH);
-        budgetPilotRow.add(budgetPilotStatus, SOUTH);
-        budgetPilotRow.setVisible(false);
         var top = column();
-        addAll(top, titleRow, gap(12), signInRow, accountRowPanel, gap(6), budgetPilotRow);
+        addAll(top, titleRow, gap(12), signInRow, accountRowPanel);
 		header.add(top, NORTH);
 
 		return header;
@@ -303,25 +294,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
     private void refreshBudgetPilot() {
-        // The event companion replaces this panel, so it shows the attempt control itself (#1079).
-        if (companionSession != null) { budgetPilotRow.setVisible(false); companionSession.refreshPilot(); return; }
-        BudgetPilotController pilot = budgetPilot();
-        boolean visible = pilot != null;
-        budgetPilotRow.setVisible(visible);
-        if (visible) {
-            budgetPilotButton.setText(pilot.active() || pilot.preparing() ? budgetPilotLabel(pilot) : "Lower the Better");
-            budgetPilotStatus.setText(pilot.status());
-            budgetPilotStatus.setToolTipText(pilot.status());
-            String[] lines = pilot.overlay();
-            if (lines != null && !lines[2].isEmpty())
-                budgetPilotStatus.setToolTipText("<html>" + lines[2].replace("\n", "<br>") + "</html>");
-        }
+        if (companionSession != null) companionSession.refreshPilot();
     }
 
-    /** The attempt recorder, or null when this build, site or session cannot record. */
+    /** The attempt recorder, or null while signed out. */
     BudgetPilotController budgetPilot() {
-        return BingoApiClient.STAGING_SITE.equals(BingoApiClient.site()) && !api.needsSignIn()
-            ? data.fromPlugin(p -> p.budgetPilot, null) : null;
+        return api.needsSignIn() ? null : data.fromPlugin(p -> p.budgetPilot, null);
+    }
+
+    /** The round client, or null while signed out. */
+    HuntClient hunts() {
+        return api.needsSignIn() ? null : data.fromPlugin(p -> p.hunts, null);
     }
 
     String budgetPilotLabel(BudgetPilotController pilot) {
@@ -355,16 +338,17 @@ public class SoulrendSidebarPanel extends PluginPanel {
     }
 
     private void chooseBudgetPilot(BudgetPilotController pilot) {
+        if (choosingPilot) return;
         try {
             var discovery = BudgetPilotTransport.discovery(api);
-            budgetPilotButton.setEnabled(false);
+            choosingPilot = true;
             api.interactiveExecutor().execute(() -> {
                 List<BudgetPilotTransport.PilotChoice> choices;
                 try {
                     choices = discovery.discover();
                 } catch (Exception e) {
                     invokeLater(() -> {
-                        budgetPilotButton.setEnabled(true);
+                        choosingPilot = false;
                         if (discovery.sameIdentity() && dialogParent().isShowing()) {
                             JOptionPane.showMessageDialog(dialogParent(), "Could not load your competitions. Check your connection.");
                         }
@@ -372,7 +356,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                     return;
                 }
                 invokeLater(() -> {
-                    budgetPilotButton.setEnabled(true);
+                    choosingPilot = false;
                     if (!discovery.sameIdentity() || !dialogParent().isShowing()) return;
                     if (choices.isEmpty()) {
                         JOptionPane.showMessageDialog(dialogParent(), "No live competitions for this character and device.");
@@ -397,8 +381,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 });
             });
         } catch (RuntimeException e) {
-            budgetPilotButton.setEnabled(true);
-            JOptionPane.showMessageDialog(dialogParent(), "Sign into staging on a linked character and try again.");
+            choosingPilot = false;
+            JOptionPane.showMessageDialog(dialogParent(), "Sign in on a linked character and try again.");
         }
     }
 
@@ -1014,9 +998,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                         if (list.rename_check_available) {
                             rows.add(boardText("Character not verified yet. If you changed your name, approve it on Wise Old Man. Soulrend will check again automatically."));
                         } else if (list.registration_events == null || list.registration_events.isEmpty()) {
-                            rows.add(boardText(budgetPilotRow.isVisible()
-                                ? "No eligible events in this list. Check Lower the Better above for capture pilots."
-                                : "No eligible events for this character."));
+                            rows.add(boardText("No eligible events for this character."));
                         }
                     }
                     for (var e : list.events) {
@@ -1720,10 +1702,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
         readBingos(false);
     }
 
-    /** The event companion is the only sidebar in the staging build; the release build keeps this panel. */
+    /** The event companion is the sidebar; this panel is its bingo board and sign-in page. */
     private boolean companionEnabled() {
-        return SoulrendBuild.STAGING_ONLY && configManager != null
-            && BingoApiClient.STAGING_SITE.equals(BingoApiClient.site());
+        return configManager != null && BingoApiClient.knownSite();
     }
 
     /** Whether this panel's own board, or its sign-in help, is what the player is looking at. */
@@ -1750,7 +1731,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         companionSession = new CompanionSidebarSession(this, token, character);
         setBorder(createEmptyBorder());
         titleRow.setVisible(false);
-        budgetPilotRow.setVisible(false);
         showInWrapper(companionSession.component());
         if (companionSession.lobby) companionSession.showLobby(getScrollPane());
     }

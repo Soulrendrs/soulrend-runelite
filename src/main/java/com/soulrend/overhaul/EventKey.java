@@ -37,7 +37,7 @@ public final class EventKey {
 
     public String type() { return type; }
     public long id() { return id; }
-    public boolean knownType() { return CLASSIC_BINGO.equals(type) || LOWER_THE_BETTER.equals(type); }
+    public boolean knownType() { return EventType.of(type) != null; }
 
     @Override public boolean equals(Object other) {
         if (!(other instanceof EventKey)) return false;
