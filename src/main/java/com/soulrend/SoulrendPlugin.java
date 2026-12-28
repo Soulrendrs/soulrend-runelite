@@ -1,6 +1,5 @@
 package com.soulrend;
 
-import static com.soulrend.ChatPalette.Tone.WARN;
 import static java.util.Locale.ROOT;
 import static com.soulrend.ChatPatterns.find;
 import static com.soulrend.BingoApiClient.capped;
@@ -17,7 +16,6 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
 import net.runelite.api.events.*;
 import net.runelite.api.gameval.*;
-import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
@@ -41,7 +39,6 @@ import java.awt.image.BufferedImage;
 import java.io.*;
 import java.time.*;
 import java.util.*;
-import java.util.stream.Collectors;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -65,16 +62,10 @@ public class SoulrendPlugin extends Plugin {
 	ClientThread clientThread;
 
 	@Inject
-	ChatIconManager chatIconManager;
-
-	@Inject
 	SoulrendConfig config;
 
 	@Inject
 	OverlayManager overlayManager;
-
-	@Inject
-	net.runelite.client.ui.overlay.tooltip.TooltipManager tooltipManager;
 
 	// Always-on progress sidebar — a toolbar PluginPanel showing per-clan tile progress. Reads
 	// through SoulrendSidebarDataSource (see provideSidebarDataSource).
@@ -124,22 +115,9 @@ public class SoulrendPlugin extends Plugin {
 	@Inject
 	Gson gson;
 
-	// RuneLite's client-lifetime scheduler: still running after shutDown has stopped ours, so the
-	// last save of unsent pushes has somewhere to happen off the calling thread.
-	@Inject
-	ScheduledExecutorService sharedExecutor;
-
-	// ── OUTAGE RESILIENCE ─────────────────────────────────────────────────────────────────────
-	/** The last config poll failed to reach the site (down, slow, 5xx) — the next success is a recovery. */
-
-
 	ScheduledExecutorService executor;
 	// The startup retries and the 30s loop, cancelled explicitly on shutdown.
 	final List<ScheduledFuture<?>> loopTasks = new ArrayList<>();
-
-
-	// Debounce config refresh — prevents spam when multiple config keys change at once
-	// REFRESH_DEBOUNCE_MS = 1000, inlined at its one use.
 
 
 	/** Set while the client is coming back from the login screen, so a hop can't be mistaken for it. */
@@ -172,8 +150,6 @@ public class SoulrendPlugin extends Plugin {
 	// floor line credits BOTH its own floor and the any-floor name, so "complete 20 floors" and
 	// "clear floor 5 ten times" are both authorable; creditSepulchre dedups so a tile listing both
 	// still counts one.
-	// SEPULCHRE_ANY = "Hallowed Sepulchre", inlined at its one use.
-	// SEPULCHRE_COFFIN = "Grand Hallowed Coffin", inlined at its one use.
 
 	// Two more activities that keep a count but announce it in their own shape. Both fire on the
 	// ACTION (note the singular forms — "one offering", "1 rumour" — which a query-style report
@@ -189,35 +165,6 @@ public class SoulrendPlugin extends Plugin {
 	// ("Doom of Mokhaiotl delves" is a game-value counter now — the per-level completion varps, site
 	// lib/gameCounters — so the "Delve level: N duration:" line, chat-patterns.json "counter.doom_delve",
 	// stays parsed but credits nothing: counting both would double every delve.)
-	// HUNTER_RUMOURS = "Hunter Rumours", inlined at its one use.
-	// EGG_OFFERINGS = "Bird's egg offerings", inlined at its one use.
-
-	// Flag on a credit from a signal nobody has checked in game yet (site INFERRED_FLAGS): it counts,
-	// and staff see a "check" badge. Every unconfirmed game-value counter carries it.
-
-	// Slayer tasks, Doom delves, Tithe/Foundry points, Wintertodt rewards: read off varbits/varps
-	// (GameValueCounters, catalog on the site — lib/gameCounters). The names below are the chat-line
-	// counters, credited here.
-	//
-	// GOTR reward searches: one per "You found some loot:" inside the GOTR region (14484, as
-	// RuneLite's LootTrackerPlugin gates it) — under OUR name, so a "Guardians of the Rift" kill tile
-	// (the KC) never takes a search.
-	// GOTR_REGION = 14484, inlined at its one use.
-	static final String GOTR_SEARCHES = "Guardians of the Rift searches";
-	// "Elemental energy attuned: 1. Catalytic energy attuned: 2." at the end of a GOTR game — the
-	// reward points earned that game (chat-patterns.json "counter.gotr_energy"); amount = N.
-	static final String GOTR_ELEMENTAL = "GOTR elemental energy";
-	static final String GOTR_CATALYTIC = "GOTR catalytic energy";
-	static final String GOTR_ENERGY_TOTAL = "GOTR total energy";
-	// "You rummage through the offerings..." — one Vale Totems research point, five for the bulk
-	// "...five times" line (chat-patterns.json "counter.vale_offerings").
-	static final String VALE_RESEARCH = "Vale research points";
-	// "As you complete the golem it leaves a gift on the ground for you:" — one per sunstone golem
-	// (chat-patterns.json "counter.sunstone_golem"). The "You have crafted X golems on Wyrmscraig."
-	// tally is deliberately NOT read, so a golem counts once.
-	static final String SUNSTONE_GOLEMS = "Sunstone golems crafted";
-	// No trailing "(...)" in any counter name: the kill index drops a trailing parenthetical as a wiki
-	// qualifier.
 
 	/** Client tick of the last "You pick the X's pocket" line; ServerNpcLoot in that tick is a pocket. */
 	int pickpocketTick = -1;
@@ -282,18 +229,6 @@ public class SoulrendPlugin extends Plugin {
 	static final Set<ChatMessageType> PARSED_CHAT = EnumSet.of(GAMEMESSAGE,
 			SPAM, MESBOX, FRIENDSCHATNOTIFICATION);
 
-	// Completions that award a guaranteed item straight to the inventory — no loot event ever
-	// fires, and the collection-log line only fires on the FIRST-ever award, so repeat capes
-	// would need manual submission. The Jagex kill-count chat line fires on every completion,
-	// making it the repeat-safe credit signal. Keyed by the KC-line boss name (lowercase) →
-	// awarded item name. Sol Heredit is deliberately absent: repeat quivers arrive via the
-	// Fortis Colosseum reward chest, which fires LootReceived and is already drop-tracked —
-	// crediting the KC line too would double-count (the chest is claimed after the kill,
-	// outside the dedup window).
-	static final Map<String, String> GUARANTEED_AWARDS = Map.of(
-			"tzkal-zuk", "Infernal cape",
-			"tztok-jad", "Fire cape");
-
 	// Chat styling, in BOTH the forms the game uses. RuneLite's <col=…> / <img=…> markup is the
 	// familiar one; the other is Jagex's older @tag@ colour codes (@red@, @dre@ …), which now
 	// include named ones the game puts inline with the text — a Combat Achievement line arrives as
@@ -334,11 +269,6 @@ public class SoulrendPlugin extends Plugin {
 	// agreed with the bug rather than with the game. The test now uses the real line.
 	// → chat-patterns.json "level.up" (ChatPatterns).
 
-	// Quest completions come off the quest scroll (InterfaceID.QUESTSCROLL), whose QUEST_TITLE is
-	// the "You have completed <Quest>!" line. Same signal RuneLite's screenshot plugin keys off.
-	// Session dedup — the scroll widget can reload (resizing, lag) without a new completion.
-	final Set<String> announcedQuests = new LinkedHashSet<>();
-
 	// Quest-name extraction, ported from RuneLite's ScreenshotPlugin (BSD-2) — the scroll text
 	// varies: "You have completed The Corsair Curse!", "'One Small Favour' completed!",
 	// "Congratulations! You have defeated the Culinaromancer!" (RFD subquests), and the
@@ -355,22 +285,6 @@ public class SoulrendPlugin extends Plugin {
 	// A queue (not a single slot): one kill can complete several CA tasks in the same tick — the
 	// game prints a message per task and we must post every one, not just the last.
 	final List<PendingCaTask> pendingCaTasks = new ArrayList<>();
-	// Task names already announced this session. Dedups recompletions (the in-game "repeat
-	// completion" message) by NAME — which also lets multiple completions in one tick all post,
-	// unlike the old points-delta guard that saw a single rise per tick and dropped the rest.
-	final Set<String> notifiedCaTasks = new LinkedHashSet<>();
-	// One nudge per session about the in-game "Repeat completion" CA setting.
-	boolean caRepeatNudgeSent;
-	// One nudge per session about the in-game loot drop notifications (rare-drop post dependency).
-	boolean lootNotifyNudgeSent;
-	// One per login: the in-game collection-log notification is off, so unlocks arrive only if the
-	// clan happens to broadcast them.
-	// Once-per-session tracking-suppression notices, so a member's client.log answers "why did
-	// nothing track" without a line per suppressed loot event. Keyed by reason; reset at login.
-	final Set<String> loggedSuppressions = new LinkedHashSet<>();
-	// Last logged tracking summary — config refreshes every ~30s, so the summary only logs when
-	// the tracking state actually changed (event, tile counts, completions).
-	String lastTrackingFingerprint;
 	// Last-known total CA points, baselined at login; used only for tier-clear detection now.
 	int lastCaPoints = -1;
 	boolean caPointsInitialized;
@@ -382,10 +296,6 @@ public class SoulrendPlugin extends Plugin {
 		final String task;
 
 	}
-	// Last-known total level, baselined at login so we only announce genuine crossings (not the
-	// total we logged in with). Total only ever rises on a skill level-up, so we check it there.
-	int lastTotalLevel = -1;
-	boolean totalLevelInitialized;
 	// Per-skill real level, so a milestone is detected off the stat event — independent of the in-game
 	// "Level-up interface" setting, which decides whether the chat line even carries the level number.
 	// announcedLevel (highest level posted or already held, per lowercased skill) dedups a level
@@ -412,16 +322,12 @@ public class SoulrendPlugin extends Plugin {
 	// LAST update, not from login: a client switching accounts (legacy logins, several on one RuneLite)
 	// still holds the previous account's real-looking table, so "hitpoints looks loaded" alone would
 	// seed the alt's levels if the new burst landed a tick late.
-	// STATS_SETTLE_TICKS = 3, inlined at its one use.
 
 	// A settled burst of screenshot-worthy facts goes this long after its first: two game ticks, enough for
 	// the "moments later" frame to show the floor loot (already down when the loot event fires) and to
 	// fold the facts of one kill into one proof.
-	// COALESCE_FLUSH_MS = 1_200, inlined at its one use.
 	// The credit goes first, image-less, this soon (one event's facts together); the screenshot follows.
-	// CREDIT_COALESCE_MS = 150, inlined at its one use.
 	// Past this since its credit, a screenshot that still can't go up is given up on: the site has reversed it.
-	// PROOF_GIVE_UP_MS = 90_000, inlined at its one use.
 
 	// ---- Kill-count tiles ----------------------------------------------------------------
 	// Lowercased NPC name -> the kill tiles that count it. Rebuilt on each config refresh.
@@ -487,7 +393,6 @@ public class SoulrendPlugin extends Plugin {
 	// Telegrab guard: same idea, but the projectile takes several ticks to deliver the
 	// item, so the window is wider.
 	volatile int lastTelegrabTick = -20;
-	// TELEGRAB_GUARD_TICKS = 8, inlined at its one use.
 	// Trade/bank items can land in the inventory on the same tick their interface closes —
 	// remember the close so those gains stay suppressed too.
 	volatile int lastSuppressCloseTick = -10;
@@ -509,7 +414,6 @@ public class SoulrendPlugin extends Plugin {
 		// which can only reach staging.soulrend.events, records attempts.
 		budgetPilot = SoulrendBuild.STAGING_ONLY
 			? new BudgetPilotController(apiClient, apiClient.interactiveExecutor()) : null;
-		// A capture cut short by the last shutdown must not keep every overlay hidden.
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
 		OffThread.bindClientThread(client::isClientThread);
@@ -632,12 +536,6 @@ public class SoulrendPlugin extends Plugin {
 		return execLive() ? executor.schedule(task, ms, TimeUnit.MILLISECONDS) : null;
 	}
 
-	/** Cancel a pending task and schedule its replacement — the debounce every push here uses. */
-	ScheduledFuture<?> reschedule(ScheduledFuture<?> pending, Runnable task, long ms) {
-		if (pending != null) pending.cancel(false);
-		return later(task, ms);
-	}
-
 	static void cancel(ScheduledFuture<?> task) {
 		if (task != null) task.cancel(false);
 	}
@@ -646,8 +544,6 @@ public class SoulrendPlugin extends Plugin {
 	void cancelScheduledTasks() {
 		for (var task : loopTasks) cancel(task);
 		loopTasks.clear();
-		synchronized (this) {
-		}
 	}
 
 	String cfgGet(String key) {
@@ -753,8 +649,6 @@ public class SoulrendPlugin extends Plugin {
 		lastSkillLevel.clear();
 		lastSkillXp.clear();
 		announcedLevel.clear();
-		totalLevelInitialized = false;
-		lastTotalLevel = -1;
 	}
 
 	/**
@@ -1037,7 +931,6 @@ public class SoulrendPlugin extends Plugin {
 			lastCaPoints = -1;
 			caPointsInitialized = false;
 			pendingCaTasks.clear();
-			notifiedCaTasks.clear();
 		}
 		if (on) pushSoon();
 		if (gs == GameState.LOADING) {
@@ -1090,16 +983,9 @@ public class SoulrendPlugin extends Plugin {
 			// Next login gets its one line back: "it ran and agreed with the site" is worth saying
 			// once per session, and only once.
 			// "Already announced" is per account: an alt's first of the same task or quest is news.
-			notifiedCaTasks.clear();
-			announcedQuests.clear();
-			caRepeatNudgeSent = false;
-			lootNotifyNudgeSent = false;
 			// Re-evaluate setup + linking for the next account that logs in.
 			setupWarned = false;
-			unlinkedWarnedFor = null;
 			// Diagnostics start fresh per account: re-log suppressions and one tracking summary.
-			loggedSuppressions.clear();
-			lastTrackingFingerprint = null;
 			// Clear the RSN + account hash so we don't keep stamping the previous account
 			// onto requests that fire before the next login completes.
 			apiClient.setCurrentRsn(null);
@@ -1132,7 +1018,6 @@ public class SoulrendPlugin extends Plugin {
 	// Set on LOGGED_IN; the first tick with a name and account hash (or the cap) runs the stamp.
 	boolean identityStampPending;
 	int identityWaitTicks;
-	// MAX_IDENTITY_WAIT_TICKS = 5, inlined at its one use.
 
 	void maybeStampIdentityOnTick() {
 		if (!identityStampPending) return;
@@ -1143,7 +1028,6 @@ public class SoulrendPlugin extends Plugin {
 		submit(this::stampIdentityAndGreet);
 	}
 
-	// MAX_IDENTITY_STAMP_RETRIES = 5, inlined at its one use.
 
 	/** Both values are needed for the first-play claim: an RSN finds the synced row and the stable
 	 * account hash is the continuity anchor that lets the site merge it without a manual step. */
@@ -1331,78 +1215,6 @@ public class SoulrendPlugin extends Plugin {
 		return (int) Math.max(0, cfgLong(CFG_FIRST_RUN_NUDGES));
 	}
 
-	// Warn once per session (per event) when the logged-in RSN is a player in a live bingo that isn't
-	// linked to this account — otherwise tracking is silently off. The server flags it; reset on logout.
-	String unlinkedWarnedFor;
-
-	void warnUnlinkedRsn(String eventName) {
-		if (eventName == null || eventName.equals(unlinkedWarnedFor)) return;
-		unlinkedWarnedFor = eventName;
-		var rsn = getLocalPlayerName();
-		sendChatMessage((rsn != null ? rsn : "This account") + " is playing in \"" + eventName
-				+ "\" but isn't linked to your Soulrend account — your drops won't count. Verify this RSN on the Soulrend site.");
-	}
-
-	// ---- Connection-health nag: broken Account Token / unreachable site ----
-	// A configured plugin whose token is rejected (401/403) or whose site won't resolve tracks
-	// nothing, silently. We surface that in chat — but only after the failure has PERSISTED past a
-	// grace window (so a brief blip, e.g. right after the PC wakes, doesn't nag), then at most once
-	// every few minutes. Driven from the 30s config refresh, the one choke point for authed
-	// connectivity, so it covers both the active-event and weekly-only cases.
-	enum ConnProblem { NONE, TOKEN, UNREACHABLE }
-	long connFailingSinceMs;   // start of the current failure streak; 0 = healthy
-	long connLastWarnedMs;     // last chat nag; 0 = not yet warned this streak
-	ConnProblem connProblem = ConnProblem.NONE;
-	// CONN_WARN_GRACE_MS = 90_000, inlined at its one use. ride out blips before the first nag
-	// CONN_WARN_INTERVAL_MS = 5 * 60_000, inlined at its one use. then re-nag at most this often
-
-	/** A config refresh succeeded — token + URL are good. Clear the streak, announce recovery once. */
-	void noteConnectionOk() {
-		if (connProblem == ConnProblem.NONE) return;
-		if (connLastWarnedMs != 0L && loggedIn()) sendChatMessage(Tone.DONE, "Soulrend: reconnected — tracking is back on.");
-		connProblem = ConnProblem.NONE;
-		connFailingSinceMs = 0L;
-		connLastWarnedMs = 0L;
-	}
-
-	/** A config refresh failed. Classify + (throttled) nag when it's a token/URL problem, not a blip. */
-	void noteConnectionProblem(IOException e) {
-		var problem = classifyConnProblem(e);
-		if (problem == ConnProblem.NONE) return; // unclassified/transient — already logged; don't guess-nag
-		var now = now();
-		if (connProblem != problem) {
-			// First failure of a streak, or the category changed (URL came back but token now bad).
-			connProblem = problem;
-			connFailingSinceMs = now;
-			connLastWarnedMs = 0L;
-		}
-		// A rejected token is the site's answer, not a blip: say so at once. Only an unreachable site gets the grace window.
-		if (problem != ConnProblem.TOKEN && now - connFailingSinceMs < 90_000 /* CONN_WARN_GRACE_MS */
-				|| connLastWarnedMs != 0L && now - connLastWarnedMs < 5 * 60_000 /* CONN_WARN_INTERVAL_MS */ // throttled
-				|| !loggedIn()) return; // no chat to read yet — hold the nag until they're in-game
-		connLastWarnedMs = now;
-		if (problem == ConnProblem.TOKEN) {
-			sendChatMessage(WARN, "Soulrend: your Account Token was rejected — tracking is OFF. "
-					+ "Press Sign out in the Soulrend side panel, then Sign in again.");
-		} else {
-			sendChatMessage(WARN, "Soulrend: can't reach the site" + configuredHostSuffix() + " — tracking is OFF. "
-					+ "Check your connection.");
-		}
-	}
-
-	static ConnProblem classifyConnProblem(IOException e) {
-		if (e instanceof java.net.UnknownHostException
-				|| e instanceof java.net.ConnectException
-				|| e instanceof java.net.SocketTimeoutException
-				|| e instanceof javax.net.ssl.SSLException) return ConnProblem.UNREACHABLE;
-		int code = e instanceof HttpStatusException ? ((HttpStatusException) e).code : 0;
-		return code == 401 || code == 403 ? ConnProblem.TOKEN : ConnProblem.NONE; // NONE: e.g. a 5xx / other transient — logged, but not a config problem
-	}
-
-	/** " (host)" for the unreachable message. */
-	String configuredHostSuffix() {
-		return " (" + BingoApiClient.site().replaceFirst("^https?://", "") + ")";
-	}
 
 
 	/** Canonical server loot, with per-NPC client fallback correlation. */
@@ -1585,14 +1397,6 @@ public class SoulrendPlugin extends Plugin {
 	void boardChanged() {
 		var panel = sidebarPanel;
 		if (panel != null) panel.boardChanged();
-	}
-
-	static int parseCount(String digits) {
-		try {
-			return digits == null ? 0 : Integer.parseInt(digits.replace(",", ""));
-		} catch (NumberFormatException e) {
-			return 0;
-		}
 	}
 
 	/* ----------------------------- Item-gain tiles ----------------------------- */
@@ -1799,30 +1603,8 @@ public class SoulrendPlugin extends Plugin {
 		return c == null || c.isEmpty();
 	}
 
-	/** Whole seconds for a wait in chat — rounded up, never "0s". */
-	static long secs(long ms) {
-		return Math.max(1, (ms + 999) / 1000);
-	}
 
 
-
-
-	/** A chat line Soulrend wrote itself: "[Soulrend] …", after any timestamp (no player can write a non-sender line). */
-	static boolean soulrendLine(String raw) {
-		if (raw == null) return false;
-		var plain = new StringBuilder(raw.length());
-		for (int i = 0; i < raw.length(); i++) {
-			char ch = raw.charAt(i);
-			if (ch == '<') {
-				int close = raw.indexOf('>', i);
-				if (close < 0) break;
-				i = close;
-			} else plain.append(ch == '\u00A0' ? ' ' : ch);
-		}
-		return SOULREND_LINE.matcher(plain).lookingAt();
-	}
-
-	static final Pattern SOULREND_LINE = Pattern.compile("^(?:\\s*\\[[^\\]]*\\])*?\\s*\\[Soulrend\\] ");
 
 
 	/** Ask the sidebar to re-read, from the EDT — it is Swing, and callers here are on worker threads. */
@@ -1992,14 +1774,6 @@ public class SoulrendPlugin extends Plugin {
 		return s.equals("loot chest") || s.contains("loot key");
 	}
 
-	/**
-	 * True when the item (by name) is a loot key — its contents fire a separate
-	 * LootReceived when opened.
-	 */
-	static boolean isLootKey(String name) {
-		return name != null && name.toLowerCase().contains("loot key");
-	}
-
 
 	/**
 	 * The raid modes the game appends to a base name. A CLOSED SET, deliberately.
@@ -2149,24 +1923,6 @@ public class SoulrendPlugin extends Plugin {
 
 
 
-	/**
-	 * Higher of GE price and high-alch value for a single item. Safe to call on
-	 * the client thread.
-	 */
-	long itemUnitValue(int itemId) {
-		long ge = 0, ha = 0;
-		try {
-			ge = Math.max(0, itemManager.getItemPrice(itemId));
-		} catch (Exception ignored) {
-		}
-		try {
-			var comp = itemManager.getItemComposition(itemId);
-			if (comp != null) ha = Math.max(0, comp.getHaPrice());
-		} catch (Exception ignored) {
-		}
-		return Math.max(ge, ha);
-	}
-
 
 
 	private static final long SPLIT_CHAT_RESTORE_NANOS = TimeUnit.SECONDS.toNanos(1);
@@ -2253,14 +2009,6 @@ public class SoulrendPlugin extends Plugin {
 		return baos.toByteArray();
 	}
 
-	static BufferedImage copyFrame(BufferedImage src) {
-		var copy = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
-		var g = copy.createGraphics();
-		g.drawImage(src, 0, 0, null);
-		g.dispose();
-		return copy;
-	}
-
 
 
 	// Gold prefix flags the line as Soulrend; white body stays readable on any background (OSRS text
@@ -2326,29 +2074,6 @@ public class SoulrendPlugin extends Plugin {
 	}
 
 
-
-	/**
-	 * The send contract the profile-sync pushes share: the result on success (backoff cleared), else
-	 * null after the matching handler ran — rate-limited (gets the wait in ms), refused for good
-	 * (drop the batch) or failed (backoff bumped, batch kept); the last two get the error message.
-	 */
-	<T> T pushBatch(String what, SyncBackoff backoff, long now, Callable<T> send,
-			LongConsumer limited, Consumer<String> refused, Consumer<String> failed) {
-		try {
-			var result = send.call();
-			backoff.onSuccess();
-			return result;
-		} catch (RateLimitedException e) {
-			limited.accept(e.retryAfterMs);
-		} catch (PermanentSubmissionException e) {
-			log.info("{} refused ({})", what, e.getClass().getSimpleName());
-			refused.accept(e.getMessage());
-		} catch (Exception e) {
-			backoff.onFailure(now);
-			failed.accept(e.getMessage());
-		}
-		return null;
-	}
 
 
 

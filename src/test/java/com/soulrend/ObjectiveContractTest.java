@@ -11,7 +11,7 @@ import static org.junit.Assert.*;
 public class ObjectiveContractTest {
     @Test
     public void multiNpcRulesKeepTargetIdentitiesAndExactObservedNames() {
-        var rule = new Gson().fromJson("{\"kind\":\"npc_kill\",\"npc_id\":3014,\"npc_ids\":[3014,3106,99999],\"npc_targets\":["
+        var rule = new Gson().fromJson("{\"kind\":\"npc_kill\",\"strategy\":\"sets\",\"scope\":\"team\",\"quantity\":1,\"npc_id\":3014,\"npc_ids\":[3014,3106,99999],\"npc_targets\":["
             + "{\"npc_id\":3014,\"npc_ids\":[3014,3106],\"npc_name\":\"Goblin\",\"quantity\":2},"
             + "{\"npc_id\":99999,\"npc_ids\":[99999],\"npc_name\":\"Man\",\"quantity\":3}]}", ObjectiveRule.class);
         assertTrue(rule.matchesNpc(3106));

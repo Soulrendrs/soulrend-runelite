@@ -10,7 +10,6 @@ import java.util.regex.Pattern;
 import javax.swing.*;
 import net.runelite.client.ui.*;
 import javax.swing.event.*;
-import javax.swing.text.JTextComponent;
 
 /**
  * The side panel's shared Swing pieces — the labels, rows, cards and click wiring every view builds
@@ -140,21 +139,6 @@ final class Ui {
 		return true;
 	}
 
-	/** Lights up under the mouse and does {@code onClick} — so a row or tile says it can be opened. */
-	static void hoverable(JComponent c, Color base, Runnable onClick) {
-		c.setOpaque(true);
-		c.setBackground(base);
-		onClick(c, onClick).addMouseListener(new MouseAdapter() {
-			public void mouseEntered(MouseEvent e) {
-				c.setBackground(RAISED);
-			}
-
-			public void mouseExited(MouseEvent e) {
-				if (c.getMousePosition(true) == null) c.setBackground(base); // into a child is still inside
-			}
-		});
-	}
-
 	/** A left-aligned vertical stack on the panel background. */
 	static JPanel column() {
 		var p = new JPanel();
@@ -192,23 +176,6 @@ final class Ui {
 		f.setFont(REGULAR);
 		f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER),
 			BorderFactory.createEmptyBorder(4, 6, 4, 6)));
-	}
-
-	/** Runs {@code changed} on every edit of the field's text. */
-	static void onEdit(JTextComponent f, Runnable changed) {
-		f.getDocument().addDocumentListener(new DocumentListener() {
-			public void insertUpdate(DocumentEvent e) {
-				changed.run();
-			}
-
-			public void removeUpdate(DocumentEvent e) {
-				changed.run();
-			}
-
-			public void changedUpdate(DocumentEvent e) {
-				changed.run();
-			}
-		});
 	}
 
 	/** A transparent, left-aligned grid {@code cols} across. */
@@ -295,21 +262,6 @@ final class Ui {
 			var metrics = g.getFontMetrics();
 			g.drawString(placeholder, getInsets().left, (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
 			g.dispose();
-		}
-	}
-
-	/**
-	 * The server's UTC stamp — ISO ({@code 2026-07-29T12:00:00.000Z}), the space-separated SQLite
-	 * {@code yyyy-MM-dd HH:mm:ss} form, or a bare date (midnight UTC) — as epoch millis; -1 if unparseable.
-	 */
-	static long utcMillis(String ts) {
-		var s = ts == null ? "" : ts.trim().replace(' ', 'T');
-		try {
-			return s.length() == 10
-				? LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-				: Instant.parse(s.endsWith("Z") ? s : s + "Z").toEpochMilli();
-		} catch (RuntimeException e) {
-			return -1;
 		}
 	}
 

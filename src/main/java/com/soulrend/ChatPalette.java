@@ -2,7 +2,6 @@ package com.soulrend;
 
 import java.util.*;
 import java.util.regex.Pattern;
-import java.awt.Color;
 
 /**
  * What colour an Soulrend chat line is (site lib/chatLook). Every line has a {@link Tone}; the site hands
