@@ -1818,11 +1818,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		refreshButton.setText(on ? "Refreshing…" : "Refresh");
 	}
 
-	void tileCompleted() { liveBingoRefresh(); }
-
 	void boardChanged() { invokeLater(this::liveBingoRefresh); }
-
-	void liveCountsMoved() { invokeLater(this::refreshObservedGains); }
 
 
 	// ---- Render states ----------------------------------------------------------------------------
@@ -1868,13 +1864,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		l.setFont(SMALL);
 		l.setForeground(MUTED);
 		return left(l);
-	}
-
-	/** A card's white bold title and the gap under it. */
-	static JPanel cardTitle(String text) {
-		var p = column();
-		addAll(p, left(bold(text)), gap(6));
-		return capH(p);
 	}
 
 	/** Small white bold text. */

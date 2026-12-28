@@ -328,21 +328,6 @@ public final class VisualComponents {
         return p;
     }
 
-    public JPanel expandable(String title, JComponent content) {
-        JPanel p = card();
-        JToggleButton toggle = new JToggleButton();
-        toggle.setUI(new BasicToggleButtonUI());
-        styleButton(toggle, title);
-        content.setVisible(false);
-        toggle.addActionListener(e -> {
-            content.setVisible(toggle.isSelected());
-            p.revalidate();
-            p.repaint();
-        });
-        p.add(toggle);
-        p.add(content);
-        return p;
-    }
     /** Optional animated disclosure; close it alongside the owning event renderer. */
     public Disclosure animatedExpandable(String title, JComponent content, VisualMotion.Profile profile, boolean reduced) {
         return new Disclosure(title, content, profile, reduced);

@@ -316,3 +316,13 @@ Open: a real-client check of split private message masking, the official Hub pac
 ### Independent pool collaboration (website #483 / plugin #101)
 
 The sidebar and pinned objective overlay consume optional server-owned `collaboration.mode=independent_units`, `contribution_unit` and viewer-only `personal_useful_units`. The contribution unit is restricted to the existing unit allowlist (including tasks). Credited units are not a binary requirement count. The client never computes the authoritative allocation, submits a score, changes detection rules or shows hidden/locked contribution information. Older website payloads retain the existing rendering. Compile, Swing regression, website contract and real-game verification remain required before merging the draft.
+
+## Submission audit fixes (2026-12-28)
+
+- The multi-target branch is merged: combat achievement, combat clear and activity pools are matched against the website's lists, with one capture ID per completed task.
+- Picture paths may carry the website's 12-digit file hash.
+- The warnings for the second screenshot and for likely duplicates say that the chatbox is visible.
+- Unused methods, fields and legacy chat counters were removed, including connection warnings that nothing called.
+- The README links to the public privacy page. That page must be live before the plugin is submitted.
+
+Still open: a real-client check, and the code that only runs in the staging build (Lower the Better, companion sidebar) still sits in `src/main`.

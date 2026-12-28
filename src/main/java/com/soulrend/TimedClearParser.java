@@ -37,7 +37,6 @@ final class TimedClearParser {
 	TimedClearParser() {}
 
 	static final Pattern SPACES = Pattern.compile("\\s+");
-	static final Pattern TRAILING_NON_LETTERS = Pattern.compile("[^a-z]+$");
 
 	// A duration keyword followed (within a few non-digits) by an [h:]mm:ss token. Fractional
 	// ".ff" tails are intentionally left out of the capture group. Minutes go to three digits:
@@ -202,42 +201,6 @@ final class TimedClearParser {
 	static final String[] TRIAL_COURSES = { "tempor tantrum", "jubbly jive", "gwenith glide" };
 	static final String[] TRIAL_RANKS = { "swordfish", "shark", "marlin" };
 	// → chat-patterns.json "timed.trial_completion" (ChatPatterns).
-
-	/** {course, rank} from a Barracuda Trials completion line, or null if this line isn't one. */
-	static String[] parseTrialCompletion(String message) {
-		if (message == null) return null;
-		var m = ChatPatterns.find("timed.trial_completion", message.toLowerCase());
-		if (m == null) return null;
-		var course = norm(m.group("course"));
-		var rank = m.group("rank");
-		for (String c : TRIAL_COURSES) {
-			if (course.endsWith(c)) {
-				for (String r : TRIAL_RANKS) {
-					if (rank.equals(r)) {
-						return new String[]{ c, r };
-					}
-				}
-			}
-		}
-		return null;
-	}
-
-	/** {course, rank} a tile's activity targets (e.g. "Gwenith Glide — Marlin"), or null if it's not a rank tile. */
-	static String[] trialTileTarget(String activity) {
-		var a = norm(activity);
-		if (a.isEmpty()) return null;
-		for (String r : TRIAL_RANKS) {
-			if (a.endsWith(" " + r)) {
-				var course = TRAILING_NON_LETTERS.matcher(a.substring(0, a.length() - r.length())).replaceFirst("");
-				for (String c : TRIAL_COURSES) {
-					if (course.equals(c) || course.endsWith(c)) {
-						return new String[]{ c, r };
-					}
-				}
-			}
-		}
-		return null;
-	}
 
 	/** {@code a:b:c} as h:mm:ss, or {@code a:b} as mm:ss when {@code c} is null. Throws on a non-number. */
 	static int clockSeconds(String a, String b, String c) {

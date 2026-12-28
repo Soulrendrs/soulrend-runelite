@@ -302,21 +302,6 @@ public class TileTracker {
 		told.accept("Stopped tracking " + (w.label != null ? w.label : "a tile") + " (" + why + ")");
 	}
 
-	/**
-	 * A tile's numbers from the live push: the whole board's view, so ours is marked here (team first,
-	 * as the route ranks it for a caller), then shown like a fetch.
-	 */
-	void pushed(int event, int tileId, Progress p, int myTeam, int myPlayer) {
-		var w = pin(tileId);
-		if (w == null || w.event != event || p == null || p.teams == null || p.phase == null || p.phase.contains("ended")) return;
-		for (var t : p.teams) {
-			t.mine = t.teamId == myTeam;
-			if (t.members != null) t.members.forEach(m -> m.mine = m.id > 0 && m.id == myPlayer);
-		}
-		p.teams.sort((a, b) -> Boolean.compare(b.mine, a.mine));
-		show(event, tileId, w, p);
-	}
-
 	void show(int event, int tileId, Widget w, Progress p) {
 		w.progress = p;
 		w.label = p.label;
@@ -519,7 +504,6 @@ public class TileTracker {
 	}
 
 	static class Team {
-		int teamId;
 		String name;
 		String color;
 		long current;

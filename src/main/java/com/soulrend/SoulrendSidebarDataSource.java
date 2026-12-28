@@ -64,11 +64,6 @@ public class SoulrendSidebarDataSource {
 	}
 
 
-	/** Take every pin on {@code eventId} off the screen. */
-	void unpinAll(int eventId) {
-		withPlugin(p -> p.tileTracker().clear(eventId));
-	}
-
 	void setTileTracked(int eventId, int tileId, boolean on) {
 		withPlugin(p -> p.setTrackedTile(eventId, tileId, on));
 	}

@@ -4,8 +4,6 @@ import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.HashSet;
 import net.runelite.api.gameval.ItemID;
 
 /** Contextual guesses only: never a real acquisition observation. */

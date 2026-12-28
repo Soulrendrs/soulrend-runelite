@@ -75,7 +75,7 @@ public interface SoulrendConfig extends Config {
 
 	@ConfigItem(keyName = "twoFrameEvidence", name = "Two-frame drop evidence",
         description = "Capture the initial drop and a second settled-loot frame in one proof when available.",
-        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends an additional redacted game frame to " + SoulrendBuild.SITE_HOST + " for matching drops.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a second game screenshot to " + SoulrendBuild.SITE_HOST + " for matching drops, with your chatbox visible in it.",
         position = 20, section = "bingoSection")
     default boolean twoFrameEvidence() { return false; }
 
@@ -92,7 +92,7 @@ public interface SoulrendConfig extends Config {
 
     @ConfigItem(keyName = "submitInferredDuplicates", name = "Submit likely duplicate drops for review",
         description = "For a uniquely matched pet or Champion's scroll, send a screenshot as pending staff review. Never grants automatic credit.",
-        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends inferred duplicate-item activity and a redacted screenshot to " + SoulrendBuild.SITE_HOST + ". Staff must verify the result.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends inferred duplicate-item activity and a screenshot to " + SoulrendBuild.SITE_HOST + ", with your chatbox visible in it. Staff must verify the result.",
         position = 23, section = "bingoSection")
     default boolean submitInferredDuplicates() { return false; }
 

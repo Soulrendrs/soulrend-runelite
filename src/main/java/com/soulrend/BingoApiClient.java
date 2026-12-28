@@ -317,15 +317,10 @@ public class BingoApiClient {
         List<BoardTile> tiles;
         List<ConfirmedTile> highlights;
         TeamProgress progress;
-        List<TeamStanding> standings;
     }
     static final class TeamProgress {
         int visible, completed;
         Integer main_total, main_completed;
-    }
-    static final class TeamStanding {
-        int rank, points, completed;
-        String team;
     }
     static final class CollaborationProgress {
         Integer minimum_players, qualifying_players;
@@ -1262,16 +1257,6 @@ public class BingoApiClient {
 			: code == 413 ? "that was too large for the site to accept"
 			: code == 429 ? "the site is asking us to slow down"
 			: code >= 500 ? "the clan's site is having trouble" : "the site refused it (HTTP " + code + ")";
-	}
-
-	/** Milliseconds the server asked us to wait, or 0 when it didn't say. */
-	static long retryAfterFrom(String body) {
-		// No hint; the caller falls back to its own backoff.
-		try {
-			return Math.max(0, jsonObject(body).get("retryAfterMs").getAsLong());
-		} catch (RuntimeException e) {
-			return 0;
-		}
 	}
 
 	/** Classify an HTTP submission failure for the retry loop. */
