@@ -7,7 +7,6 @@ import static com.soulrend.overhaul.EventDescriptor.Capability.*;
 import static com.soulrend.overhaul.EventDescriptor.Phase.*;
 import static com.soulrend.overhaul.EventDescriptor.Registration.*;
 import static com.soulrend.overhaul.EventDescriptor.Eligibility.ELIGIBLE;
-import static com.soulrend.overhaul.EventDescriptor.Eligibility.INELIGIBLE;
 
 /** Dependency-free checks, also called from the JUnit suite. */
 public final class EventContractChecks {
@@ -16,7 +15,7 @@ public final class EventContractChecks {
     }
     public static void main(String[] args) {
         run();
-        System.out.println("Event contract checks passed (26 assertions)");
+        System.out.println("Event contract checks passed (31 assertions)");
     }
     public static void run() {
         EventKey bingo = new EventKey(EventKey.CLASSIC_BINGO, 7);
@@ -36,9 +35,9 @@ public final class EventContractChecks {
         EventDescriptor unknown = new EventDescriptor(new EventKey("future_event", 7), "Future", ACTIVE, ACCEPTED, ELIGIBLE, Set.of(VIEW_DETAILS, RECORD_ATTEMPT));
         check(!unknown.allows(VIEW_DETAILS), "unknown type uses generic presentation only");
         check(!unknown.allows(RECORD_ATTEMPT), "unknown capture denied");
-        EventDescriptor registration = new EventDescriptor(bingo, "Future", UPCOMING, OPEN, ELIGIBLE, Set.of(REQUEST_REGISTRATION));
-        check(registration.allows(REQUEST_REGISTRATION), "registration explicitly open");
-        check(!new EventDescriptor(bingo, "Future", UPCOMING, OPEN, INELIGIBLE, Set.of(REQUEST_REGISTRATION)).allows(REQUEST_REGISTRATION), "character gate");
+        for (EventDescriptor.Registration state : EventDescriptor.Registration.values())
+            check(new EventDescriptor(bingo, "Future", UPCOMING, state, ELIGIBLE, Set.of()).signedUp()
+                == (state == PENDING || state == ACCEPTED), "signed up: " + state);
         check(!new EventDescriptor(budget, "Done", COMPLETED, ACCEPTED, ELIGIBLE, Set.of(RECORD_ATTEMPT)).allows(RECORD_ATTEMPT), "completed capture denied");
         EventCatalog catalog = new EventCatalog();
         check(!catalog.publish(0, List.of(classic)), "unsolicited snapshot denied");

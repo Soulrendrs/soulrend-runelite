@@ -18,7 +18,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.*;
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -44,7 +43,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     private CompanionCatalogResponse current;
     private Instant lastSync;
     private long nextRead;
-    private boolean reading, readAgain, writing, closed;
+    private boolean reading, readAgain, closed;
     private int unread;
 
     CompanionSidebarSession(SoulrendSidebarPanel owner, String token, String character) {
@@ -75,7 +74,8 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             Arrays.stream(EventType.values()).map(type -> factory(type.wire)).collect(Collectors.toList())),
             activity, profileView(), () -> refresh(true),
             this::toggleInbox, this::settings, this::accountMenu, theme, motion, reducedMotion);
-        panel.onIncompatible("Open bingo board", () -> openPage(Page.BOARD, 0));
+        panel.stateAction(CompanionPanel.State.INCOMPATIBLE, "Open bingo board", () -> openPage(Page.BOARD, 0));
+        panel.stateAction(CompanionPanel.State.READY, "Open Soulrend website", () -> LinkBrowser.browse(BingoApiClient.site() + "/"));
         panel.updateAccount(character, null, null, "Checking connection", 0);
     }
 
@@ -174,7 +174,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         if (!valid()) return;
         if (boardShown()) { owner.readBingos(manual); return; }
         if (manual && page == Page.INBOX) owner.notificationPanel.refresh(true);
-        if (writing || reading) { if (manual) readAgain = true; return; }
+        if (reading) { if (manual) readAgain = true; return; }
         if (!manual && System.currentTimeMillis() < nextRead) return;
         reading = true;
         long ticket = catalog.beginRefresh();
@@ -228,9 +228,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         }
         // Authorized own-attempt history is a read-only snapshot, not an alert feed.
         for (EventDescriptor event : current.events) {
-            var detail = current.details.get(event.key());
-            if (!event.allows(EventDescriptor.Capability.VIEW_DETAILS) || detail == null || detail.budget == null || event.name().replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim().isEmpty()) continue;
-            for (var attempt : detail.budget.attempts) {
+            var budget = current.budgets.get(event.key());
+            if (!event.allows(EventDescriptor.Capability.VIEW_DETAILS) || budget == null || event.name().replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim().isEmpty()) continue;
+            for (var attempt : budget.attempts) {
                 if ("capturing".equals(attempt.status) || "none".equals(attempt.verification) && !"invalid".equals(attempt.status)) continue;
                 EventActivity.Status status = "invalid".equals(attempt.status) ? EventActivity.Status.INVALIDATED
                     : "verified".equals(attempt.verification) ? EventActivity.Status.CONFIRMED
@@ -356,13 +356,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                     @Override public JComponent component() { return content; }
                     @Override public void update(EventDescriptor event) {
                         content.removeAll();
-                        CompanionCatalogResponse.Detail detail = current == null ? null : current.details.get(event.key());
-                        boolean websiteRegistration = detail != null && detail.allowsWebsiteRegistration(event);
-                        if (detail != null) {
-                            DateTimeFormatter format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-                                .withZone(ZoneId.systemDefault());
-                            if (detail.budget != null) renderBudget(content, event, detail.budget, format);
-                        }
+                        var budget = current == null ? null : current.budgets.get(event.key());
+                        if (budget != null) renderBudget(content, event, budget,
+                            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(ZoneId.systemDefault()));
                         HuntClient hunts = owner.hunts();
                         if (hunts != null && hunts.plays(type) && event.phase() == EventDescriptor.Phase.ACTIVE) {
                             if (round == null) round = new HuntPanel(hunts, event.key(), visuals);
@@ -375,10 +371,8 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                                 () -> actions.open(event.key())), event.key(), "open-board"));
                             content.add(Box.createVerticalStrut(6));
                         }
-                        content.add(CompanionPanel.identifyAction(visuals.wideButton(
-                            websiteRegistration ? "Register on Soulrend" : "View event on website",
-                            () -> openWebsite(event.key(), websiteRegistration)), event.key(),
-                            websiteRegistration ? "website-registration" : "website-detail"));
+                        content.add(CompanionPanel.identifyAction(visuals.wideButton("View event on website",
+                            () -> openWebsite(event.key())), event.key(), "website-detail"));
                         content.revalidate(); content.repaint();
                     }
                     @Override public void onVisibilityChanged(boolean visible) { }
@@ -445,57 +439,16 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         return name.toString();
     }
 
-    private void openWebsite(EventKey key, boolean registration) {
-        if (!valid() || !catalog.allows(key, EventDescriptor.Capability.VIEW_DETAILS)) return;
-        // A button may outlive the snapshot that rendered it. Re-check registration against
-        // the current authorized row before deciding which website destination to open.
-        EventDescriptor event = current == null ? null : current.events.stream()
-            .filter(row -> row.key().equals(key)).findFirst().orElse(null);
-        CompanionCatalogResponse.Detail detail = current == null ? null : current.details.get(key);
-        if (event == null || !event.allows(EventDescriptor.Capability.VIEW_DETAILS)) return;
-        String route = websitePath(key, registration && detail != null && detail.allowsWebsiteRegistration(event));
-        if (route != null) LinkBrowser.browse(BingoApiClient.site() + route);
-    }
-
-    static String websitePath(EventKey key, boolean registration) {
-        EventType type = EventType.of(key.type());
-        return type == null ? null : type.websitePath(key.id(), registration);
+    private void openWebsite(EventKey key) {
+        // A button may outlive the snapshot that rendered it.
+        if (valid() && catalog.allows(key, EventDescriptor.Capability.VIEW_DETAILS))
+            LinkBrowser.browse(BingoApiClient.site() + EventType.of(key.type()).websitePath(key.id()));
     }
 
     @Override public void open(EventKey key) {
         if (valid() && EventKey.CLASSIC_BINGO.equals(key.type()) && key.id() <= Integer.MAX_VALUE
                 && catalog.allows(key, EventDescriptor.Capability.VIEW_BOARD))
             openPage(Page.BOARD, (int) key.id());
-    }
-
-    @Override public void requestRegistration(EventKey key, Consumer<Outcome> callback) {
-        if (!valid() || writing || reading || !EventKey.CLASSIC_BINGO.equals(key.type())
-                || key.id() > Integer.MAX_VALUE || !catalog.allows(key, EventDescriptor.Capability.REQUEST_REGISTRATION)) {
-            callback.accept(Outcome.UNAVAILABLE); return;
-        }
-        CompanionCatalogResponse.Detail detail = current.details.get(key);
-        if (detail == null || !"legacy".equals(detail.registrationChannel) || detail.buyIn == null) {
-            callback.accept(Outcome.UNSUPPORTED); return;
-        }
-        String name = current.events.stream().filter(e -> e.key().equals(key)).map(EventDescriptor::name).findFirst().orElse("");
-        if (!ClassicRegistration.confirm(panel, name, detail.buyIn, detail.outsideClan)) {
-            callback.accept(Outcome.UNAVAILABLE); refresh(true); return;
-        }
-        if (!valid() || reading || writing || current == null || current.details.get(key) != detail
-                || !catalog.allows(key, EventDescriptor.Capability.REQUEST_REGISTRATION)) {
-            callback.accept(Outcome.UNAVAILABLE); return;
-        }
-        writing = true;
-        ClassicRegistration.dispatch(owner.interactive(), () ->
-            catalog.allows(key, EventDescriptor.Capability.REQUEST_REGISTRATION)
-                && api.trackerIdentityMatches(token, character)
-                ? api.registrationRequest((int) key.id(), token, character) : 0, outcome -> {
-            if (!valid()) return;
-            writing = false;
-            callback.accept(outcome);
-            readAgain = false;
-            refresh(true);
-        });
     }
 
     @Override public void close() {

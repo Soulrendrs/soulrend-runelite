@@ -43,7 +43,6 @@ public final class IndependentReleaseChecks {
                                 if (capability == VIEW_DETAILS) expected = true;
                                 else if (eligibility == ELIGIBLE) {
                                     switch (capability) {
-                                        case REQUEST_REGISTRATION: expected = phase == UPCOMING && registration == OPEN; break;
                                         case VIEW_BOARD: expected = classic && phase != CANCELLED; break;
                                         case EDIT_PLAN: expected = classic && (phase == UPCOMING || phase == ACTIVE); break;
                                         case SUBMIT_EVIDENCE: expected = classic && phase == ACTIVE; break;

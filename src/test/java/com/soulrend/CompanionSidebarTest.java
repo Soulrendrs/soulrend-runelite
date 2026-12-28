@@ -114,7 +114,7 @@ public class CompanionSidebarTest {
             fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
                 assertNotNull(fixture.sidebar.companionSession);
-                assertTrue(hasText(fixture.sidebar.getWrappedPanel(), "No events available"));
+                assertTrue(hasText(fixture.sidebar.getWrappedPanel(), "No events yet"));
             });
             assertEquals(3, fixture.requests.size());
             assertTrue(fixture.work.isEmpty());
@@ -123,25 +123,23 @@ public class CompanionSidebarTest {
 
     @Test public void lowerTheBetterStatusUpdatesWithoutConfusingSameIdClassicBoard() throws Exception {
         try (Fixture fixture = new Fixture()) {
-            fixture.companionBody = budgetCatalog("open", "registration_required", true);
+            fixture.companionBody = budgetCatalog("pending", "registration_pending");
             SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
             fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
                 Container panel = fixture.sidebar.getWrappedPanel();
                 clickTooltip(panel, "View Budget fixture");
-                assertTrue(hasText(panel, "Registration required"));
-                assertTrue(hasText(panel, "Register on Soulrend"));
+                assertTrue(hasText(panel, "Staff must approve your registration."));
                 assertTrue(hasText(panel, "Attempts:"));
                 assertFalse(hasText(panel, "Open bingo board"));
             });
 
-            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
+            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed");
             SwingUtilities.invokeAndWait(() -> fixture.scopedRefresh("fixture-token", "Fixture Player"));
             fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
                 Container panel = fixture.sidebar.getWrappedPanel();
                 assertTrue(hasText(panel, "Kickoff delayed"));
-                assertFalse(hasText(panel, "Register on Soulrend"));
                 assertTrue(hasText(panel, "View event on website"));
                 clickTooltip(panel, "Back to event list");
                 clickTooltip(panel, "View Classic fixture");
@@ -150,6 +148,19 @@ public class CompanionSidebarTest {
             });
             assertEquals(2, fixture.requests.size());
             assertTrue(fixture.work.isEmpty());
+        }
+    }
+
+    @Test public void anEventTheCharacterIsNotSignedUpForIsNotListed() throws Exception {
+        try (Fixture fixture = new Fixture()) {
+            fixture.companionBody = budgetCatalog("open", "registration_required");
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                Container panel = fixture.sidebar.getWrappedPanel();
+                assertTrue(hasText(panel, "Classic fixture"));
+                assertFalse(hasText(panel, "Budget fixture"));
+            });
         }
     }
 
@@ -184,7 +195,7 @@ public class CompanionSidebarTest {
 
     @Test public void boardInboxAndBackStayInsideTheOneSidebar() throws Exception {
         try (Fixture fixture = new Fixture()) {
-            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
+            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed");
             SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
             fixture.completeRead();
             Container panel = fixture.sidebar.getWrappedPanel();
@@ -226,7 +237,7 @@ public class CompanionSidebarTest {
 
     @Test public void aBoardPageShowsOnlyTheEventItWasOpenedFor() throws Exception {
         try (Fixture fixture = new Fixture()) {
-            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed", false);
+            fixture.companionBody = budgetCatalog("accepted", "kickoff_delayed");
             fixture.legacyBody = "{\"events\":[{\"id\":8,\"name\":\"Another bingo\",\"status\":\"active\"}]}";
             SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
             fixture.completeRead();
@@ -260,7 +271,7 @@ public class CompanionSidebarTest {
             });
             fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
-                assertTrue(hasText(panel, "No events available"));
+                assertTrue(hasText(panel, "No events yet"));
                 assertTrue(visibleText(panel, "Activity"));
                 fixture.api.configure("");
                 fixture.sidebar.refresh(false);
@@ -275,23 +286,23 @@ public class CompanionSidebarTest {
     }
 
     private static String liveBudgetCatalog(String gameplay) {
-        return budgetCatalog("accepted", gameplay, false).replace("\"phase\":\"upcoming\"", "\"phase\":\"active\"")
+        return budgetCatalog("accepted", gameplay).replace("\"phase\":\"upcoming\"", "\"phase\":\"active\"")
             .replace("\"runelite_required\":true", "\"runelite_required\":true,\"boss_key\":\"abyssal_sire\",\"prize\":\"50,000,000 GP\"")
             .replace("\"ranking_enabled\":false", "\"ranking_enabled\":false,\"progress\":{\"attempts_used\":2,\"max_attempts\":3,"
                 + "\"recent_attempts\":[{\"number\":2,\"status\":\"sealed\",\"verification\":\"pending\","
                 + "\"started_at_epoch\":1798343948,\"ended_at_epoch\":1798344248,\"scored_gp\":388500}]}");
     }
 
-    private static String budgetCatalog(String registration, String gameplay, boolean open) {
+    private static String budgetCatalog(String registration, String gameplay) {
         return "{\"companion_schema\":1,\"companion_state\":\"available\",\"companion_truncated\":false,"
             + "\"username\":\"Fixture account\",\"companion_activity\":[],\"companion_events\":["
             + "{\"type\":\"classic_bingo\",\"id\":7,\"name\":\"Classic fixture\",\"description\":\"Classic event\","
             + "\"phase\":\"active\",\"registration\":\"accepted\",\"eligibility\":\"eligible\","
-            + "\"registration_channel\":\"website\",\"registration_open\":false,\"requirements\":{},"
+            + "\"requirements\":{},"
             + "\"capabilities\":[\"view_details\",\"view_board\"]},"
             + "{\"type\":\"lower_the_better\",\"id\":7,\"name\":\"Budget fixture\",\"description\":\"Budget event\","
             + "\"phase\":\"upcoming\",\"registration\":\"" + registration + "\",\"eligibility\":\"eligible\","
-            + "\"registration_channel\":\"website\",\"registration_open\":" + open + ",\"ranking_enabled\":false,"
+            + "\"ranking_enabled\":false,"
             + "\"requirements\":{\"runelite_required\":true,\"challenge_minutes\":120,\"max_attempts\":3,"
             + "\"gameplay_state\":\"" + gameplay + "\"},\"capabilities\":[\"view_details\"]}]}";
     }
@@ -348,7 +359,7 @@ public class CompanionSidebarTest {
             fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
                 assertFalse(hasText(panel, "Classic fixture"));
-                assertTrue(hasText(panel, "No events available"));
+                assertTrue(hasText(panel, "No events yet"));
             });
             assertEquals(4, fixture.requests.size());
             assertTrue(fixture.work.isEmpty());
