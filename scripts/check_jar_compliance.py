@@ -11,6 +11,7 @@ PACKAGE = "com/soulrend/"
 RETIRED = {"RuleEngine", "PluginConfigResponse", "LevelRules", "TileNotes", "DropSource", "DuplicateInference", "ActivityStats", "ChatCredits", "Clipboards", "PersonalBestParser", "PersonalBests", "RaidGates"}
 REQUIRED = {
     "META-INF/LICENSE-Anvil.txt",
+    "META-INF/LICENSE-PropHunt.txt",
     PACKAGE + "SoulrendPlugin.class",
     PACKAGE + "version.txt",
     PACKAGE + "sidebar_icon.png",
