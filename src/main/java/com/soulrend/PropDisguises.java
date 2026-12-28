@@ -30,6 +30,9 @@ import net.runelite.api.gameval.VarbitID;
  * and pick by the model's outline) is adapted from the Prop Hunt plugin by IdylRS and willrobaggins,
  * BSD-2-Clause. See META-INF/LICENSE-PropHunt.txt.</p>
  *
+ * <p>The menu is only read. Moving or removing options on a player is against Jagex's third-party client
+ * guidelines.</p>
+ *
  * <p>All methods run on the client thread.</p>
  */
 final class PropDisguises {
@@ -121,12 +124,6 @@ final class PropDisguises {
 	boolean draw(Renderable renderable, boolean drawingUi) {
 		return shown.isEmpty() || !(renderable instanceof Player)
 			|| !shown.containsKey(Rsn.normalize(((Player) renderable).getName()));
-	}
-
-	/** Keep "Walk here" as the left click, so hovering a prop doesn't show a player's name. */
-	void menuEntryAdded(MenuEntry entry) {
-		if (round.seeking && entry.getPlayer() != null
-			&& shown.containsKey(Rsn.normalize(entry.getPlayer().getName()))) entry.setDeprioritized(true);
 	}
 
 	/**

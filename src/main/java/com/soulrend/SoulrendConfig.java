@@ -5,7 +5,7 @@ import net.runelite.client.config.*;
 @ConfigGroup(SoulrendBuild.CONFIG_GROUP)
 public interface SoulrendConfig extends Config {
     @ConfigItem(keyName = "budgetOverlay", name = "Lower the Better GP overlay", position = 88,
-        description = "Show frozen-price estimates during explicit preparation and attempts", hidden = !SoulrendBuild.STAGING_ONLY)
+        description = "Show frozen-price estimates during explicit preparation and attempts")
     default boolean budgetOverlay() { return false; }
 
 	@ConfigItem(keyName = "automaticEvidence", name = "Automatic bingo evidence", section = bingoSection,
@@ -40,19 +40,19 @@ public interface SoulrendConfig extends Config {
 	}
 
     @ConfigItem(keyName = "companionTheme", name = "Companion theme", position = 4,
-        hidden = !SoulrendBuild.STAGING_ONLY, description = "Colour palette for the event companion.")
+        description = "Colour palette for the event companion.")
     default com.soulrend.overhaul.visual.VisualTheme companionTheme() {
         return com.soulrend.overhaul.visual.VisualTheme.OBSIDIAN;
     }
 
     @ConfigItem(keyName = "companionMotion", name = "Companion animations", position = 5,
-        hidden = !SoulrendBuild.STAGING_ONLY, description = "Finite native sidebar animation profile.")
+        description = "Finite native sidebar animation profile.")
     default com.soulrend.overhaul.visual.VisualMotion.Profile companionMotion() {
         return com.soulrend.overhaul.visual.VisualMotion.Profile.BALANCED;
     }
 
     @ConfigItem(keyName = "companionReducedMotion", name = "Reduce companion motion", position = 6,
-        hidden = !SoulrendBuild.STAGING_ONLY, description = "Disable optional companion transitions.")
+        description = "Disable optional companion transitions.")
     default boolean companionReducedMotion() { return true; }
 
 	// ---- Bingo ----

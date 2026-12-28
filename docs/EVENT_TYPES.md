@@ -10,8 +10,8 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 | Known types: wire name, label, website path | `overhaul/EventType.java` |
 | Event identity (`hide_seek:4`) | `overhaul/EventKey.java` |
 | Event list, event page, registration link, notifications | the companion sidebar: `CompanionSidebarSession`, `overhaul/navigation`, `overhaul/notifications` |
-| Who is signed in on staging | `StagingIdentity` |
-| Allowed website routes | `BingoApiClient.productionRequestAllowed` and `stagingRequestAllowed` |
+| Who is signed in | `SignedInIdentity` |
+| Allowed website routes | `BingoApiClient.productionRequestAllowed` |
 | Waiting after a failed request | `SyncBackoff` |
 | Comparing character names | `Rsn` |
 
@@ -31,8 +31,9 @@ A game implements `HuntGame` and holds only what is special about it:
 3. Round-based: write one `HuntGame` class and add it to the list in `SoulrendPlugin.startHunts()`.
    Do not write a new request class, timer, panel or overlay.
 4. Another kind of play: put it on the event page in `CompanionSidebarSession.factory`, and use
-   `StagingIdentity`, `BingoApiClient.execute` and `SyncBackoff` for requests.
-5. Add its routes to `BingoApiClient`, staging only until the owner releases it.
+   `SignedInIdentity`, `BingoApiClient.execute` and `SyncBackoff` for requests.
+5. Add its routes to `BingoApiClient`. The website decides per site which types are open; the plugin has
+   no switch of its own and shows only what the website lists.
 6. Test it with `./gradlew test` and `./gradlew -PstagingBuild test`.
 
 ## Rules for every type
@@ -40,7 +41,8 @@ A game implements `HuntGame` and holds only what is special about it:
 - Never send a position, another player's gear or who is nearby. `HuntRound.placeWarning` checks world
   and area on the player's own computer.
 - The website decides rounds, points and permissions. The plugin only reports.
-- Menu options we add are local (`MenuAction.RUNELITE`) and never do anything in the game.
+- Menu options we add are local (`MenuAction.RUNELITE`) and never do anything in the game. Never move or
+  remove an option on a player: Jagex does not allow it.
 - A repeated request must not count twice.
 
 ## What stays separate, and why

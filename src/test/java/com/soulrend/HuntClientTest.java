@@ -186,25 +186,4 @@ public class HuntClientTest {
 		}
 		assertNull(EventType.of("something_new"));
 	}
-
-	@Test public void huntRoutesAreStagingOnly() {
-		org.junit.Assume.assumeFalse("Release-origin test; the staging build refuses this origin", SoulrendBuild.STAGING_ONLY);
-		String previous = BingoApiClient.site();
-		Map<String, String> routes = Map.of("current?character=Framed&known=7-1", "GET", "rounds/7/find", "POST",
-			"rounds/7/state", "POST", "rounds/7/guesses", "POST");
-		try {
-			BingoApiClient.useDevSite(BingoApiClient.STAGING_SITE);
-			String base = BingoApiClient.STAGING_SITE + "/api/runelite/v1/hunts/";
-			routes.forEach((path, method) -> assertTrue(path, BingoApiClient.productionRequestAllowed(HttpUrl.parse(base + path), method)));
-			assertFalse(BingoApiClient.productionRequestAllowed(HttpUrl.parse(base + "current?character=A&x=3200"), "GET"));
-			assertFalse(BingoApiClient.productionRequestAllowed(HttpUrl.parse(base + "rounds/7/find"), "GET"));
-			assertFalse(BingoApiClient.productionRequestAllowed(HttpUrl.parse(base + "rounds/7/find?x=1"), "POST"));
-			assertFalse(BingoApiClient.productionRequestAllowed(HttpUrl.parse(base + "rounds/0/find"), "POST"));
-			BingoApiClient.useDevSite(BingoApiClient.CANONICAL_SITE);
-			routes.forEach((path, method) -> assertFalse(path, BingoApiClient.productionRequestAllowed(
-				HttpUrl.parse(BingoApiClient.CANONICAL_SITE + "/api/runelite/v1/hunts/" + path), method)));
-		} finally {
-			BingoApiClient.useDevSite(previous);
-		}
-	}
 }

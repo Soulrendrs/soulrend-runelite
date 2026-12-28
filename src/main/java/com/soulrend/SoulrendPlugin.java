@@ -79,7 +79,7 @@ public class SoulrendPlugin extends Plugin {
 	NavigationButton sidebarNavButton;
 	volatile BudgetPilotController budgetPilot;
     private BudgetValueOverlay budgetValueOverlay;
-	/** Round-based events such as Hide & Seek; staging build only, like the attempt recorder above. */
+	/** Round-based events such as Hide & Seek. */
 	volatile HuntClient hunts;
 	private HuntOverlay huntOverlay;
 	private final Hooks.RenderableDrawListener huntDraw = (renderable, ui) -> {
@@ -420,11 +420,7 @@ public class SoulrendPlugin extends Plugin {
 	/** Identity has been stamped for the current login; reset on logout or credential changes. */
 	volatile boolean identityStamped;
 	protected void startUp() {
-		// Lower the Better capture is approved for staging testing only (owner, 2026-12-18, #1079).
-		// The release build never installs a controller; only the isolated -PstagingBuild jar,
-		// which can only reach staging.soulrend.events, records attempts.
-		budgetPilot = SoulrendBuild.STAGING_ONLY
-			? new BudgetPilotController(apiClient, apiClient.interactiveExecutor()) : null;
+		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor());
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
 		OffThread.bindClientThread(client::isClientThread);
@@ -450,7 +446,7 @@ public class SoulrendPlugin extends Plugin {
 		// learn it, and what it doesn't know it mistakes for a level-up that already happened.
 		seedSkillLevels();
 		overlayManager.add(clogBanner);
-		if (SoulrendBuild.STAGING_ONLY) startHunts();
+		startHunts();
         if (budgetPilot != null) {
             budgetValueOverlay = new BudgetValueOverlay(this);
             overlayManager.add(budgetValueOverlay);
@@ -898,12 +894,6 @@ public class SoulrendPlugin extends Plugin {
 	void onClientTick(ClientTick event) {
 		var current = hunts;
 		if (current != null) current.clientTick();
-	}
-
-	@Subscribe
-	void onMenuEntryAdded(MenuEntryAdded event) {
-		var current = hunts;
-		if (current != null) current.menuEntryAdded(event.getMenuEntry());
 	}
 
 	@Subscribe

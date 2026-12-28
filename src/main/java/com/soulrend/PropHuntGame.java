@@ -37,7 +37,6 @@ final class PropHuntGame implements HuntGame {
 	}
 
 	@Override public void clientTick() { props.clientTick(); }
-	@Override public void menuEntryAdded(MenuEntry entry) { props.menuEntryAdded(entry); }
 	@Override public boolean draw(Renderable renderable, boolean drawingUi) { return props.draw(renderable, drawingUi); }
 
 	@Override public void menuOpened(MenuEntry[] entries) {

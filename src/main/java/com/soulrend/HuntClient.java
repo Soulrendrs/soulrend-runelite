@@ -17,7 +17,7 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 
 /**
- * The shared side of every round-based event (staging build only). It knows no game: the game of the
+ * The shared side of every round-based event. It knows no game: the game of the
  * current round is picked by event type from the list it was given.
  *
  * <p>State changes on the client thread. Requests run on the executor, one at a time, and come back
@@ -107,7 +107,6 @@ final class HuntClient implements HuntGame.Reports {
 	}
 
 	void clientTick() { if (round != null && game != null) game.clientTick(); }
-	void menuEntryAdded(MenuEntry entry) { if (round != null && game != null) game.menuEntryAdded(entry); }
 	void menuOpened(MenuEntry[] entries) { if (round != null && game != null) game.menuOpened(entries); }
 	boolean draw(Renderable renderable, boolean ui) { return round == null || game == null || game.draw(renderable, ui); }
 
@@ -254,28 +253,28 @@ final class HuntClient implements HuntGame.Reports {
 		if (nextGame != null) nextGame.roundChanged(next);
 	}
 
-	/** The staging website, for one signed-in character. Blocking; only the executor calls it. */
+	/** The website, for one signed-in character. Blocking; only the executor calls it. */
 	private static final class Site implements Session {
 		static final String PATH = "/api/runelite/v1/hunts/";
 		private final BingoApiClient api;
-		private final StagingIdentity identity;
+		private final SignedInIdentity identity;
 
 		Site(BingoApiClient api) {
 			this.api = api;
-			identity = new StagingIdentity(api);
+			identity = new SignedInIdentity(api);
 		}
 
 		@Override public boolean current() { return identity.current(); }
 
 		@Override public Reply read(String known) throws IOException {
-			var url = HttpUrl.get(BingoApiClient.STAGING_SITE + PATH + "current").newBuilder()
+			var url = HttpUrl.get(BingoApiClient.site() + PATH + "current").newBuilder()
 				.addQueryParameter("character", identity.character);
 			if (known != null) url.addQueryParameter("known", known);
 			return request(BingoApiClient.plainRequest(url.build().toString()).get());
 		}
 
 		@Override public Reply write(long roundId, String action, String field, Object value) throws IOException {
-			return request(BingoApiClient.plainRequest(BingoApiClient.STAGING_SITE + PATH + "rounds/" + roundId + "/" + action)
+			return request(BingoApiClient.plainRequest(BingoApiClient.site() + PATH + "rounds/" + roundId + "/" + action)
 				.post(RequestBody.create(BingoApiClient.JSON,
 					api.gson.toJson(Map.of("character", identity.character, field, value)))));
 		}

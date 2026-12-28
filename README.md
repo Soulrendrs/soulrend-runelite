@@ -2,15 +2,28 @@
 
 ![Soulrend official plugin icon](icon.png)
 
-Official RuneLite companion for the [Soulrend Bingo Portal](https://soulrend.events).
+Official RuneLite companion for clan events on [soulrend.events](https://soulrend.events): bingo, Lower the Better, Hide & Seek and Prop Hunt.
 
 ## Soulrend account and RuneScape character
 
-Device approval connects RuneLite to your Soulrend website account. The sidebar shows character-specific bingo boards once you enter the game with an eligible RuneScape character.
+Device approval connects RuneLite to your Soulrend website account. The sidebar shows the events and bingo boards of your character once you enter the game with an eligible RuneScape character.
 
 ## Automatic bingo evidence
 
 Connecting to soulrend.events sends your IP address, installation metadata and linked character/bingo data. In the connection dialog, **Enable** connects with automatic bingo evidence, **Disable screenshots** connects without automatic bingo evidence, and **Cancel** leaves the connection unchanged. Evidence is disabled by default and requires explicit consent for the connected session; existing installations must review screenshot privacy once. Enabled evidence sends screenshots of matching objective activity to soulrend.events for event review. The chatbox stays visible in screenshots, so other players' names and messages, typed text and any private messages shown inside it are sent too. Private messages shown above the chatbox with the game's split private chat setting are taken off the screen for the single frame of the screenshot and then shown again. If the game shows them again before that frame is drawn, they are blacked out locally instead, or no screenshot is taken if the layout is not recognized. Bank PIN interfaces and non-logged-in frames are excluded. The unconfirmed evidence label and icon are drawn in a compact footer outside the redacted gameplay frame so they cannot obscure game notifications or other evidence. Other plugins can render chat in their own overlays outside the native widgets; disable such overlays if needed. Disabling automatic evidence rotates its local consent authorization, so queued captures from the withdrawn authorization are not retried after re-enabling. The plugin removes matching queued automatic evidence on its worker; a request already sent may finish, and what happens to screenshots already sent is described on the [Soulrend privacy page](https://soulrend.events/privacy/). This does not remove manually uploaded website proofs. Local native queue files expire after seven days when the plugin is running; the queue is bounded to 200 native files and 256 MiB. Deletion is best effort. Soulrend is an external service not controlled or verified by RuneLite developers.
+
+## Lower the Better
+
+Kill the chosen boss with the cheapest setup. Nothing is recorded until you press **Start attempt** and confirm. From then until the boss dies or the attempt ends, the plugin sends your inventory and worn items (item IDs and quantities) per game tick in batches of ten, the boss kill and your kill count. No screenshots are sent. Banking, death, hopping or logging out ends the attempt.
+
+## Hide & Seek and Prop Hunt
+
+These run in rounds that staff start, for players who signed up on the website.
+
+- **Hide & Seek:** a seeker within two tiles of a hider gets a **Found** option on that player's menu. The option only exists in RuneLite and does nothing in the game.
+- **Prop Hunt:** hiders are drawn as an object from a fixed list, only for the players in that round. A seeker's right-click on the world counts as a guess. The plugin only reads the menu. It never adds, moves or removes an option there. Disguises switch off in the Wilderness and on PvP worlds, and end with the round.
+
+The plugin sends who you found, how many wrong guesses you made and the disguise you chose. It never sends your position or anyone else's.
 
 ## Bingo completion popups
 

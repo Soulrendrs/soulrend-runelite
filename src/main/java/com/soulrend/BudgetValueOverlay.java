@@ -7,7 +7,7 @@ import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.components.LineComponent;
 
-/** In-memory, opt-in and staging-only. Never performs a network read while rendering. */
+/** In-memory and opt-in. Never performs a network read while rendering. */
 final class BudgetValueOverlay extends OverlayPanel {
     private final SoulrendPlugin plugin;
     private long previous = -1, target = -1, changedAt;

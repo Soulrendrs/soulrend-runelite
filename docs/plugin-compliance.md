@@ -325,4 +325,12 @@ The sidebar and pinned objective overlay consume optional server-owned `collabor
 - Unused methods, fields and legacy chat counters were removed, including connection warnings that nothing called.
 - The README links to the public privacy page. That page must be live before the plugin is submitted.
 
-Still open: a real-client check, and the code that only runs in the staging build (Lower the Better, companion sidebar) still sits in `src/main`.
+## All four events in the first release (2026-12-28)
+
+Owner decision: the first Plugin Hub version holds bingo, Lower the Better, Hide & Seek and Prop Hunt.
+
+- The release build now has the same sidebar and events as the staging build. Only the website address and the storage names differ. The website decides which events are open.
+- Prop Hunt no longer moves a disguised player's menu options down. Jagex lists "reorders or removes player-based options" as not allowed. The menu is only read: the game already keeps "Walk here" as the left click on another player outside PvP.
+- Reviewer questions to expect: Prop Hunt hides players and their minimap dots and draws objects (RuneLite refuses plugins that "significantly alter in-game content"; the Hub plugin Prop Hunt does the same), Lower the Better sends the player's own items per tick during an attempt, and finds name other players who signed up for the round.
+
+Still open: a real-client check of all four events.

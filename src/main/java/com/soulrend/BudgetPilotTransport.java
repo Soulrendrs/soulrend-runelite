@@ -11,13 +11,13 @@ import java.util.Objects;
 import okhttp3.RequestBody;
 
 /**
- * Staging-only, explicit pilot transport. Blocking calls MUST run off the game/EDT
+ * Explicit attempt transport. Blocking calls MUST run off the game/EDT
  * threads. Never queues evidence to disk or retries across a changed identity.
  */
 final class BudgetPilotTransport {
     private final BingoApiClient api;
     private final String route;
-    private final StagingIdentity identity;
+    private final SignedInIdentity identity;
     private final String token, character;
 
     BudgetPilotTransport(BingoApiClient api, int pilotId) {
@@ -36,10 +36,10 @@ final class BudgetPilotTransport {
     private BudgetPilotTransport(BingoApiClient api, String route) {
         this.api = Objects.requireNonNull(api);
         this.route = route;
-        identity = new StagingIdentity(api);
+        identity = new SignedInIdentity(api);
         token = identity.token;
         character = identity.character;
-        if (!sameIdentity()) throw new IllegalStateException("Sign into staging on a linked character first");
+        if (!sameIdentity()) throw new IllegalStateException("Sign in on a linked character first");
     }
 
     boolean sameIdentity() { return identity.current(); }
@@ -79,7 +79,7 @@ final class BudgetPilotTransport {
                     if (npcIds[i] <= 0) throw new IOException("Invalid boss adapter");
                 }
                 var label = adapter.getAsJsonObject().get("kill_count_label");
-                // Staging test targets (e.g. cows) have no kill-count message: an empty label.
+                // Test targets (e.g. cows) have no kill-count message: an empty label.
                 killLabel = label == null || label.isJsonNull() ? "" : label.getAsString();
                 if (killLabel.length() > 40) throw new IOException("Invalid boss adapter");
             }
@@ -144,7 +144,7 @@ final class BudgetPilotTransport {
         return request("abort", Map.of("attempt_id", attemptId), true);
     }
 
-    /** Same token, staging origin and an unpaused account: enough to close what this transport opened. */
+    /** Same token and an unpaused account: enough to close what this transport opened. */
     boolean canClose() { return identity.signedIn(); }
 
     private JsonObject request(String action, Map<String, Object> fields) throws IOException {
@@ -152,11 +152,11 @@ final class BudgetPilotTransport {
     }
 
     private JsonObject request(String action, Map<String, Object> fields, boolean closing) throws IOException {
-        if (closing ? !canClose() : !sameIdentity()) throw new IOException("Staging capture identity changed");
+        if (closing ? !canClose() : !sameIdentity()) throw new IOException("Capture identity changed");
         Map<String, Object> payload = new LinkedHashMap<>(fields);
         payload.put("action", action);
         payload.put("character", character);
-        var url = BingoApiClient.STAGING_SITE + "/api/runelite/v1/lower-the-better/pilots/" + route;
+        var url = BingoApiClient.site() + "/api/runelite/v1/lower-the-better/pilots/" + route;
         var request = BingoApiClient.plainRequest(url)
             .header("Authorization", "Bearer " + token)
             .post(RequestBody.create(BingoApiClient.JSON, api.gson.toJson(payload)));
@@ -164,7 +164,7 @@ final class BudgetPilotTransport {
         try {
             return api.execute(api.readClient, request, (response, body) -> {
             answered[0] = true;
-            if (closing ? !canClose() : !sameIdentity()) throw new IOException("Staging capture identity changed");
+            if (closing ? !canClose() : !sameIdentity()) throw new IOException("Capture identity changed");
             JsonObject result;
             try {
                 result = api.gson.fromJson(body, JsonObject.class);

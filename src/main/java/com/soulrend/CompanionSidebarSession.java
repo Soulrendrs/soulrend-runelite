@@ -279,7 +279,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         PlayerExperience.Capture capture = owner.data.fromPlugin(p -> p.budgetPilot != null && p.budgetPilot.active(), false)
             ? PlayerExperience.Capture.COMPETITION_ACTIVE : PlayerExperience.Capture.UNKNOWN;
         profile.publish(generation, data, consent, capture, new PlayerExperience.Diagnostics(
-            BingoApiClient.PLUGIN_VERSION, PlayerExperience.Environment.STAGING, connection,
+            BingoApiClient.PLUGIN_VERSION, SoulrendBuild.STAGING_ONLY ? PlayerExperience.Environment.STAGING : PlayerExperience.Environment.PRODUCTION, connection,
             owner.data.liveBingoUpdates() ? PlayerExperience.Transport.ACTIVE : PlayerExperience.Transport.UNKNOWN,
             verified ? PlayerExperience.Transport.ACTIVE : PlayerExperience.Transport.UNKNOWN,
             verified ? PlayerExperience.Verification.VERIFIED : PlayerExperience.Verification.UNKNOWN,
@@ -398,7 +398,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             pilotShown = null;
             refreshPilot();
             content.add(pilotHost);
-        } else content.add(visuals.message(gameplay.title, ready ? "Open RuneLite's staging build to play." : gameplay.message,
+        } else content.add(visuals.message(gameplay.title, gameplay.message,
             ready ? VisualComponents.State.SUCCESS : over ? VisualComponents.State.NEUTRAL : VisualComponents.State.WARNING));
         content.add(Box.createVerticalStrut(8));
         content.add(visuals.heading("Challenge"));
@@ -454,7 +454,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         CompanionCatalogResponse.Detail detail = current == null ? null : current.details.get(key);
         if (event == null || !event.allows(EventDescriptor.Capability.VIEW_DETAILS)) return;
         String route = websitePath(key, registration && detail != null && detail.allowsWebsiteRegistration(event));
-        if (route != null) LinkBrowser.browse(BingoApiClient.STAGING_SITE + route);
+        if (route != null) LinkBrowser.browse(BingoApiClient.site() + route);
     }
 
     static String websitePath(EventKey key, boolean registration) {

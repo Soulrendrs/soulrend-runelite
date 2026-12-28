@@ -36,8 +36,6 @@ interface HuntGame {
 
 	default void clientTick() { }
 
-	default void menuEntryAdded(MenuEntry entry) { }
-
 	default void menuOpened(MenuEntry[] entries) { }
 
 	/** False hides this renderable. Called very often. */
