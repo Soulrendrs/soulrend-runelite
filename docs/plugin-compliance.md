@@ -5,8 +5,8 @@ This change is a conservative first hardening pass, not approval. Official guida
 - https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features
 - https://github.com/runelite/plugin-hub-tooling/blob/master/templateplugin/AGENTS.md
 
-## Multi-target NPC evidence (draft)
-The optional npc_targets rule descriptors refine matching and labeling of the existing NPC kill observation. They do not add a detector, endpoint, data category or consent change. The existing authorized evidence path sends the actual observed NPC ID, and the website determines completion. Optional per-target progress is server-owned. Legacy single-target rules remain supported. Cross-repository CI and actual gameplay verification are pending.
+## Multi-target objective evidence (draft)
+The optional npc_targets rule descriptors refine matching and labeling of the existing NPC kill observation. They do not add a detector, endpoint, data category or consent change. The existing authorized evidence path sends the actual observed NPC ID, and the website determines completion. Activity, CA and combat pool selectors require valid All/Any and Team/Solo descriptors; automatic combat children must be supported and require no unverified deathless or raid-level facts. A mixed manual/automatic combat pool may expose a single automatic child. The client never awards credit. Optional per-target progress is server-owned. Legacy single-target rules remain supported. Cross-repository CI and actual gameplay verification are pending.
 
 ## Network inventory (production)
 All plugin HTTP clients derive from the injected OkHttp client. Only HTTPS soulrend.events:443 and explicitly enumerated /api/runelite/v1/ endpoints/methods plus exact public objective artwork paths are accepted; redirects are disabled. The release build has no site setting or override; the separate staging build is locked to the staging origin. No image request for public artwork includes account headers.
@@ -312,3 +312,7 @@ Read in full: Jagex's third-party client guidelines, Jagex's macro and client fe
 - Removed unused raid party size and raid level reads, the launcher name and world headers, and the account hash header. The account hash stays local.
 
 Open: a real-client check of split private message masking, the official Hub packager, and reviewer questions on website-selected item/NPC IDs and the live XP/KC preview.
+
+### Independent pool collaboration (website #483 / plugin #101)
+
+The sidebar and pinned objective overlay consume optional server-owned `collaboration.mode=independent_units`, `contribution_unit` and viewer-only `personal_useful_units`. The contribution unit is restricted to the existing unit allowlist (including tasks). Credited units are not a binary requirement count. The client never computes the authoritative allocation, submits a score, changes detection rules or shows hidden/locked contribution information. Older website payloads retain the existing rendering. Compile, Swing regression, website contract and real-game verification remain required before merging the draft.

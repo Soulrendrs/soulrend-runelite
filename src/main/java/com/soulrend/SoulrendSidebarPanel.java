@@ -1485,10 +1485,23 @@ public class SoulrendSidebarPanel extends PluginPanel {
             text += "\n\nPrivate team notes:";
             for (var note : tile.team_notes) text += "\n" + note.author + ": " + note.body;
         }
+        if (tile.trackedRequirements() != null && !tile.trackedRequirements().isEmpty()) {
+            text += "\n\n" + ("all".equals(tile.trackedStrategy()) ? "All requirements" : "Any one requirement");
+            if ("solo".equals(tile.scope)) text += " · Solo best";
+            for (var requirement : tile.trackedRequirements()) {
+                if (requirement == null || requirement.name == null || requirement.target == null || requirement.target <= 0) continue;
+                text += "\n" + Ui.plainText(requirement.name) + " · "
+                    + (requirement.value == null ? "Not observed" : String.format(Locale.ROOT, "%,d", Math.max(0, requirement.value)))
+                    + " / " + String.format(Locale.ROOT, "%,d", requirement.target)
+                    + (requirement.unit == null ? "" : " " + Ui.plainText(requirement.unit));
+            }
+        }
         if (tile.npc_requirements != null && !tile.npc_requirements.isEmpty()) {
             text += "\n\n" + ("sets".equals(tile.npc_strategy) ? "All NPCs required"
                 : "any".equals(tile.npc_strategy) ? "Any one NPC requirement" : "Shared kill target");
             if ("solo".equals(tile.scope)) text += " · Solo best";
+            if (contributionCapText(tile) != null)
+                text += "\nObserved kills before teammate caps:";
             for (var requirement : tile.npc_requirements) {
                 if (requirement == null || requirement.name == null || requirement.value < 0) continue;
                 text += "\n" + Ui.plainText(requirement.name) + " · " + String.format(Locale.ROOT, "%,d", requirement.value)
@@ -1545,7 +1558,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
     static String bingoStatus(BingoApiClient.BoardTile tile) {
         return "expired".equals(tile.status) ? "Expired" : "pending".equals(tile.status) ? "Pending approval" : tile.credited ? "Completed"
             : "rejected".equals(tile.status) ? "Rejected"
-            : (tile.value_amount != null && tile.value_amount > 0 || tile.npc_requirements != null && tile.npc_requirements.stream().anyMatch(row -> row != null && row.value > 0)) ? "In progress" : "Available";
+            : (tile.value_amount != null && tile.value_amount > 0 || tile.npc_requirements != null && tile.npc_requirements.stream().anyMatch(row -> row != null && row.value > 0)
+                || tile.trackedRequirements() != null && tile.trackedRequirements().stream().anyMatch(row -> row != null && row.value != null && row.value > 0)) ? "In progress" : "Available";
     }
 
     static void addBingoProgress(JPanel card, BingoApiClient.BoardTile tile, String status, String scope, Color accent) {
@@ -1580,32 +1594,30 @@ public class SoulrendSidebarPanel extends PluginPanel {
         var rule = tile.collaboration;
         return "team".equals(tile.scope) && visibleBingoTile(tile) && rule != null
             && rule.maximum_each != null && rule.maximum_each > 0
-            ? "Cap · " + String.format(Locale.ROOT, "%,d", rule.maximum_each) + BingoApiClient.unitSuffix(tile.unit) + " / player" : null;
+            ? "Cap · " + String.format(Locale.ROOT, "%,d", rule.maximum_each) + BingoApiClient.unitSuffix(rule.contributionUnit(tile.unit)) + " / player" : null;
     }
 
     static String collaborationProgressText(BingoApiClient.BoardTile tile) {
         var rule = tile.collaboration;
         if (!"team".equals(tile.scope) || "hidden".equals(tile.status) || "locked".equals(tile.status)
-                || rule == null || rule.minimum_players == null || rule.qualifying_players == null
-                || rule.minimum_players < 2 || rule.minimum_players > 100
-                || rule.qualifying_players < 0) return null;
-        if ("useful_items".equals(rule.mode)) {
-            return String.format(Locale.ROOT, "%d / %d teammates · item each",
-                rule.qualifying_players, rule.minimum_players);
-        }
-        if (rule.minimum_each == null || rule.minimum_each < 1) return null;
-        return String.format(Locale.ROOT, "%d / %d teammates · %,d each",
-            rule.qualifying_players, rule.minimum_players, rule.minimum_each)
-            + BingoApiClient.unitSuffix(tile.unit);
+                || rule == null) return null;
+        return rule.summary(tile.unit);
     }
 
     static boolean hasPersonalProgress(BingoApiClient.BoardTile tile) {
         return !"hidden".equals(tile.status) && !"locked".equals(tile.status)
             && (tile.personal_useful_items != null && tile.personal_useful_items >= 0
+                || tile.personal_useful_units != null && tile.personal_useful_units >= 0 && tile.collaboration != null
+                    && "independent_units".equals(tile.collaboration.mode)
                 || tile.personal_amount != null && tile.personal_amount >= 0);
     }
 
     static String personalProgressText(BingoApiClient.BoardTile tile) {
+        if (tile.personal_useful_units != null && tile.personal_useful_units >= 0 && tile.collaboration != null
+                && "independent_units".equals(tile.collaboration.mode)) {
+            return "You · " + String.format(Locale.ROOT, "%,d", tile.personal_useful_units)
+                + BingoApiClient.unitSuffix(tile.collaboration.contributionUnit(null)) + " credited";
+        }
         if (tile.personal_useful_items != null && tile.personal_useful_items >= 0) {
             return "You · " + String.format(Locale.ROOT, "%,d", tile.personal_useful_items)
                 + (tile.personal_useful_items == 1 ? " item" : " items");

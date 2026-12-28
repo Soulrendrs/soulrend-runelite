@@ -330,7 +330,26 @@ public class BingoApiClient {
     static final class CollaborationProgress {
         Integer minimum_players, qualifying_players;
         Long minimum_each, maximum_each;
-        String mode;
+        String mode, contribution_unit;
+
+        String contributionUnit(String fallback) {
+            if (!"independent_units".equals(mode)) return fallback;
+            return unitSuffix(contribution_unit).isEmpty() ? null : contribution_unit;
+        }
+
+        String summary(String unit) {
+            if (minimum_players == null || qualifying_players == null
+                || minimum_players < 2 || minimum_players > 100 || qualifying_players < 0) return null;
+            if ("useful_items".equals(mode)) {
+                return String.format(java.util.Locale.ROOT, "%d / %d teammates · item each", qualifying_players, minimum_players);
+            }
+            if ("independent_units".equals(mode)) {
+                return String.format(java.util.Locale.ROOT, "%d / %d teammates · useful unit each", qualifying_players, minimum_players);
+            }
+            if (minimum_each == null || minimum_each < 1) return null;
+            return String.format(java.util.Locale.ROOT, "%d / %d teammates · %,d each",
+                qualifying_players, minimum_players, minimum_each) + unitSuffix(unit);
+        }
     }
     static final class ObjectiveStage {
         int number, needed;
@@ -365,6 +384,10 @@ public class BingoApiClient {
         long value;
         Long target;
     }
+    static final class TrackedRequirement {
+        String name, unit;
+        Long value, target, projected;
+    }
     static final class BoardTile {
         ObjectiveTiming timing;
         TrackingExplanation tracking;
@@ -372,14 +395,19 @@ public class BingoApiClient {
         List<TeamNote> team_notes;
         java.util.List<ObjectiveStage> composition;
         java.util.List<NpcRequirement> npc_requirements;
-        String npc_strategy;
+        String npc_strategy, wom_strategy, activity_strategy, combat_strategy, ca_strategy;
+        java.util.List<TrackedRequirement> wom_targets, activity_targets, combat_targets, ca_targets;
+        java.util.List<TrackedRequirement> trackedRequirements() {
+            return wom_targets != null ? wom_targets : activity_targets != null ? activity_targets : combat_targets != null ? combat_targets : ca_targets;
+        }
+        String trackedStrategy() { return wom_targets != null ? wom_strategy : activity_targets != null ? activity_strategy : combat_targets != null ? combat_strategy : ca_strategy; }
         boolean composition_personal;
         int id;
         Long projected_amount, live_estimate;
         String name, status, value, target, scope, objective_type, metric, description, notes, icon_path, unit;
         int item_id;
         boolean allow_repeat;
-        Long value_amount, target_amount, personal_amount, personal_useful_items;
+        Long value_amount, target_amount, personal_amount, personal_useful_items, personal_useful_units;
         CollaborationProgress collaboration;
         boolean credited;
         String label() {
@@ -389,11 +417,11 @@ public class BingoApiClient {
         }
     }
     static String unitSuffix(String unit) {
-        return unit != null && java.util.Set.of("sets", "unique items", "items", "GP", "kills", "XP", "KC", "clears", "completions", "requirements", "skills", "bosses").contains(unit)
+        return unit != null && java.util.Set.of("sets", "unique items", "items", "GP", "kills", "XP", "KC", "clears", "completions", "requirements", "skills", "bosses", "tasks").contains(unit)
             ? " " + unit : "";
     }
     static boolean isBingoIconPath(String path) {
-        return path != null && (path.matches("/static/(?:runelite-items|wom-metrics)/[a-z0-9_]+\\.png")
+        return path != null && (path.matches("/static/(?:runelite-items|wom-metrics)/[a-z0-9_]+(?:\\.[0-9a-f]{12})?\\.png")
             || path.matches("/runescape-assets/(?:npc-icon|item-icon)/[1-9][0-9]{0,9}/")
             || path.matches("/runescape-assets/metric-icon/[a-z][a-z0-9_]{0,63}/")
             || path.matches("/runescape-assets/objective-icon/(?:loot|combat|activity|composite|skill|npc|achievement)/none/0/")
@@ -1164,9 +1192,12 @@ public class BingoApiClient {
             p.projected = tile.projected_amount;
             p.numeric = tile.target_amount != null && tile.value_amount != null;
             p.maximumEach = tile.collaboration == null ? null : tile.collaboration.maximum_each;
+            p.collaboration = tile.collaboration;
+            p.npcStrategy = tile.npc_strategy;
             p.note = tile.notes;
             p.composition = tile.composition;
             p.npcRequirements = tile.npc_requirements;
+            p.trackedRequirements = tile.trackedRequirements();
             p.compositionPersonal = tile.composition_personal;
             var own = new TileTracker.Team();
             own.mine = true;

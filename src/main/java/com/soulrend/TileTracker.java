@@ -502,10 +502,13 @@ public class TileTracker {
 		boolean planningReleased;
 		String status, scope, unit;
 		Long projected, maximumEach;
+		BingoApiClient.CollaborationProgress collaboration;
+		String npcStrategy;
 		boolean numeric;
 		String note;
 		List<BingoApiClient.ObjectiveStage> composition;
 		List<BingoApiClient.NpcRequirement> npcRequirements;
+		List<BingoApiClient.TrackedRequirement> trackedRequirements;
 		boolean compositionPersonal;
 		transient String token, character;
 		List<Team> teams;
@@ -684,8 +687,26 @@ public class TileTracker {
 					lines.add(LineComponent.builder().left("Including pending").right(Ui.count(p.projected)).rightColor(GOLD).build());
 				else if ("pending".equals(p.status)) lines.add(LineComponent.builder().left("Pending approval").leftColor(GOLD).build());
 				if (p.maximumEach != null && p.maximumEach > 0)
-					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach)).build());
+					lines.add(LineComponent.builder().left("Cap per player").right(Ui.count(p.maximumEach) + (p.collaboration != null && "independent_units".equals(p.collaboration.mode)
+						? BingoApiClient.unitSuffix(p.collaboration.contributionUnit(null)) : "")).build());
+				if ("team".equals(p.scope) && p.collaboration != null) {
+					String collaboration = p.collaboration.summary(p.unit);
+					if (collaboration != null) lines.add(LineComponent.builder().left(collaboration).build());
+				}
+				if (!compact && p.trackedRequirements != null) {
+					int shown = 0;
+					for (var requirement : p.trackedRequirements) {
+						if (requirement == null || requirement.name == null || requirement.target == null || requirement.target <= 0) continue;
+						if (shown++ >= 4) break;
+						String name = Ui.plainText(requirement.name);
+						if (name.length() > 35) name = name.substring(0,35) + "…";
+						String value = requirement.value == null ? "—" : Ui.count(Math.max(0, requirement.value));
+						lines.add(LineComponent.builder().left(name).right(value + "/" + Ui.count(requirement.target)).build());
+					}
+				}
 				if (!compact && p.npcRequirements != null) {
+					if (p.maximumEach != null && p.maximumEach > 0)
+						lines.add(LineComponent.builder().left("Observed kills (before caps)").build());
 					int shown = 0;
 					for (var requirement : p.npcRequirements) {
 						if (requirement == null || requirement.name == null || requirement.value < 0) continue;

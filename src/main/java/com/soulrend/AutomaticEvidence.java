@@ -616,12 +616,13 @@ final class AutomaticEvidence {
         var snapshot = ready();
         if (snapshot == null || !initialized) return;
         var captures = new ArrayList<PendingSubmission>();
-        var captureId = UUID.randomUUID().toString();
         boolean repeat = after == before;
         for (var task : confirmedCombatTasks(tasks, after - before)) {
+            var captureId = UUID.randomUUID().toString();
             for (var match : snapshot.matches) {
-                if (match.rule.matchesTask(task, repeat)) {
-                    var proof = prepare(snapshot, match, captureId, match.rule.task_id, 1, "", repeat);
+                Integer taskId = match.rule.matchingTaskId(task, repeat);
+                if (taskId != null) {
+                    var proof = prepare(snapshot, match, captureId, taskId, 1, "", repeat);
                     if (proof != null) captures.add(proof);
                 }
             }
@@ -837,7 +838,8 @@ final class AutomaticEvidence {
                                       int evidenceId, int quantity, String source, boolean repeat) {
         long now = System.currentTimeMillis();
         boolean cumulative = "drop".equals(match.rule.kind) || "gain".equals(match.rule.kind)
-            || "npc_kill".equals(match.rule.kind) || match.rule.isItemBatch() || match.rule.combatRule() || "activity".equals(match.rule.kind);
+            || "npc_kill".equals(match.rule.kind) || match.rule.isItemBatch() || match.rule.combatRule() || "activity".equals(match.rule.kind)
+            || ("ca".equals(match.rule.kind) && match.rule.ca_targets != null);
         if (cumulative) {
             // Repeated drops/kills are distinct legitimate observations:
             // cooldown-based suppression would silently lose cumulative gains.
@@ -870,7 +872,7 @@ final class AutomaticEvidence {
             pending.evidenceName = match.rule.npcNameFor(evidenceId);
             pending.evidenceIconPath = match.rule.npcArtworkFor(evidenceId);
         } else if ("ca".equals(pending.evidenceKind)) {
-            pending.evidenceName = match.rule.task_name;
+            pending.evidenceName = match.rule.taskNameFor(evidenceId);
         } else if ("drop".equals(pending.evidenceKind) || "gain".equals(pending.evidenceKind)) {
             var item = plugin.itemManager.getItemComposition(evidenceId);
             if (item != null) pending.evidenceName = item.getName();
