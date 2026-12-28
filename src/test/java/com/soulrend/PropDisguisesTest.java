@@ -178,4 +178,95 @@ public class PropDisguisesTest {
         assertNull(PropCatalog.find("1565"));
         assertNull(PropCatalog.find(null));
     }
+
+    // The game on a real round from the website ---------------------------------
+
+    private final List<Object> reports = new ArrayList<>();
+    private final PropHuntGame game = new PropHuntGame(client, new HuntGame.Reports() {
+        @Override public void reportFind(long hiderId) { reports.add(hiderId); }
+        @Override public void reportMiss() { reports.add("miss"); }
+        @Override public void setState(Map<String, Object> state) { reports.add(state); }
+    }, Runnable::run);
+
+    private static HuntRound website(String phase, String role, boolean canSeek, String world, String... hiders) throws Exception {
+        return HuntRound.parse(new com.google.gson.Gson(), "{\"token\":\"1\",\"event\":{\"key\":\"prop_hunt:4\",\"type\":\"prop_hunt\",\"name\":\"Lost\"},"
+            + "\"round\":{\"id\":7,\"number\":1,\"phase\":\"" + phase + "\",\"world\":" + world + "},"
+            + "\"me\":{\"id\":1,\"role\":\"" + role + "\",\"can_seek\":" + canSeek + "},\"hints\":[],"
+            + "\"players\":[" + String.join(",", hiders) + "]}", 0);
+    }
+
+    private static String hider(int id, String name, boolean found, boolean canClaim, String state) {
+        return "{\"id\":" + id + ",\"name\":\"" + name + "\",\"role\":\"hider\",\"found\":" + found
+            + ",\"can_claim\":" + canClaim + ",\"state\":" + state + "}";
+    }
+
+    private static final String BARREL = "{\"prop\":\"barrel\",\"turns\":3}";
+
+    private void rightClick(Player player) {
+        game.menuOpened(new MenuEntry[]{entry(MenuAction.WALK, null), entry(MenuAction.PLAYER_FIRST_OPTION, player)});
+    }
+
+    @Test public void theRoundDecidesWhoIsAProp() throws Exception {
+        PropRound round = PropHuntGame.disguises(website("seeking", "seeker", true, "null",
+            hider(2, "Mike", false, true, BARREL), hider(3, "Gone", true, false, BARREL),
+            hider(4, "Shared", true, true, BARREL), hider(5, "Secret", false, false, "null"),
+            hider(6, "Newer", false, true, "{\"prop\":\"something_new\",\"turns\":0}")));
+        assertTrue(round.seeking);
+        assertEquals("barrel", round.of("mike").prop.key);
+        assertEquals(3, round.of("mike").turns);
+        assertNull("found", round.of("Gone"));
+        assertNotNull("found by someone else, still to find for me", round.of("Shared"));
+        assertNull("the website hides it", round.of("Secret"));
+        assertNotNull("an unknown prop never shows the player", round.of("Newer"));
+        assertFalse(PropHuntGame.disguises(website("seeking", "hider", false, "null")).seeking);
+        assertTrue(PropHuntGame.disguises(website("seeking", "hider", true, "null")).seeking);
+        assertTrue(PropHuntGame.disguises(website("finished", "seeker", true, "null", hider(2, "Mike", false, false, BARREL))).empty());
+    }
+
+    @Test public void aRightClickReportsAFindOrAMiss() throws Exception {
+        Player mike = player("Mike"), claimed = player("Claimed"), other = player("Other");
+        game.roundChanged(website("seeking", "seeker", true, "0",
+            hider(2, "Mike", false, true, BARREL), hider(3, "Claimed", false, false, BARREL)));
+        game.clientTick();
+        rightClick(mike);
+        rightClick(claimed);
+        rightClick(other);
+        assertEquals(List.of(2L, "miss"), reports);
+        game.stop();
+        assertTrue(game.draw(mike, false));
+    }
+
+    @Test public void nothingIsGuessedInAnotherWorldOrWhileHiding() throws Exception {
+        Player mike = player("Mike");
+        for (var round : new HuntRound[]{website("seeking", "seeker", true, "420", hider(2, "Mike", false, true, BARREL)),
+            website("hiding", "seeker", true, "0", hider(2, "Mike", false, false, "null"))}) {
+            game.roundChanged(round);
+            game.clientTick();
+            rightClick(mike);
+        }
+        assertTrue(reports.isEmpty());
+    }
+
+    private static <T> T child(java.awt.Container parent, Class<T> type) {
+        for (var child : parent.getComponents()) {
+            if (type.isInstance(child)) return type.cast(child);
+            T nested = child instanceof java.awt.Container ? child(((java.awt.Container) child), type) : null;
+            if (nested != null) return nested;
+        }
+        return null;
+    }
+
+    @Test public void thePickerShowsAndSendsTheDisguise() throws Exception {
+        game.roundChanged(website("hiding", "hider", false, "null", hider(1, "Me", false, false, BARREL)));
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var panel = (java.awt.Container) game.panel(SidebarLook.VISUALS);
+            var choices = child(panel, javax.swing.JComboBox.class);
+            assertEquals("Barrel", choices.getSelectedItem().toString());
+            assertTrue("showing it sends nothing", reports.isEmpty());
+            choices.setSelectedItem(PropCatalog.find("statue"));
+            for (var part : panel.getComponents())
+                if (part instanceof javax.swing.JButton) ((javax.swing.JButton) part).doClick();
+        });
+        assertEquals(List.of(Map.of("prop", "statue", "turns", 3), Map.of("prop", "statue", "turns", 0)), reports);
+    }
 }

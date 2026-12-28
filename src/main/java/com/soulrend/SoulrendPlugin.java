@@ -983,7 +983,8 @@ public class SoulrendPlugin extends Plugin {
 
 	private void startHunts() {
 		var client = new HuntClient(apiClient, apiClient.interactiveExecutor(), clientThread::invokeLater);
-		client.setGames(List.of(new HideSeekGame(this.client, client)));
+		client.setGames(List.of(new HideSeekGame(this.client, client),
+			new PropHuntGame(this.client, client, clientThread::invokeLater)));
 		huntOverlay = new HuntOverlay(client);
 		overlayManager.add(huntOverlay);
 		hooks.registerRenderableDrawListener(huntDraw);

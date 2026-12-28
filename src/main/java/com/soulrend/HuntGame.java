@@ -1,5 +1,6 @@
 package com.soulrend;
 
+import com.soulrend.overhaul.visual.VisualComponents;
 import java.util.Map;
 import javax.swing.JComponent;
 import net.runelite.api.MenuEntry;
@@ -9,7 +10,7 @@ import net.runelite.api.Renderable;
  * What one kind of hunt adds to a round. {@link HuntClient} does everything the kinds share: reading the
  * round, sending finds, misses and state, retries, the round panel and the timer.
  *
- * <p>Only the game of the current round is called, always on the client thread except {@link #panel()}.</p>
+ * <p>Only the game of the current round is called, always on the client thread except {@link #panel}.</p>
  */
 interface HuntGame {
 	/** What a game may send. Each call returns at once. */
@@ -43,5 +44,5 @@ interface HuntGame {
 	default boolean draw(Renderable renderable, boolean drawingUi) { return true; }
 
 	/** Shown in the round panel while this player hides, or null. Built and used on the Swing thread. */
-	default JComponent panel() { return null; }
+	default JComponent panel(VisualComponents visuals) { return null; }
 }

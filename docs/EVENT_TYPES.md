@@ -22,7 +22,7 @@ event type. `HuntPanel` (sidebar) and `HuntOverlay` (in game) show the round. No
 A game implements `HuntGame` and holds only what is special about it:
 
 - `HideSeekGame`: a "Found" option on a hider you stand next to.
-- Prop Hunt: draws hiders as objects and turns right-clicks into guesses.
+- `PropHuntGame`: draws hiders as objects (`PropDisguises`, `PropCatalog`), turns right-clicks into guesses and shows the prop picker.
 
 ## Add a type
 

@@ -68,7 +68,7 @@ final class HuntPanel extends JPanel {
 			if (!warning.isEmpty()) rows.add(visuals.message(warning, "", VisualComponents.State.WARNING));
 		HuntGame game = hunts.game();
 		if (game != null && round.hider() && (round.setup() || round.hiding())) {
-			JComponent extra = game.panel();
+			JComponent extra = game.panel(visuals);
 			if (extra != null) rows.add(extra);
 		}
 		rows.add(Box.createVerticalStrut(8));
