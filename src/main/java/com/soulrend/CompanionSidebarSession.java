@@ -19,6 +19,7 @@ import java.time.format.FormatStyle;
 import java.util.*;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * EDT-owned event companion: the one sidebar for every event type. The bingo board, inbox and sign-in
@@ -70,8 +71,8 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                 owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, key.key, value);
             }
         }, () -> { if (valid()) { owner.chooseEvidenceConsent(); refresh(true); } }, () -> refresh(true), theme);
-        panel = new CompanionPanel(this, new EventRendererRegistry(List.of(
-            factory(EventKey.CLASSIC_BINGO), factory(EventKey.LOWER_THE_BETTER))),
+        panel = new CompanionPanel(this, new EventRendererRegistry(
+            Arrays.stream(EventType.values()).map(type -> factory(type.wire)).collect(Collectors.toList())),
             activity, profileView(), () -> refresh(true),
             this::toggleInbox, this::settings, this::accountMenu, theme, motion, reducedMotion);
         panel.onIncompatible("Open bingo board", () -> openPage(Page.BOARD, 0));
@@ -123,9 +124,12 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     private final JPanel pilotHost = new JPanel(new BorderLayout());
     private String pilotShown;
     private boolean pilotRunning;
+    /** The open event page's round, or null. */
+    private HuntPanel huntPanel;
 
     /** Mirrors the attempt recorder's state while the event page is open. */
     void refreshPilot() {
+        if (huntPanel != null) huntPanel.refresh();
         BudgetPilotController pilot = owner.budgetPilot();
         boolean running = pilot != null && pilot.active();
         if (pilotRunning && !running) nextRead = 0; // the attempt list just changed on the server
@@ -347,6 +351,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             @Override public EventRenderer create(EventDescriptor descriptor, EventActions actions) {
                 return new EventRenderer() {
                     final JPanel content = visuals.card();
+                    private HuntPanel round;
                     { update(descriptor); }
                     @Override public JComponent component() { return content; }
                     @Override public void update(EventDescriptor event) {
@@ -357,6 +362,12 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                             DateTimeFormatter format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
                                 .withZone(ZoneId.systemDefault());
                             if (detail.budget != null) renderBudget(content, event, detail.budget, format);
+                        }
+                        HuntClient hunts = owner.hunts();
+                        if (hunts != null && hunts.plays(type) && event.phase() == EventDescriptor.Phase.ACTIVE) {
+                            if (round == null) round = new HuntPanel(hunts, event.key(), visuals);
+                            huntPanel = round;
+                            content.add(round);
                         }
                         if (event.allows(EventDescriptor.Capability.VIEW_BOARD))
                         {
@@ -371,7 +382,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                         content.revalidate(); content.repaint();
                     }
                     @Override public void onVisibilityChanged(boolean visible) { }
-                    @Override public void dispose() { content.removeAll(); }
+                    @Override public void dispose() { if (huntPanel == round) huntPanel = null; content.removeAll(); }
                 };
             }
         };
@@ -447,13 +458,8 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     }
 
     static String websitePath(EventKey key, boolean registration) {
-        if (EventKey.CLASSIC_BINGO.equals(key.type())) {
-            return "/events/" + key.id() + (registration ? "/signup/" : "/");
-        }
-        if (EventKey.LOWER_THE_BETTER.equals(key.type())) {
-            return "/events/lower-the-better/" + key.id() + "/" + (registration ? "#registration" : "");
-        }
-        return null;
+        EventType type = EventType.of(key.type());
+        return type == null ? null : type.websitePath(key.id(), registration);
     }
 
     @Override public void open(EventKey key) {

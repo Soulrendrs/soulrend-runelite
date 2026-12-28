@@ -324,6 +324,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
             ? data.fromPlugin(p -> p.budgetPilot, null) : null;
     }
 
+    /** The round client, or null when this build, site or session cannot play. */
+    HuntClient hunts() {
+        return BingoApiClient.STAGING_SITE.equals(BingoApiClient.site()) && !api.needsSignIn()
+            ? data.fromPlugin(p -> p.hunts, null) : null;
+    }
+
     String budgetPilotLabel(BudgetPilotController pilot) {
         return pilot.active() ? "Current attempt" : pilot.preparing() ? "Preview options" : "Start attempt";
     }

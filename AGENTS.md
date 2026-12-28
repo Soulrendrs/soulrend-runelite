@@ -2,6 +2,11 @@
 
 These instructions apply to all work in this repository.
 
+## Current owner directive — One system for every event type (2026-12-28)
+
+- Bingo, Lower the Better, Hide & Seek, Prop Hunt and later types share one system wherever that is sensible. Read [docs/EVENT_TYPES.md](docs/EVENT_TYPES.md) before adding or changing an event type: it lists the shared parts, the steps for a new type, and what stays separate and why.
+- Do not build a second version of a shared part. Extend it, and keep that guide up to date in the same PR.
+
 ## Current owner directive — Unified event platform (2026-12-15)
 
 - The companion serves Classic Bingo, Lower the Better, and all future Soulrend event types through one platform. Read the [canonical website architecture directive](https://github.com/Soulrendrs/soulrend-bingos/blob/overhaul/unified-event-platform/docs/UNIFIED_EVENT_PLATFORM.md) (website draft PR #1023) before altering event discovery, registration, eligibility, navigation, notifications or event contracts.

@@ -17,7 +17,8 @@ import okhttp3.RequestBody;
 final class BudgetPilotTransport {
     private final BingoApiClient api;
     private final String route;
-    private final String token, character, accountHash;
+    private final StagingIdentity identity;
+    private final String token, character;
 
     BudgetPilotTransport(BingoApiClient api, int pilotId) {
         this(api, captureRoute(pilotId));
@@ -35,21 +36,13 @@ final class BudgetPilotTransport {
     private BudgetPilotTransport(BingoApiClient api, String route) {
         this.api = Objects.requireNonNull(api);
         this.route = route;
-        token = api.playerToken;
-        character = api.getCurrentRsn();
-        accountHash = api.getAccountHash();
+        identity = new StagingIdentity(api);
+        token = identity.token;
+        character = identity.character;
         if (!sameIdentity()) throw new IllegalStateException("Sign into staging on a linked character first");
     }
 
-    boolean sameIdentity() {
-        return BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
-            && BingoApiClient.STAGING_SITE.equals(api.getApiUrl())
-            && token != null && !token.isBlank() && token.equals(api.playerToken)
-            && character != null && !character.isBlank() && character.length() <= 12
-            && Rsn.same(character, api.getCurrentRsn())
-            && accountHash != null && !accountHash.isBlank() && accountHash.equals(api.getAccountHash())
-            && !api.isAccountPaused();
-    }
+    boolean sameIdentity() { return identity.current(); }
 
     private boolean equipmentSplit;
 
@@ -152,10 +145,7 @@ final class BudgetPilotTransport {
     }
 
     /** Same token, staging origin and an unpaused account: enough to close what this transport opened. */
-    boolean canClose() {
-        return BingoApiClient.STAGING_SITE.equals(BingoApiClient.site())
-            && token != null && !token.isBlank() && token.equals(api.playerToken) && !api.isAccountPaused();
-    }
+    boolean canClose() { return identity.signedIn(); }
 
     private JsonObject request(String action, Map<String, Object> fields) throws IOException {
         return request(action, fields, false);

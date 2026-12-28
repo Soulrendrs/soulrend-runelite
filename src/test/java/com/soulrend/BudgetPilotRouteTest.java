@@ -30,7 +30,7 @@ public class BudgetPilotRouteTest {
             assertFalse(BingoApiClient.productionRequestAllowed(
                 HttpUrl.parse(BingoApiClient.CANONICAL_SITE + path), "POST"));
             BingoApiClient.useDevSite("https://example.com");
-            assertFalse(BingoApiClient.stagingBudgetRequestAllowed(
+            assertFalse(BingoApiClient.stagingRequestAllowed(
                 HttpUrl.parse("https://example.com" + path), "POST"));
         } finally {
             BingoApiClient.useDevSite(previous);
