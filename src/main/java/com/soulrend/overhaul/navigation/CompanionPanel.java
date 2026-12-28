@@ -16,7 +16,7 @@ import javax.swing.border.EmptyBorder;
 public final class CompanionPanel extends JPanel {
     public enum State {
         LOADING("Loading events", "One moment…"),
-        READY("No events available", "New events appear here as soon as they are announced."),
+        READY("No events yet", "This character isn't signed up for any event. Sign up on the Soulrend website, then refresh."),
         UNLINKED("Character not linked", "Add this character to your profile on the Soulrend website, then refresh."),
         INELIGIBLE("No eligible character", "Check your character and event requirements."),
         OFFLINE("Server unavailable", "Refresh when your connection returns."),
@@ -45,9 +45,6 @@ public final class CompanionPanel extends JPanel {
     private final JButton inbox, refresh, accountButton;
     private final JPanel tabs = new JPanel(new GridLayout(1, 3, 3, 0));
     private final Map<EventKey, EventDescriptor> rows = new LinkedHashMap<>();
-    private final Map<EventKey, Long> pending = new HashMap<>();
-    private final Set<EventKey> awaitingStatus = new HashSet<>(), retryBlocked = new HashSet<>();
-    private final Map<EventKey, String> feedback = new HashMap<>();
     private final JComponent activity, profile;
     private State state = State.LOADING;
     private EventKey selected;
@@ -55,14 +52,13 @@ public final class CompanionPanel extends JPanel {
     private EventDescriptor renderedDescriptor;
     private String tab = "Events";
     private boolean completedExpanded, visible = true, disposed;
-    private long identityGeneration, viewGeneration, attemptSequence;
+    private long viewGeneration;
     private int listScroll, detailScroll;
     /** A coordinator-owned view shown in place of the tab body, such as a board or the inbox. */
     private JComponent page;
     private Runnable pageClosed;
     private boolean lobby;
-    private String incompatibleLabel;
-    private Runnable incompatibleAction;
+    private final Map<State, Map.Entry<String, Runnable>> stateActions = new EnumMap<>(State.class);
 
     public CompanionPanel(EventActions actions, EventRendererRegistry registry, JComponent activity,
                           JComponent profile, Runnable onRefresh, Runnable onInbox, Runnable onSettings,
@@ -137,14 +133,7 @@ public final class CompanionPanel extends JPanel {
         Object action = focusedEvent && oldFocus instanceof JComponent
             ? ((JComponent) oldFocus).getClientProperty(FOCUS_ACTION) : null;
         saveScroll(); state = next; rows.clear(); rows.putAll(replacement);
-        if (state == State.READY) {
-            // Do not forget in-flight writes just because a catalog row disappears.
-            // A successful submission remains blocked until an authoritative non-OPEN state arrives.
-            awaitingStatus.removeIf(key -> rows.containsKey(key) && rows.get(key).registration() != EventDescriptor.Registration.OPEN);
-            feedback.keySet().removeIf(key -> rows.containsKey(key) && rows.get(key).registration() != EventDescriptor.Registration.OPEN);
-            retryBlocked.clear();
-            if (selected != null && !rows.containsKey(selected)) selected = null;
-        }
+        if (state == State.READY && selected != null && !rows.containsKey(selected)) selected = null;
         render();
         if (focusedEvent) {
             long view = viewGeneration;
@@ -182,13 +171,13 @@ public final class CompanionPanel extends JPanel {
     /** Must be called before any site, bearer session or character change. */
     public void clearIdentity() {
         edt(); if (disposed) return;
-        identityGeneration++; rows.clear(); pending.clear(); awaitingStatus.clear(); retryBlocked.clear(); feedback.clear(); selected = null;
+        rows.clear(); selected = null;
         listScroll = 0; detailScroll = 0; completedExpanded = false; state = State.LOADING; tab = "Events"; page = null; pageClosed = null;
         updateAccount(null, null, null, "Disconnected", 0); render();
     }
     public JButton accountButton() { return accountButton; }
-    /** The action offered when the server cannot list events for this plugin version. */
-    public void onIncompatible(String label, Runnable action) { incompatibleLabel = label; incompatibleAction = action; }
+    /** A button under a state's message; READY is the empty event list. */
+    public void stateAction(State when, String label, Runnable action) { stateActions.put(when, Map.entry(label, action)); }
     /** Show a view under the same header until the player goes back or picks a tab. Snapshots leave it alone. */
     public void showPage(JComponent next, Runnable onClosed) {
         edt(); if (disposed || lobby) return;
@@ -252,14 +241,15 @@ public final class CompanionPanel extends JPanel {
     }
     private void addState(State value) {
         JPanel card = card(value.title, value.message); list.add(card);
-        if (value == State.INCOMPATIBLE && incompatibleAction != null) {
-            card.add(Box.createVerticalStrut(6)); card.add(wide(incompatibleLabel, incompatibleLabel, incompatibleAction));
+        Map.Entry<String, Runnable> action = stateActions.get(value);
+        if (action != null) {
+            card.add(Box.createVerticalStrut(6)); card.add(wide(action.getKey(), action.getKey(), action.getValue()));
         }
     }
     private void group(String title, EventDescriptor.Phase phase, boolean expanded) {
         List<EventDescriptor> events = new ArrayList<>();
         for (EventDescriptor row : rows.values()) if (row.phase() == phase) events.add(row);
-        // Events this character takes part in come first; server order is kept otherwise.
+        // Accepted before awaiting approval; server order is kept otherwise.
         events.sort(Comparator.comparing(row -> row.registration() != EventDescriptor.Registration.ACCEPTED));
         if (events.isEmpty()) return;
         if (phase == EventDescriptor.Phase.COMPLETED) list.add(identifyAction(button((expanded ? "− " : "+ ") + title + " (" + events.size() + ")", title, () -> { saveScroll(); completedExpanded = !completedExpanded; render(); }), null, "completed-group"));
@@ -287,10 +277,6 @@ public final class CompanionPanel extends JPanel {
             case ACCEPTED: return blocked && !over ? wrap("Signed up, but this character can't take part", theme.warning)
                 : wrap(over ? "You took part" : "You're in", theme.success);
             case PENDING: return wrap("Awaiting approval", theme.warning);
-            case REJECTED: return wrap("Registration declined", theme.error);
-            case OPEN: return blocked ? wrap("Registration open, but not for this character", MUTED) : wrap("Registration open", GOLD);
-            case CLOSED: return wrap("Registration closed", MUTED);
-            case NOT_OPEN: return wrap("Not signed up", MUTED);
             default: return wrap("Registration status unavailable", MUTED);
         }
     }
@@ -314,11 +300,6 @@ public final class CompanionPanel extends JPanel {
             .withZone(ZoneId.systemDefault());
         if (row.startsAt() != null) card.add(wrap("Starts: " + format.format(Instant.ofEpochSecond(row.startsAt())), MUTED));
         if (row.endsAt() != null) card.add(wrap("Ends: " + format.format(Instant.ofEpochSecond(row.endsAt())), MUTED));
-        if (row.allows(EventDescriptor.Capability.REQUEST_REGISTRATION)) {
-            JButton register = identifyAction(wide("Request registration", "Request event registration", () -> register(row.key())), row.key(), "request-registration");
-            register.setEnabled(!pending.containsKey(row.key()) && !awaitingStatus.contains(row.key()) && !retryBlocked.contains(row.key())); card.add(register);
-        }
-        if (feedback.containsKey(row.key())) card.add(wrap(feedback.get(row.key()), MUTED));
         Optional<EventRenderer.Factory> factory = registry.find(row);
         if (factory.isPresent()) {
             if (renderer == null) {
@@ -332,35 +313,6 @@ public final class CompanionPanel extends JPanel {
             } else renderer.update(row);
             renderedDescriptor = row; list.add(Box.createVerticalStrut(6)); list.add(reveal);
         }
-    }
-    private void register(EventKey key) {
-        EventDescriptor row = rows.get(key);
-        if (disposed || state != State.READY || row == null || !key.equals(selected) || !"Events".equals(tab)
-            || !row.allows(EventDescriptor.Capability.REQUEST_REGISTRATION) || retryBlocked.contains(key)
-            || awaitingStatus.contains(key) || pending.containsKey(key)) return;
-        long generation = identityGeneration, attempt = ++attemptSequence;
-        pending.put(key, attempt);
-        feedback.put(key, "Submitting registration…"); saveScroll(); render();
-        actions.requestRegistration(key, outcome -> {
-            edt(); if (disposed || generation != identityGeneration || !Objects.equals(pending.get(key), attempt)) return;
-            pending.remove(key);
-            EventDescriptor current = rows.get(key);
-            if (current != null && current.registration() != EventDescriptor.Registration.OPEN) {
-                feedback.remove(key); // Current server status is authoritative.
-            } else if (outcome == EventActions.Outcome.SUCCESS) {
-                awaitingStatus.add(key); feedback.put(key, "Request received. Refresh for organizer status.");
-            } else {
-                retryBlocked.add(key); feedback.put(key, registrationFailure(outcome));
-            }
-            saveScroll(); render();
-        });
-    }
-    private static String registrationFailure(EventActions.Outcome outcome) {
-        if (outcome == EventActions.Outcome.UNAUTHORIZED) return "Registration not authorized. Check your account and refresh.";
-        if (outcome == EventActions.Outcome.PAUSED) return "Character paused. Check your account and refresh.";
-        if (outcome == EventActions.Outcome.RATE_LIMITED) return "Registration temporarily limited. Wait and refresh before retrying.";
-        if (outcome == EventActions.Outcome.UNSUPPORTED) return "Registration not supported by this server or plugin version.";
-        return "Registration not confirmed. Refresh before retrying.";
     }
     public void setCompanionVisible(boolean value) { edt(); visible = value; if (renderer != null) renderer.onVisibilityChanged(value); }
     public void dispose() { edt(); if (disposed) return; clearIdentity(); disposed = true; releaseRenderer(); removeAll(); }

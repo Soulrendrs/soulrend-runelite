@@ -9,7 +9,7 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 | --- | --- |
 | Known types: wire name, label, website path | `overhaul/EventType.java` |
 | Event identity (`hide_seek:4`) | `overhaul/EventKey.java` |
-| Event list, event page, registration link, notifications | the companion sidebar: `CompanionSidebarSession`, `overhaul/navigation`, `overhaul/notifications` |
+| Event list (only events the character is signed up for; sign-up is on the website only), event page, notifications | the companion sidebar: `CompanionSidebarSession`, `overhaul/navigation`, `overhaul/notifications` |
 | Who is signed in | `SignedInIdentity` |
 | Allowed website routes | `BingoApiClient.productionRequestAllowed` |
 | Waiting after a failed request | `SyncBackoff` |

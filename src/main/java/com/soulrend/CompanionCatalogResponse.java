@@ -23,19 +23,15 @@ final class CompanionCatalogResponse {
     enum GameplayState {
         UNKNOWN("Recording unavailable", "The server did not say whether you can play yet. Check the event on the website."),
         EVENT_ENDED("Event closed", "This event is no longer accepting attempts."),
-        DIFFERENT_CHARACTER("Different registered character", "Sign in with the RuneScape character registered on the website."),
         PARTICIPATION_SUSPENDED("Participation unavailable", "Contact event staff to review your participation."),
         REGISTRATION_PENDING("Awaiting approval", "Staff must approve your registration."),
-        REGISTRATION_REJECTED("Registration declined", "Contact event staff if your registration needs review."),
         AWAITING_KICKOFF("Registration confirmed", "The event will start automatically at its scheduled time."),
         KICKOFF_DELAYED("Kickoff delayed", "The server is waiting for readiness checks. It will retry automatically."),
         ROSTER_MISSING("Roster unavailable", "Your registration is accepted, but this character has no initialized gameplay roster. Contact event staff."),
         CAPTURE_DISABLED("Recording unavailable", "You're on the roster, but recording is switched off on the server right now."),
         /** Offers the start button only. The server still authorizes every attempt itself. */
         RECORDING_READY("Ready to play", "Start an attempt before you head to the boss. It ends by itself when the boss dies."),
-        ATTEMPTS_FINISHED("Attempts finished", "Your attempts or your time are used up. Check the event page for the standings."),
-        REGISTRATION_REQUIRED("Registration required", "Register on the event website before kickoff."),
-        REGISTRATION_CLOSED("Registration closed", "This character has no accepted registration.");
+        ATTEMPTS_FINISHED("Attempts finished", "Your attempts or your time are used up. Check the event page for the standings.");
 
         final String title, message;
         GameplayState(String title, String message) { this.title = title; this.message = message; }
@@ -60,23 +56,6 @@ final class CompanionCatalogResponse {
             this.used = used; this.deadline = deadline; this.attempts = List.copyOf(attempts);
         }
     }
-    static final class Detail {
-        final String registrationChannel, buyIn;
-        final boolean outsideClan, websiteRegistrationOpen;
-        final BudgetDetail budget;
-        Detail(String channel, String buyIn, boolean outsideClan, boolean websiteRegistrationOpen, BudgetDetail budget) {
-            this.registrationChannel = channel;
-            this.buyIn = buyIn; this.outsideClan = outsideClan;
-            this.websiteRegistrationOpen = websiteRegistrationOpen; this.budget = budget;
-        }
-        boolean allowsWebsiteRegistration(EventDescriptor event) {
-            // Website registration can select another linked character; this is navigation, not enrollment authority.
-            return websiteRegistrationOpen && "website".equals(registrationChannel)
-                && event.allows(EventDescriptor.Capability.VIEW_DETAILS)
-                && event.registration() == EventDescriptor.Registration.OPEN
-                && (event.phase() == EventDescriptor.Phase.UPCOMING || event.phase() == EventDescriptor.Phase.ACTIVE);
-        }
-    }
     /** Snapshot rows have no stable server occurrence ID. Never use them for alerts/replay. */
     static final class ProofActivity {
         final EventKey key;
@@ -88,13 +67,14 @@ final class CompanionCatalogResponse {
     }
     final State state;
     final List<EventDescriptor> events;
-    final Map<EventKey, Detail> details;
+    /** Lower the Better rows only. */
+    final Map<EventKey, BudgetDetail> budgets;
     final String username;
     final boolean truncated;
     final List<ProofActivity> activity;
-    private CompanionCatalogResponse(State state, List<EventDescriptor> events, Map<EventKey, Detail> details,
+    private CompanionCatalogResponse(State state, List<EventDescriptor> events, Map<EventKey, BudgetDetail> budgets,
                                      String username, boolean truncated, List<ProofActivity> activity) {
-        this.state = state; this.events = List.copyOf(events); this.details = Map.copyOf(details);
+        this.state = state; this.events = List.copyOf(events); this.budgets = Map.copyOf(budgets);
         this.username = username; this.truncated = truncated; this.activity = List.copyOf(activity);
     }
     static CompanionCatalogResponse failure(State state) {
@@ -121,50 +101,40 @@ final class CompanionCatalogResponse {
             if (("available".equals(state)) != (rows.size() > 0) || (rows.size() == 0 && truncated))
                 throw new IllegalArgumentException();
             List<EventDescriptor> events = new ArrayList<>();
-            Map<EventKey, Detail> details = new LinkedHashMap<>();
+            Set<EventKey> seen = new HashSet<>();
+            Map<EventKey, BudgetDetail> budgets = new LinkedHashMap<>();
             for (JsonElement element : rows) {
                 JsonObject row = element.getAsJsonObject();
                 EventKey key = eventKey(row);
                 String name = string(row.get("name"), 300);
-                if (name.isBlank() || details.containsKey(key)) throw new IllegalArgumentException();
+                if (name.isBlank() || !seen.add(key)) throw new IllegalArgumentException();
                 EventDescriptor.Phase phase = enumValue(EventDescriptor.Phase.class, row.get("phase"), EventDescriptor.Phase.UNKNOWN);
                 EventDescriptor.Registration registration = enumValue(EventDescriptor.Registration.class, row.get("registration"), EventDescriptor.Registration.UNKNOWN);
                 EventDescriptor.Eligibility eligibility = enumValue(EventDescriptor.Eligibility.class, row.get("eligibility"), EventDescriptor.Eligibility.UNKNOWN);
-                String channel = optionalString(row.get("registration_channel"), 30);
                 JsonObject requirements = row.getAsJsonObject("requirements");
                 if (requirements == null) throw new IllegalArgumentException();
-                String buyIn = null;
-                boolean outside = false;
                 Set<EventDescriptor.Capability> caps = EnumSet.noneOf(EventDescriptor.Capability.class);
                 JsonArray offered = row.getAsJsonArray("capabilities");
                 if (offered == null || offered.size() > 32) throw new IllegalArgumentException();
                 Set<String> grants = new HashSet<>();
                 for (JsonElement grant : offered) grants.add(string(grant, 64));
                 if (key.knownType() && grants.contains("view_details")) caps.add(EventDescriptor.Capability.VIEW_DETAILS);
-                if (EventKey.CLASSIC_BINGO.equals(key.type()) && key.id() <= Integer.MAX_VALUE) {
-                    if (grants.contains("view_board")) caps.add(EventDescriptor.Capability.VIEW_BOARD);
-                    if ("legacy".equals(channel) && grants.contains("request_registration")
-                            && bool(row.get("registration_open"))
-                            && !bool(requirements.get("rules_acknowledgement_required"))) {
-                        buyIn = string(requirements.get("buy_in_amount"), 100);
-                        outside = bool(requirements.get("allow_outside_clan"));
-                        caps.add(EventDescriptor.Capability.REQUEST_REGISTRATION);
-                    }
-                }
+                if (EventKey.CLASSIC_BINGO.equals(key.type()) && key.id() <= Integer.MAX_VALUE
+                        && grants.contains("view_board")) caps.add(EventDescriptor.Capability.VIEW_BOARD);
                 String description = string(row.get("description"), 2000);
                 Long startsAt = epoch(row.get("start_at_epoch"));
                 Long endsAt = epoch(row.get("end_at_epoch"));
                 boolean showDetails = grants.contains("view_details") && phase != EventDescriptor.Phase.UNKNOWN;
-                events.add(new EventDescriptor(key, name, phase, registration, eligibility, caps,
-                    showDetails ? description : "", showDetails ? startsAt : null, showDetails ? endsAt : null));
+                EventDescriptor event = new EventDescriptor(key, name, phase, registration, eligibility, caps,
+                    showDetails ? description : "", showDetails ? startsAt : null, showDetails ? endsAt : null);
                 BudgetDetail budget = EventKey.LOWER_THE_BETTER.equals(key.type())
                     ? budgetDetail(row, requirements, registration, eligibility) : null;
+                // The website sends only the character's own sign-ups; anything else is not listed either.
+                if (!event.signedUp()) continue;
+                events.add(event);
                 // The Activity tab also reads budget details. Never retain attempt history or
                 // challenge details for rows without a current detail grant, including unknown phases.
-                boolean websiteRegistrationOpen = showDetails && key.knownType() && "website".equals(channel)
-                    && row.has("registration_open") && bool(row.get("registration_open"));
-                details.put(key, new Detail(channel, buyIn, outside, websiteRegistrationOpen,
-                    showDetails ? budget : null));
+                if (budget != null && showDetails) budgets.put(key, budget);
             }
             String username = optionalString(root.get("username"), 300);
             List<ProofActivity> activity = new ArrayList<>();
@@ -182,7 +152,7 @@ final class CompanionCatalogResponse {
                     activity.add(new ProofActivity(key, outcome, at));
                 }
             }
-            return new CompanionCatalogResponse(State.READY, events, details, username, truncated, activity);
+            return new CompanionCatalogResponse(State.READY, events, budgets, username, truncated, activity);
         } catch (RuntimeException invalid) {
             return failure(State.MALFORMED);
         }

@@ -182,7 +182,7 @@ public class HuntClientTest {
 	@Test public void everyKnownTypeHasAPageAndAName() {
 		for (EventType type : EventType.values()) {
 			assertTrue(new EventKey(type.wire, 3).knownType());
-			assertTrue(type.websitePath(3, false).endsWith("/3/"));
+			assertTrue(type.websitePath(3).endsWith("/3/"));
 		}
 		assertNull(EventType.of("something_new"));
 	}

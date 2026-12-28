@@ -992,13 +992,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
                     sessionStatsLabel.setToolTipText("Local session observations only; not bingo score.");
                     rows.add(sessionStatsLabel);
                     if (only > 0) {
-                        // The companion's event list owns choosing and signing up; this page is one board.
+                        // The companion's event list owns choosing; this page is one board.
                         if (event == null) rows.add(boardText("This bingo is no longer available for this character."));
                     } else if (list.events.isEmpty()) {
                         if (list.rename_check_available) {
                             rows.add(boardText("Character not verified yet. If you changed your name, approve it on Wise Old Man. Soulrend will check again automatically."));
-                        } else if (list.registration_events == null || list.registration_events.isEmpty()) {
-                            rows.add(boardText("No eligible events for this character."));
+                        } else {
+                            rows.add(boardText("This character isn't signed up for a bingo. Sign up on the Soulrend website."));
                         }
                     }
                     for (var e : list.events) {
@@ -1237,26 +1237,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
                         rows.add(fullWidthButton("Open event on website", "Open the full event, standings and administration on Soulrend",
                             () -> LinkBrowser.browse(BingoApiClient.site() + "/events/" + event.id + "/")));
                     }
-                    if (only == 0 && list.registration_events != null && !list.registration_events.isEmpty()) {
-                        rows.add(boardText("Upcoming registration", BOLD, TEXT));
-                        for (var entry : list.registration_events) {
-                            if (entry == null || entry.id <= 0 || entry.name == null) continue;
-                            var card = bingoCard(GOLD);
-                            card.add(boardText(entry.name, BOLD, TEXT));
-                            if (entry.start_at_epoch > 0) card.add(boardText(countdownText(entry.start_at_epoch,
-                                System.currentTimeMillis() / 1000), REGULAR, MUTED));
-                            if (entry.prize_pool_gp != null) card.add(boardText("Prize pool: "
-                                + java.text.NumberFormat.getIntegerInstance().format(entry.prize_pool_gp) + " GP", REGULAR, GOLD));
-                            card.add(boardText("Buy-in: " + (entry.buy_in_amount == null || entry.buy_in_amount.isBlank()
-                                ? "Free entry" : entry.buy_in_amount), REGULAR, MUTED));
-                            if ("available".equals(entry.status)) {
-                                card.add(left(flatButton("Request registration", "Organizer approval required", GOLD,
-                                    () -> requestRegistration(entry, token, character))));
-                            } else card.add(boardText("pending".equals(entry.status) ? "Awaiting organizer approval"
-                                : "Registration " + entry.status, REGULAR, MUTED));
-                            rows.add(card);
-                        }
-                    }
                 }
                 refreshObservedGains();
                 setContent(rows, !manual && !failed && selected == resolvedEvent);
@@ -1352,26 +1332,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         title.setToolTipText(wrapHtml(esc(tile.name), STATUS_WRAP_PX));
         header.add(title, CENTER);
         return left(capH(header));
-    }
-
-    private void requestRegistration(BingoApiClient.EventSummary event, String token, String character) {
-        if (!canRequestClassicRegistration(token, character)
-                || !ClassicRegistration.confirm(dialogParent(), event.name, event.buy_in_amount, event.allow_outside_clan)
-                || !canRequestClassicRegistration(token, character)) return;
-        planningWriteInFlight = true;
-        ClassicRegistration.dispatch(interactive(), () -> api.registrationRequest(event.id, token, character), outcome -> {
-            planningWriteInFlight = false;
-            if (!onScreen || !api.trackerIdentityMatches(token, character)) return;
-            showBingoDetails("Registration", ClassicRegistration.feedback(outcome));
-            nextRead = 0;
-            if (reading) liveReadPending = true;
-            else readBingos(true);
-        });
-    }
-
-    private boolean canRequestClassicRegistration(String token, String character) {
-        return onScreen && boardShown() && !planningWriteInFlight && !reading
-            && api.trackerIdentityMatches(token, character);
     }
 
     private void showSavedProofs(int event, String token, String character) {

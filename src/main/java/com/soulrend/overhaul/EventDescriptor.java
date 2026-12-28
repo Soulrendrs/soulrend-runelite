@@ -9,7 +9,7 @@ public final class EventDescriptor {
     public enum Registration { NOT_OPEN, OPEN, PENDING, ACCEPTED, REJECTED, CLOSED, UNKNOWN }
     public enum Eligibility { ELIGIBLE, INELIGIBLE, UNKNOWN }
     public enum Capability {
-        VIEW_DETAILS, REQUEST_REGISTRATION, VIEW_BOARD, EDIT_PLAN, SUBMIT_EVIDENCE, RECORD_ATTEMPT
+        VIEW_DETAILS, VIEW_BOARD, EDIT_PLAN, SUBMIT_EVIDENCE, RECORD_ATTEMPT
     }
 
     private final EventKey key;
@@ -50,13 +50,14 @@ public final class EventDescriptor {
     public Long startsAt() { return startsAt; }
     public Long endsAt() { return endsAt; }
 
+    /** The list holds only these events. Players sign up on the website, never in the plugin. */
+    public boolean signedUp() { return registration == Registration.PENDING || registration == Registration.ACCEPTED; }
+
     /** Local presentation gate only. Unknown types/statuses and missing grants fail closed. */
     public boolean allows(Capability capability) {
         if (capability == null || !key.knownType() || phase == Phase.UNKNOWN || !capabilities.contains(capability)) return false;
         if (capability == Capability.VIEW_DETAILS) return true;
         if (eligibility != Eligibility.ELIGIBLE) return false;
-        if (capability == Capability.REQUEST_REGISTRATION)
-            return phase == Phase.UPCOMING && registration == Registration.OPEN;
         if (capability == Capability.VIEW_BOARD)
             return EventKey.CLASSIC_BINGO.equals(key.type()) && phase != Phase.CANCELLED;
         if (capability == Capability.EDIT_PLAN)

@@ -6,7 +6,7 @@ Official RuneLite companion for clan events on [soulrend.events](https://soulren
 
 ## Soulrend account and RuneScape character
 
-Device approval connects RuneLite to your Soulrend website account. The sidebar shows the events and bingo boards of your character once you enter the game with an eligible RuneScape character.
+Device approval connects RuneLite to your Soulrend website account. The sidebar shows only the events your character is signed up for, once you enter the game. Sign up for events on the website; the plugin has no sign-up.
 
 ## Automatic bingo evidence
 

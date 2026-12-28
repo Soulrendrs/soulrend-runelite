@@ -109,7 +109,7 @@ public class BingoApiClient {
 		if (path.equals("/api/runelite/v1/me") || path.equals("/api/runelite/v1/events")) return get;
 		if (path.equals("/api/runelite/v1/notifications")) return get || post;
 		if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/board")) return get;
-        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|registration|live-stats|inferred-evidence)")) return post
+        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|live-stats|inferred-evidence)")) return post
             && url.queryParameterNames().equals(Set.of("character"))
             && url.queryParameterValues("character").size() == 1
             && url.queryParameter("character") != null && !url.queryParameter("character").isBlank()
@@ -258,7 +258,6 @@ public class BingoApiClient {
 	static final class EventList {
         String username;
         List<EventSummary> events;
-        List<EventSummary> registration_events;
         boolean rename_check_available;
     }
     static final class EventSummary {
@@ -266,8 +265,7 @@ public class BingoApiClient {
         long start_at_epoch;
         Long board_release_at_epoch;
         Long prize_pool_gp;
-        String name, status, team, buy_in_amount;
-        boolean allow_outside_clan;
+        String name, status, team;
         List<String> characters;
     }
     static final class CompletionFeed {
@@ -450,18 +448,6 @@ public class BingoApiClient {
                     : CompanionCatalogResponse.failure(CompanionCatalogResponse.State.PAUSED));
         } catch (IOException | RuntimeException e) {
             return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.OFFLINE);
-        }
-    }
-
-    int registrationRequest(int eventId, String token, String character) {
-        if (!trackerIdentityMatches(token, character)) return 0;
-        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/registration")).newBuilder()
-            .addQueryParameter("character", character).build().toString();
-        try {
-            return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token)
-                .post(RequestBody.create(JSON, "{}")), (response, body) -> response.code());
-        } catch (IOException e) {
-            return 0;
         }
     }
 
