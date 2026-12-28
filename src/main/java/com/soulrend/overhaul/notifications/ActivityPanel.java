@@ -1,6 +1,7 @@
 package com.soulrend.overhaul.notifications;
 
 import com.soulrend.overhaul.EventKey;
+import com.soulrend.overhaul.EventType;
 import com.soulrend.overhaul.visual.VisualTheme;
 import java.awt.*;
 import java.awt.font.LineBreakMeasurer;
@@ -120,9 +121,8 @@ public final class ActivityPanel extends JPanel {
     }
 
     private static String typeName(String type) {
-        if (EventKey.CLASSIC_BINGO.equals(type)) return "Classic Bingo";
-        if (EventKey.LOWER_THE_BETTER.equals(type)) return "Lower the Better";
-        return type.replace('_', ' ');
+        EventType known = EventType.of(type);
+        return known == null ? type.replace('_', ' ') : known.label;
     }
 
     private void render() {

@@ -371,7 +371,7 @@ public final class CompanionPanel extends JPanel {
         }
     }
     private static void edt() { if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("EDT required"); }
-    private static String type(EventKey key) { return EventKey.CLASSIC_BINGO.equals(key.type()) ? "Classic Bingo" : EventKey.LOWER_THE_BETTER.equals(key.type()) ? "Lower the Better" : "Other event"; }
+    private static String type(EventKey key) { EventType known = EventType.of(key.type()); return known == null ? "Other event" : known.label; }
     private static String readable(Enum<?> value) { String s = value.name().toLowerCase(Locale.ROOT).replace('_', ' '); return Character.toUpperCase(s.charAt(0)) + s.substring(1); }
     private static JPanel column(Color color) { JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setBackground(color); p.setAlignmentX(LEFT_ALIGNMENT); return p; }
     private static JLabel label(String value, Color color) { JLabel l = new JLabel(); l.putClientProperty("html.disable", Boolean.TRUE); l.setText(value); l.setForeground(color); l.setAlignmentX(LEFT_ALIGNMENT); return l; }

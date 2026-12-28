@@ -19,6 +19,7 @@ import net.runelite.api.gameval.*;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.callback.Hooks;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.*;
@@ -78,6 +79,16 @@ public class SoulrendPlugin extends Plugin {
 	NavigationButton sidebarNavButton;
 	volatile BudgetPilotController budgetPilot;
     private BudgetValueOverlay budgetValueOverlay;
+	/** Round-based events such as Hide & Seek; staging build only, like the attempt recorder above. */
+	volatile HuntClient hunts;
+	private HuntOverlay huntOverlay;
+	private final Hooks.RenderableDrawListener huntDraw = (renderable, ui) -> {
+		var current = hunts;
+		return current == null || current.draw(renderable, ui);
+	};
+
+	@Inject
+	Hooks hooks;
 
 	@Inject
 	BingoClogBannerOverlay clogBanner;
@@ -439,6 +450,7 @@ public class SoulrendPlugin extends Plugin {
 		// learn it, and what it doesn't know it mistakes for a level-up that already happened.
 		seedSkillLevels();
 		overlayManager.add(clogBanner);
+		if (SoulrendBuild.STAGING_ONLY) startHunts();
         if (budgetPilot != null) {
             budgetValueOverlay = new BudgetValueOverlay(this);
             overlayManager.add(budgetValueOverlay);
@@ -566,6 +578,7 @@ public class SoulrendPlugin extends Plugin {
 
 
 	protected void shutDown() {
+		stopHunts();
 		var pilot = budgetPilot;
 		budgetPilot = null;
 		if (pilot != null) pilot.abort();
@@ -862,6 +875,43 @@ public class SoulrendPlugin extends Plugin {
 		}
 	}
 
+	private void startHunts() {
+		var client = new HuntClient(apiClient, apiClient.interactiveExecutor(), clientThread::invokeLater);
+		client.setGames(List.of(new HideSeekGame(this.client, client),
+			new PropHuntGame(this.client, client, clientThread::invokeLater)));
+		huntOverlay = new HuntOverlay(client);
+		overlayManager.add(huntOverlay);
+		hooks.registerRenderableDrawListener(huntDraw);
+		hunts = client;
+	}
+
+	private void stopHunts() {
+		var current = hunts;
+		hunts = null;
+		if (current == null) return;
+		hooks.unregisterRenderableDrawListener(huntDraw);
+		overlayManager.remove(huntOverlay);
+		clientThread.invokeLater(current::end);
+	}
+
+	@Subscribe
+	void onClientTick(ClientTick event) {
+		var current = hunts;
+		if (current != null) current.clientTick();
+	}
+
+	@Subscribe
+	void onMenuEntryAdded(MenuEntryAdded event) {
+		var current = hunts;
+		if (current != null) current.menuEntryAdded(event.getMenuEntry());
+	}
+
+	@Subscribe
+	void onMenuOpened(MenuOpened event) {
+		var current = hunts;
+		if (current != null) current.menuOpened(event.getMenuEntries());
+	}
+
 	@Subscribe
 	void onActorDeath(ActorDeath event) {
 		var pilot = budgetPilot;
@@ -874,6 +924,8 @@ public class SoulrendPlugin extends Plugin {
 	void onGameTick(GameTick event) {
 		var pilot = budgetPilot;
 		if (pilot != null && loggedIn()) pilot.tick(client);
+		var round = hunts;
+		if (round != null && loggedIn()) round.tick(client.getWorld(), client.getLocalPlayer().getWorldLocation());
 		automaticEvidence.finishCombatTick(client.getTickCount());
 		automaticEvidence.finishDuplicateTick(client.getTickCount());
 		automaticEvidence.checkTrackingHealth();
@@ -924,6 +976,7 @@ public class SoulrendPlugin extends Plugin {
 		var gs = event.getGameState();
 		boolean on = gs == GameState.LOGGED_IN, off = gs == GameState.LOGIN_SCREEN, hop = gs == GameState.HOPPING;
 		if (!on) automaticEvidence.clearCombatObservations();
+		if (off && hunts != null) hunts.end();
 		if (off) {
 			if (pushSocket != null) pushSocket.scope(null);
 			bingoCompletions.clear();

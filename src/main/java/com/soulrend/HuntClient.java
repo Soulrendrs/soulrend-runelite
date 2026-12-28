@@ -1,0 +1,289 @@
+package com.soulrend;
+
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.Renderable;
+import net.runelite.api.coords.WorldPoint;
+import okhttp3.HttpUrl;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+
+/**
+ * The shared side of every round-based event (staging build only). It knows no game: the game of the
+ * current round is picked by event type from the list it was given.
+ *
+ * <p>State changes on the client thread. Requests run on the executor, one at a time, and come back
+ * through the client thread. No position is ever sent.</p>
+ */
+final class HuntClient implements HuntGame.Reports {
+	static final long PLAYING_MS = 5_000, IDLE_MS = 30_000, UNAVAILABLE_MS = 600_000;
+
+	/** The website's answer to one request. */
+	static final class Reply {
+		final int status;
+		final String body;
+
+		Reply(int status, String body) {
+			this.status = status;
+			this.body = body;
+		}
+	}
+
+	/** One signed-in character. */
+	interface Session {
+		boolean current();
+		Reply read(String known) throws IOException;
+		Reply write(long roundId, String action, String field, Object value) throws IOException;
+	}
+
+	private final java.util.function.Supplier<Session> signIn;
+	private final com.google.gson.Gson gson;
+	private final Executor executor;
+	private final Consumer<Runnable> clientThread;
+	private final LongSupplier clock;
+	private List<HuntGame> games = List.of();
+
+	private final SyncBackoff backoff = new SyncBackoff(5_000, 300_000);
+	private Session session;
+	private boolean busy;
+	private long nextRead;
+	private HuntGame game;
+	/** Read by the panel and overlay from other threads. */
+	private volatile HuntRound round;
+	private volatile String place = "", notice = "";
+
+	// Waiting to be sent. The server accepts every one of these twice without counting it twice.
+	private final Set<Long> finds = new LinkedHashSet<>();
+	private int misses, missesSent;
+	private Map<String, Object> state;
+
+	HuntClient(BingoApiClient api, Executor executor, Consumer<Runnable> clientThread) {
+		this(() -> new Site(api), api.gson, executor, clientThread, System::currentTimeMillis);
+	}
+
+	HuntClient(java.util.function.Supplier<Session> signIn, com.google.gson.Gson gson, Executor executor,
+			Consumer<Runnable> clientThread, LongSupplier clock) {
+		this.signIn = signIn;
+		this.gson = gson;
+		this.executor = executor;
+		this.clientThread = clientThread;
+		this.clock = clock;
+	}
+
+	void setGames(List<HuntGame> games) { this.games = List.copyOf(games); }
+
+	boolean plays(String type) { return games.stream().anyMatch(game -> game.type().equals(type)); }
+
+	HuntRound round() { return round; }
+	/** Where to go, or "" when the player is in the right place. */
+	String place() { return place; }
+	/** Why the last report was refused, or "". */
+	String notice() { return notice; }
+	HuntGame game() { return round == null ? null : game; }
+
+	// Game events ---------------------------------------------------------------
+
+	/** Once per game tick while logged in. */
+	void tick(int world, WorldPoint position) {
+		if (session == null || !session.current()) {
+			end();
+			Session next = signIn.get();
+			if (!next.current()) return;
+			session = next;
+			nextRead = 0;
+			backoff.reset();
+		}
+		HuntRound now = round;
+		place = now == null ? "" : now.placeWarning(world, position);
+		work();
+	}
+
+	void clientTick() { if (round != null && game != null) game.clientTick(); }
+	void menuEntryAdded(MenuEntry entry) { if (round != null && game != null) game.menuEntryAdded(entry); }
+	void menuOpened(MenuEntry[] entries) { if (round != null && game != null) game.menuOpened(entries); }
+	boolean draw(Renderable renderable, boolean ui) { return round == null || game == null || game.draw(renderable, ui); }
+
+	/** Logout, hop or plugin off. */
+	void end() {
+		session = null;
+		show(null);
+	}
+
+	// Reports -------------------------------------------------------------------
+
+	@Override public void reportFind(long hiderId) {
+		if (round == null || !round.mayFind()) return;
+		notice = "";
+		finds.add(hiderId);
+		work();
+	}
+
+	@Override public void reportMiss() {
+		if (round == null || !round.mayFind()) return;
+		misses++;
+		work();
+	}
+
+	@Override public void setState(Map<String, Object> next) {
+		if (round == null || !round.hider()) return;
+		notice = "";
+		state = new LinkedHashMap<>(next);
+		work();
+	}
+
+	// Requests ------------------------------------------------------------------
+
+	private void work() {
+		long now = clock.getAsLong();
+		if (busy || session == null || !backoff.ready(now)) return;
+		Session current = session;
+		HuntRound shown = round;
+		if (shown != null && state != null) {
+			Map<String, Object> sending = state;
+			send(current, shown, "state", "state", sending, () -> { if (state == sending) state = null; });
+		} else if (shown != null && misses > missesSent) {
+			// Before finds, so a guess limit is judged in the order it was played.
+			int total = misses;
+			send(current, shown, "guesses", "total", total, () -> missesSent = Math.max(missesSent, total));
+		} else if (shown != null && !finds.isEmpty()) {
+			long hider = finds.iterator().next();
+			send(current, shown, "find", "hider", hider, () -> finds.remove(hider));
+		} else if (now >= nextRead) {
+			String known = shown == null ? null : shown.token;
+			busy = true;
+			run(current, () -> current.read(known), () -> { });
+		}
+	}
+
+	private void send(Session current, HuntRound shown, String action, String field, Object value, Runnable settled) {
+		busy = true;
+		run(current, () -> current.write(shown.round.id, action, field, value), settled);
+	}
+
+	private interface Call { Reply make() throws IOException; }
+
+	private void run(Session current, Call call, Runnable settled) {
+		executor.execute(() -> {
+			Reply reply = null;
+			try {
+				reply = call.make();
+			} catch (IOException | RuntimeException e) {
+				// No usable answer: keep what waits and try again later.
+			}
+			Reply answer = reply;
+			clientThread.accept(() -> {
+				busy = false;
+				if (session != current || !current.current()) return;
+				finish(answer, settled);
+			});
+		});
+	}
+
+	private void finish(Reply reply, Runnable settled) {
+		long now = clock.getAsLong();
+		int status = reply == null ? 0 : reply.status;
+		if (status == 0 || status == 429 || status >= 500) {
+			backoff.onFailure(now);
+			return;
+		}
+		backoff.onSuccess();
+		if (status == 404 && round == null || status == 401) {
+			// No such feature on this site, or signed out. Look again much later.
+			show(null);
+			nextRead = now + UNAVAILABLE_MS;
+			return;
+		}
+		// Refused reports are settled too: sending the same thing again would not change the answer.
+		settled.run();
+		if (status != 200) {
+			notice = refusal(reply.body);
+			nextRead = 0;
+			work();
+			return;
+		}
+		try {
+			HuntRound next = HuntRound.parse(gson, reply.body, now);
+			boolean unchanged = next.round == null && round != null && round.token.equals(next.token);
+			if (!unchanged) show(next.round == null ? null : next);
+			nextRead = now + (round == null || round.finished() ? IDLE_MS : PLAYING_MS);
+		} catch (IOException e) {
+			backoff.onFailure(now);
+			return;
+		}
+		work();
+	}
+
+	private String refusal(String body) {
+		try {
+			var answer = gson.fromJson(body, com.google.gson.JsonObject.class);
+			String detail = answer == null || !answer.has("detail") ? "" : answer.get("detail").getAsString();
+			return detail.length() > 200 ? "" : detail;
+		} catch (RuntimeException e) {
+			return "";
+		}
+	}
+
+	private void show(HuntRound next) {
+		HuntRound before = round;
+		if (before == null && next == null) return;
+		boolean same = before != null && next != null && before.round.id == next.round.id;
+		if (!same) {
+			finds.clear();
+			state = null;
+			misses = missesSent = 0;
+			notice = place = "";
+		}
+		if (next != null && next.me != null) {
+			missesSent = Math.max(missesSent, next.me.wrong_guesses);
+			misses = Math.max(misses, missesSent);
+		}
+		HuntGame nextGame = next == null ? null : games.stream()
+			.filter(candidate -> candidate.type().equals(next.event.type)).findFirst().orElse(null);
+		HuntGame oldGame = game;
+		round = next;
+		game = nextGame;
+		if (oldGame != null && oldGame != nextGame) oldGame.stop();
+		if (nextGame != null) nextGame.roundChanged(next);
+	}
+
+	/** The staging website, for one signed-in character. Blocking; only the executor calls it. */
+	private static final class Site implements Session {
+		static final String PATH = "/api/runelite/v1/hunts/";
+		private final BingoApiClient api;
+		private final StagingIdentity identity;
+
+		Site(BingoApiClient api) {
+			this.api = api;
+			identity = new StagingIdentity(api);
+		}
+
+		@Override public boolean current() { return identity.current(); }
+
+		@Override public Reply read(String known) throws IOException {
+			var url = HttpUrl.get(BingoApiClient.STAGING_SITE + PATH + "current").newBuilder()
+				.addQueryParameter("character", identity.character);
+			if (known != null) url.addQueryParameter("known", known);
+			return request(BingoApiClient.plainRequest(url.build().toString()).get());
+		}
+
+		@Override public Reply write(long roundId, String action, String field, Object value) throws IOException {
+			return request(BingoApiClient.plainRequest(BingoApiClient.STAGING_SITE + PATH + "rounds/" + roundId + "/" + action)
+				.post(RequestBody.create(BingoApiClient.JSON,
+					api.gson.toJson(Map.of("character", identity.character, field, value)))));
+		}
+
+		private Reply request(Request.Builder request) throws IOException {
+			if (!identity.current()) throw new IOException("Signed-in character changed");
+			return api.execute(api.readClient, request.header("Authorization", "Bearer " + identity.token),
+				(response, body) -> new Reply(response.code(), body));
+		}
+	}
+}

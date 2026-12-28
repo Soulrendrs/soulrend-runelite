@@ -1,0 +1,52 @@
+# Event types in the plugin: one system
+
+Every event type uses the same parts. Before you build something for a type, look here first. The
+website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
+
+## What every type shares
+
+| Part | Where |
+| --- | --- |
+| Known types: wire name, label, website path | `overhaul/EventType.java` |
+| Event identity (`hide_seek:4`) | `overhaul/EventKey.java` |
+| Event list, event page, registration link, notifications | the companion sidebar: `CompanionSidebarSession`, `overhaul/navigation`, `overhaul/notifications` |
+| Who is signed in on staging | `StagingIdentity` |
+| Allowed website routes | `BingoApiClient.productionRequestAllowed` and `stagingRequestAllowed` |
+| Waiting after a failed request | `SyncBackoff` |
+| Comparing character names | `Rsn` |
+
+## Round-based types (Hide & Seek, Prop Hunt)
+
+`HuntClient` reads the round, sends finds, wrong guesses and state, retries, and picks the game by
+event type. `HuntPanel` (sidebar) and `HuntOverlay` (in game) show the round. None of them knows a game.
+A game implements `HuntGame` and holds only what is special about it:
+
+- `HideSeekGame`: a "Found" option on a hider you stand next to.
+- `PropHuntGame`: draws hiders as objects (`PropDisguises`, `PropCatalog`), turns right-clicks into guesses and shows the prop picker.
+
+## Add a type
+
+1. Add it on the website first (see the guide there).
+2. Add one line to `EventType`. The list, event page and website links then work.
+3. Round-based: write one `HuntGame` class and add it to the list in `SoulrendPlugin.startHunts()`.
+   Do not write a new request class, timer, panel or overlay.
+4. Another kind of play: put it on the event page in `CompanionSidebarSession.factory`, and use
+   `StagingIdentity`, `BingoApiClient.execute` and `SyncBackoff` for requests.
+5. Add its routes to `BingoApiClient`, staging only until the owner releases it.
+6. Test it with `./gradlew test` and `./gradlew -PstagingBuild test`.
+
+## Rules for every type
+
+- Never send a position, another player's gear or who is nearby. `HuntRound.placeWarning` checks world
+  and area on the player's own computer.
+- The website decides rounds, points and permissions. The plugin only reports.
+- Menu options we add are local (`MenuAction.RUNELITE`) and never do anything in the game.
+- A repeated request must not count twice.
+
+## What stays separate, and why
+
+- **Bingo evidence** (`AutomaticEvidence`, `PendingSubmissionStore`): sends screenshots and keeps them on
+  disk until the website has them. Rounds last minutes, so an old report has no use after a restart.
+- **Lower the Better attempts** (`BudgetPilotController`, `BudgetPilotTransport`): an ordered recording of
+  every item change. A lost answer may be repeated once and a changed one must stop the attempt, so it
+  cannot use the "send again later" queue of `HuntClient`. It shares the sign-in check.
