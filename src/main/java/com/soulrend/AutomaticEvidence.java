@@ -195,6 +195,7 @@ final class AutomaticEvidence {
             plugin.bingoStartReminder.showDue(plugin, events, token, character);
             if (plugin.bingoCompletions.enabled()) {
                 plugin.bingoCompletions.poll(events, token, session, character);
+                plugin.bingoCompletions.announceSchedule(response, session, character);
             }
             if (!sameConsent(session, character, consent, generation)) {
                 clear();

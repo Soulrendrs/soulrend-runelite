@@ -258,6 +258,8 @@ public class BingoApiClient {
 	static final class EventList {
         String username;
         List<EventSummary> events;
+        /** Boards that ended in the last few minutes; absent on older servers. */
+        List<EventSummary> recently_ended;
         boolean rename_check_available;
     }
     static final class EventSummary {
@@ -267,16 +269,23 @@ public class BingoApiClient {
         Long prize_pool_gp;
         String name, status, team;
         List<String> characters;
+        /** The bingo opened in the last few minutes; false on older servers. */
+        boolean just_started;
     }
     static final class CompletionFeed {
         long participation;
         Boolean team_finished;
         List<UnlockedTile> unlocked;
+        /** Names of the finished lines on a square board; absent on older servers. */
+        List<String> lines;
         List<ConfirmedTile> completed;
         List<ProgressTile> progress;
     }
     static final class UnlockedTile {
+        static final int SECRET = 1, FINAL = 2, MISSION = 3;
         int id, item_id;
+        /** 0 is an ordinary tile. */
+        int stage;
         String name, icon_path, skill;
     }
     static final class ProgressTile {

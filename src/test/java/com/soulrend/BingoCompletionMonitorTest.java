@@ -10,6 +10,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 
 public class BingoCompletionMonitorTest {
     private static ConfirmedTile tile(int id, String name) {
@@ -225,5 +226,44 @@ public class BingoCompletionMonitorTest {
         assertFalse(monitor.observeTeamFinish(5, snapshot));
         snapshot.team_finished = true;
         assertFalse(monitor.observeTeamFinish(5, snapshot));
+    }
+
+    @Test public void linesAreBaselinedAndNeverReplayed() {
+        var monitor = new BingoCompletionMonitor(null);
+        var feed = new BingoApiClient.CompletionFeed();
+        feed.participation = 1;
+        feed.completed = List.of();
+        monitor.observe(5, feed);
+        assertTrue(monitor.observeLines(5, feed).isEmpty()); // older server
+        feed.lines = List.of("Row 1");
+        assertTrue(monitor.observeLines(5, feed).isEmpty());
+        feed.lines = List.of("Row 1", "Column 2");
+        assertEquals(List.of("Column 2"), monitor.observeLines(5, feed));
+        feed.lines = List.of("Row 1"); // proof corrected
+        assertTrue(monitor.observeLines(5, feed).isEmpty());
+        feed.lines = List.of("Row 1", "Column 2");
+        assertTrue(monitor.observeLines(5, feed).isEmpty());
+    }
+
+    @Test public void startAndEndAreAnnouncedOncePerCharacterEvenAfterLogout() {
+        var monitor = new BingoCompletionMonitor(null);
+        var event = new BingoApiClient.EventSummary();
+        event.id = 5;
+        event.name = "Winter bingo";
+        event.characters = List.of("Main", "Alt");
+        assertFalse(monitor.claimSchedule(event, "Stranger", "started"));
+        monitor.useScope("session", "Main");
+        assertTrue(monitor.claimSchedule(event, "Main", "started"));
+        monitor.clear();
+        assertFalse(monitor.claimSchedule(event, "Main", "started"));
+        assertTrue(monitor.claimSchedule(event, "Main", "ended"));
+        assertTrue(monitor.claimSchedule(event, "Alt", "started"));
+    }
+
+    @Test public void onlySpecialTilesHaveAnUnlockSound() {
+        assertNull(BingoCompletionMonitor.unlockCue(0));
+        assertEquals(BannerSoundService.BingoCue.SECRET_UNLOCKED, BingoCompletionMonitor.unlockCue(1));
+        assertEquals(BannerSoundService.BingoCue.FINAL_UNLOCKED, BingoCompletionMonitor.unlockCue(2));
+        assertEquals(BannerSoundService.BingoCue.MISSION_UNLOCKED, BingoCompletionMonitor.unlockCue(3));
     }
 }

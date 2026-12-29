@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Compose the bundled 8-bit bingo sounds. Original work: no recordings or samples are used.
+
+Usage (needs numpy):
+    python3 scripts/make_bingo_sounds.py [output directory]
+
+Notes are (voice, start, MIDI note, length, loudness, pan); "lead" is a pulse wave, "bass" a triangle.
+"""
+from pathlib import Path
+import sys
+import wave
+
+import numpy as np
+
+RATE = 44100
+MAX_SECONDS = 2.95
+SOUNDS = Path(__file__).resolve().parents[1] / "src/main/resources/com/soulrend/sounds"
+
+
+def lead(frequency, length):
+    t = np.arange(int((length + .09) * RATE)) / RATE
+    vibrato = 1 + .004 * np.clip((t - .2) / .1, 0, 1) * np.sin(2 * np.pi * 6 * t)
+    phase = 2 * np.pi * frequency * np.cumsum(vibrato) / RATE
+    x = np.zeros_like(t)
+    for n in range(1, 60):
+        if n * frequency > 11000:
+            break
+        x += np.sin(np.pi * n * .25) / n * np.cos(n * phase) * np.exp(-(n * frequency / 9000) ** 2)
+    x *= np.exp(-t / (.28 + length * .5)) * np.where(t < length, 1, np.exp(-(t - length) / .02))
+    return soften(x, .002, .01)
+
+
+def bass(frequency, length):
+    t = np.arange(int((length + .06) * RATE)) / RATE
+    x = sum((-1) ** ((n - 1) // 2) / n ** 2 * np.sin(2 * np.pi * n * frequency * t) for n in range(1, 14, 2))
+    return soften(x * np.where(t < length, 1, np.exp(-(t - length) / .02)), .003, .01)
+
+
+def soften(x, attack, release):
+    a, r = int(attack * RATE), min(int(release * RATE), len(x) // 2)
+    x[:a] *= np.sin(np.linspace(0, np.pi / 2, a)) ** 2
+    x[-r:] *= np.cos(np.linspace(0, np.pi / 2, r)) ** 2
+    return x
+
+
+def run(start, step, notes, length, loudness=.65):
+    return [("lead", start + i * step, note, length, loudness) for i, note in enumerate(notes)]
+
+
+def shimmer(start, notes, count):
+    return [("lead", start + i * .06, notes[i % len(notes)], .05, .2) for i in range(count)]
+
+
+SCORES = {
+    "teammate-progress": [("lead", 0, 76, .06, .7), ("lead", .07, 83, .16, .7)],
+    "personal-progress": run(0, .055, [69, 73, 76, 81], .05, .7) + [("lead", .22, 88, .22, .7)],
+    "bingo-complete": run(0, .075, [69, 71, 73, 76, 78, 80], .065) + [
+        ("lead", .45, 81, .6, .6), ("lead", .45, 76, .6, .4),
+        ("bass", 0, 57, .4, .32), ("bass", .45, 57, .6, .36)],
+    "team-bingo-complete": [("lead", t, n, d, .6) for t, n, d in (
+        (0, 74, .09), (.12, 74, .09), (.24, 78, .09), (.36, 81, .2),
+        (.6, 76, .09), (.72, 80, .09), (.84, 83, .2), (1.08, 85, 1.1))] + [
+        ("lead", .36, 78, .2, .35), ("lead", .84, 80, .2, .35), ("lead", 1.08, 81, 1.1, .35),
+        ("bass", 0, 50, .5, .36), ("bass", .6, 52, .42, .36), ("bass", 1.08, 57, 1.1, .36)]
+        + shimmer(1.08, [81, 85, 88, 93], 16),
+    # Three countdown beeps, then go.
+    "bingo-start": run(0, .3, [76, 76, 76], .09, .6) + [
+        ("lead", .9, 81, .1, .65), ("lead", 1.02, 85, .1, .65), ("lead", 1.14, 88, .95, .65),
+        ("lead", 1.14, 85, .95, .35), ("bass", .9, 45, .2, .4), ("bass", 1.14, 57, .95, .38)]
+        + shimmer(1.14, [81, 85, 88, 93], 14),
+    # Falls and slows down to a rest: the closing bell.
+    "bingo-end": [("lead", t, n, d, v) for t, n, d, v in (
+        (0, 88, .15, .65), (.18, 85, .15, .62), (.36, 81, .15, .6), (.56, 83, .3, .6), (.56, 80, .3, .35),
+        (.94, 76, .16, .55), (1.16, 81, 1.1, .6), (1.16, 76, 1.1, .35), (1.16, 73, 1.1, .3))] + [
+        ("bass", 0, 50, .5, .36), ("bass", .56, 52, .5, .36), ("bass", 1.16, 57, .5, .38), ("bass", 1.7, 45, .56, .38)],
+    # A call to attention.
+    "mission-unlocked": [("lead", t, n, d, .65) for t, n, d in (
+        (0, 81, .07), (.11, 81, .07), (.22, 88, .13), (.42, 86, .07), (.51, 90, .5))] + [
+        ("lead", .51, 86, .5, .35), ("bass", 0, 57, .32, .34), ("bass", .42, 50, .58, .36)],
+    # An uneasy climb that opens up into a bright chord.
+    "secret-unlocked": run(0, .09, [68, 71, 74, 77, 80, 83], .08, .55) + [
+        ("lead", .62, 81, .65, .55), ("lead", .62, 85, .65, .4), ("bass", 0, 44, .5, .34), ("bass", .62, 57, .6, .36)]
+        + shimmer(.68, [88, 93, 97], 9),
+    # Low minor pulses build up before the big chord.
+    "final-unlocked": [("bass", t, 45, .13, .45) for t in (0, .18, .36, .54)] + [
+        ("lead", 0, 57, .13, .4), ("lead", .18, 57, .13, .45), ("lead", .36, 60, .13, .5), ("lead", .54, 60, .13, .55)]
+        + run(.72, .07, [69, 72, 76, 81], .06, .6) + [
+        ("lead", 1.02, 85, 1.05, .6), ("lead", 1.02, 81, 1.05, .4), ("lead", 1.02, 76, 1.05, .3),
+        ("bass", 1.02, 45, 1.05, .4)] + shimmer(1.1, [88, 93, 97, 93], 14),
+    # A quick sweep along the line with two bright hits.
+    "line-complete": run(0, .045, [69, 73, 76, 81, 85], .042, .6) + [
+        ("lead", .25, 88, .07, .65), ("lead", .34, 93, .5, .65), ("lead", .34, 85, .5, .35), ("bass", .25, 57, .5, .34)],
+}
+
+
+def echo():
+    """A very short room, so the notes do not sound cut off."""
+    n = int(.8 * RATE)
+    x = np.random.default_rng(7).standard_normal(n) * np.exp(-np.arange(n) / RATE * 13.8)
+    spectrum = np.fft.rfft(x)
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    x = np.fft.irfft(spectrum / (1 + (200 / np.maximum(f, 1)) ** 4) / (1 + (f / 6000) ** 4), n)
+    x[:int(.012 * RATE)] = 0
+    return x / np.sqrt((x ** 2).sum())
+
+
+def render(score):
+    dry = np.zeros(5 * RATE)
+    for voice, start, note, length, loudness in score:
+        x = {"lead": lead, "bass": bass}[voice](440 * 2 ** ((note - 69) / 12), length) * loudness
+        at = int(start * RATE)
+        dry[at:at + len(x)] += x
+    size = 2 ** 19
+    x = dry + .06 * np.fft.irfft(np.fft.rfft(dry, size) * np.fft.rfft(echo(), size), size)[:len(dry)]
+    loud = np.nonzero(abs(x) > abs(x).max() * .004)[0]
+    x = x[:min(loud[-1] + 1, int(MAX_SECONDS * RATE))]
+    fade = int(min(.45, len(x) / RATE * .3) * RATE)
+    x[-fade:] *= np.cos(np.linspace(0, np.pi / 2, fade)) ** 2
+    # Same loudness for every sound, measured over its loudest 0.3 seconds.
+    window = min(len(x), int(.3 * RATE))
+    x *= 10 ** (-17 / 20) / np.sqrt(np.convolve(x ** 2, np.ones(window) / window, "valid").max())
+    assert abs(x).max() < .9
+    return x
+
+
+def main():
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else SOUNDS
+    out.mkdir(parents=True, exist_ok=True)
+    for name, score in SCORES.items():
+        x = render(score)
+        with wave.open(str(out / f"soulrend-{name}.wav"), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(RATE)
+            f.writeframes((x * 32767).round().astype("<i2").tobytes())
+        print(f"{name}: {len(x) / RATE:.2f} s, peak {abs(x).max():.2f}")
+
+
+if __name__ == "__main__":
+    main()
