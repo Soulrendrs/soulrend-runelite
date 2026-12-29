@@ -1840,18 +1840,23 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		panel.add(capH(volume));
 		panel.add(note("Mute individual cues in RuneLite's Soulrend plugin settings.", 158));
 		panel.add(gap(5));
-		panel.add(fullWidth(flatButton("Preview: My progress", "Play Retro Game Notification at my configured volume",
-			TEXT, () -> data.previewBingoCue(BannerSoundService.BingoCue.SELF_PROGRESS))));
-		panel.add(gap(3));
-		panel.add(fullWidth(flatButton("Preview: Teammate progress", "Play Happy Bell at my configured volume",
-			TEXT, () -> data.previewBingoCue(BannerSoundService.BingoCue.TEAM_PROGRESS))));
-		panel.add(gap(3));
-		panel.add(fullWidth(flatButton("Preview: BINGOOOOO!", "Play Small Win at my configured volume",
-			TEXT, () -> data.previewBingoCue(BannerSoundService.BingoCue.COMPLETION))));
-		panel.add(gap(3));
-		panel.add(fullWidth(flatButton("Preview: Team bingo complete", "Play the team victory sound at my configured volume",
-			TEXT, () -> data.previewBingoCue(BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE))));
+		addSoundPreview(panel, "My progress", BannerSoundService.BingoCue.SELF_PROGRESS);
+		addSoundPreview(panel, "Teammate progress", BannerSoundService.BingoCue.TEAM_PROGRESS);
+		addSoundPreview(panel, "BINGOOOOO!", BannerSoundService.BingoCue.COMPLETION);
+		addSoundPreview(panel, "Line complete", BannerSoundService.BingoCue.LINE_COMPLETE);
+		addSoundPreview(panel, "Mission unlocked", BannerSoundService.BingoCue.MISSION_UNLOCKED);
+		addSoundPreview(panel, "Secret tile unlocked", BannerSoundService.BingoCue.SECRET_UNLOCKED);
+		addSoundPreview(panel, "Final tile unlocked", BannerSoundService.BingoCue.FINAL_UNLOCKED);
+		addSoundPreview(panel, "Team bingo complete", BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE);
+		addSoundPreview(panel, "Bingo start", BannerSoundService.BingoCue.BINGO_START);
+		addSoundPreview(panel, "Bingo end", BannerSoundService.BingoCue.BINGO_END);
 		return capH(panel);
+	}
+
+	private void addSoundPreview(JPanel panel, String name, BannerSoundService.BingoCue cue) {
+		panel.add(fullWidth(flatButton("Preview: " + name, "Play this sound at my configured volume",
+			TEXT, () -> data.previewBingoCue(cue))));
+		panel.add(gap(3));
 	}
 
 

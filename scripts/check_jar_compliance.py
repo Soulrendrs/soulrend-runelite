@@ -17,7 +17,10 @@ REQUIRED = {
     PACKAGE + "sidebar_icon.png",
     *(PACKAGE + "sounds/" + name for name in (
         "soulrend-teammate-progress.wav", "soulrend-personal-progress.wav",
-        "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav")),
+        "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav",
+        "soulrend-line-complete.wav", "soulrend-mission-unlocked.wav",
+        "soulrend-secret-unlocked.wav", "soulrend-final-unlocked.wav",
+        "soulrend-bingo-start.wav", "soulrend-bingo-end.wav")),
 }
 # Every shipped non-class entry must be explicitly reviewed, and match source bytes.
 RESOURCES = (REQUIRED - {PACKAGE + "SoulrendPlugin.class"}) | {

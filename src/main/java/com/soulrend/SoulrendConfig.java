@@ -148,7 +148,7 @@ public interface SoulrendConfig extends Config {
 	@ConfigItem(
 		keyName = "ownProgressSound",
 		name = "My objective progress sound",
-		description = "Play the bundled Retro Game Notification when my objective progress is confirmed.",
+		description = "Play a sound when my objective progress is confirmed.",
 		position = 11,
 		section = "bingoSection"
 	)
@@ -157,7 +157,7 @@ public interface SoulrendConfig extends Config {
 	@ConfigItem(
 		keyName = "teammateProgressSound",
 		name = "Teammate progress sound",
-		description = "Play the bundled Happy Bell when a teammate contributes to a shared objective.",
+		description = "Play a sound when a teammate contributes to a shared objective.",
 		position = 12,
 		section = "bingoSection"
 	)
@@ -166,16 +166,31 @@ public interface SoulrendConfig extends Config {
 	@ConfigItem(
 		keyName = "bingoCompletionSound",
 		name = "Bingo completion sound",
-		description = "Play the bundled Small Win sound when an objective is completed.",
+		description = "Play a sound when an objective is completed.",
 		position = 13,
 		section = "bingoSection"
 	)
 	default boolean bingoCompletionSound() { return true; }
 
 	@ConfigItem(keyName = "teamBingoCompleteSound", name = "Team bingo completion sound",
-		description = "Play the separate victory sound when your team completes the entire bingo.",
+		description = "Play a sound when your team completes the entire bingo.",
 		position = 15, section = "bingoSection")
 	default boolean teamBingoCompleteSound() { return true; }
+
+	@ConfigItem(keyName = "lineCompleteSound", name = "Line completion sound",
+		description = "Play a sound when your team completes a line on the board.",
+		position = 15, section = "bingoSection")
+	default boolean lineCompleteSound() { return true; }
+
+	@ConfigItem(keyName = "bonusUnlockSound", name = "Mission and secret tile sounds",
+		description = "Play a sound when a mission, secret tile or final tile opens for your team.",
+		position = 15, section = "bingoSection")
+	default boolean bonusUnlockSound() { return true; }
+
+	@ConfigItem(keyName = "bingoStartEndSound", name = "Bingo start and end sounds",
+		description = "Play a sound when your bingo starts and when it ends.",
+		position = 15, section = "bingoSection")
+	default boolean bingoStartEndSound() { return true; }
 
 	@ConfigItem(keyName = "bingoPopupAnimations", name = "Bingo popup animations",
 		description = "Animate popup entrances, progress bars and completion sparkles.", position = 14, section = "bingoSection")

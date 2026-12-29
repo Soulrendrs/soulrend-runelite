@@ -25,13 +25,24 @@ final class BingoCompletionCard {
     private BingoCompletionCard() {}
 
     static Color accent(BingoBannerQueue.Card card) {
-        return card.evidence ? EVIDENCE : card.teamFinished() || card.unlocked() ? MINT
+        return card.evidence ? EVIDENCE : card.teamFinished() || card.milestone() ? MINT
             : card.completed ? GOLD : card.self ? PURPLE : BLUE;
     }
 
     static String heading(BingoBannerQueue.Card card) {
-        return card.teamFinished() ? "TEAM BINGO COMPLETE!" : card.unlocked() ? "Objective unlocked" : card.evidence ? "Evidence captured" : card.completed ? "BINGOOOOO!"
+        return card.teamFinished() ? "TEAM BINGO COMPLETE!" : card.unlocked() ? unlockHeading(card.stage)
+            : card.line() ? "LINE COMPLETE!" : card.started() ? "THE BINGO HAS STARTED!" : card.ended() ? "THE BINGO HAS ENDED"
+            : card.evidence ? "Evidence captured" : card.completed ? "BINGOOOOO!"
             : card.self ? "Objective progress" : "Teammate progress";
+    }
+
+    private static String unlockHeading(int stage) {
+        switch (stage) {
+            case BingoApiClient.UnlockedTile.SECRET: return "Secret tile unlocked!";
+            case BingoApiClient.UnlockedTile.FINAL: return "Final tile unlocked!";
+            case BingoApiClient.UnlockedTile.MISSION: return "New mission!";
+            default: return "Objective unlocked";
+        }
     }
 
     static String progressLabel(BingoBannerQueue.Card card) {
@@ -84,7 +95,7 @@ final class BingoCompletionCard {
             g.setFont(FontManager.getRunescapeSmallFont());
             line(g, "SOULREND BINGO", 67, 9, WIDTH - 83, accent);
             g.setFont(FontManager.getRunescapeBoldFont());
-            line(g, heading(card), 67, 23, WIDTH - 83, card.completed || card.unlocked() ? accent : PARCHMENT);
+            line(g, heading(card), 67, 23, WIDTH - 83, card.completed || card.milestone() ? accent : PARCHMENT);
             String gain = !card.completed && !card.evidence && card.quantity > 0
                 ? String.format(Locale.ROOT, "+%,d", card.quantity) : "";
             int gainWidth = gain.isEmpty() ? 0 : Math.min(100, g.getFontMetrics().stringWidth(gain) + 12);
@@ -118,7 +129,7 @@ final class BingoCompletionCard {
                 if (!card.self && card.contributor != null && !card.contributor.isBlank())
                     line(g, "By: " + card.contributor, 15, 96, WIDTH - 31, LAVENDER);
             } else {
-                line(g, card.detail, 15, 72, WIDTH - 31, card.completed || card.unlocked() ? MINT : LAVENDER);
+                line(g, card.detail, 15, 72, WIDTH - 31, card.completed || card.milestone() ? MINT : LAVENDER);
                 if ((card.evidence || card.teamFinished()) && card.team != null)
                     line(g, card.team, 15, 91, WIDTH - 31, LAVENDER);
             }

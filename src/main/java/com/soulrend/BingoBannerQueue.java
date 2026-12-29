@@ -21,6 +21,8 @@ final class BingoBannerQueue {
         final Runnable onShown;
         final int itemId;
         final String iconPath, skill;
+        /** What an unlock card is about: UnlockedTile.SECRET, FINAL, MISSION or 0. Set before offering. */
+        int stage;
         volatile Icon icon;
 
         Card(String key, String objective, String team, String detail, boolean completed,
@@ -67,7 +69,12 @@ final class BingoBannerQueue {
         double fraction() { return hasProgress() ? Math.max(0, Math.min(1, value / (double) target)) : 0; }
         boolean teamFinished() { return key.endsWith(":team-finished"); }
         boolean unlocked() { return key.contains(":unlock:"); }
-        long holdMs() { return teamFinished() ? 7000 : completed || unlocked() ? COMPLETION_MS : PROGRESS_MS; }
+        boolean line() { return key.contains(":line:"); }
+        boolean started() { return key.endsWith(":started"); }
+        boolean ended() { return key.endsWith(":ended"); }
+        /** News about the board itself, not progress on one tile. */
+        boolean milestone() { return unlocked() || line() || started() || ended(); }
+        long holdMs() { return teamFinished() ? 7000 : completed || milestone() ? COMPLETION_MS : PROGRESS_MS; }
     }
 
     private final Deque<Card> waiting = new ArrayDeque<>();
@@ -105,7 +112,7 @@ final class BingoBannerQueue {
         waiting.addLast(next);
         // A confirmed win should not sit behind an ordinary progress card.
         // Keep existing celebrations and unlocks intact; audio remains serialized.
-        if (next.completed && visible != null && !visible.completed && !visible.unlocked()) {
+        if (next.completed && visible != null && !visible.completed && !visible.milestone()) {
             visible = null;
             started = 0;
         }
@@ -116,7 +123,7 @@ final class BingoBannerQueue {
         if (visible == null || started != 0 && now - started >= visible.holdMs()) {
             visible = waiting.stream().filter(Card::teamFinished).findFirst().orElse(null);
             if (visible == null) visible = waiting.stream().filter(card -> card.completed).findFirst().orElse(null);
-            if (visible == null) visible = waiting.stream().filter(Card::unlocked).findFirst().orElse(null);
+            if (visible == null) visible = waiting.stream().filter(Card::milestone).findFirst().orElse(null);
             if (visible == null) visible = waiting.pollFirst();
             else waiting.remove(visible);
             started = 0;

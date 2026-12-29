@@ -59,14 +59,8 @@ conservative list of forbidden references; it is not RuneLite's official checker
 No additional production runtime dependencies are declared in the repository Gradle file;
 Lombok is compile-time, JUnit and jshell are tests. The actual Hub build remains unverified.
 
-**Release blocker:** Mixkit's sound effects license permits incorporation in end products
-but prohibits redistribution with source files, in tools/templates, or on their own:
-https://mixkit.co/license/modal/sfxFree/. The three supplied Mixkit WAVs need separate
-documented redistribution permission covering the public source repo and plugin JAR,
-or replacement with appropriately licensed/original sounds. The fourth recording
-(winning-sound-effect-button.mp3) lacks source and rights documentation. A file name change,
-normalization, or project-owner assertion is insufficient evidence of the rights.
-Do not publish to Plugin Hub until all four are resolved. Existing assets not changed here.
+**Sounds (2026-12-29):** the earlier recordings were replaced. All ten bundled sounds are original
+work, composed by `scripts/make_bingo_sounds.py` without samples or recordings.
 
 ### G: backend and real client verification
 Reviewed website `bingo/runelite_auth.py`, `bingo/runelite_evidence.py` and objective
@@ -226,7 +220,7 @@ The inherited clan selector, stored clan choice, server-resolved clan projection
 
 Remaining dependency blocker: the retired `RuleEngine`/config projection has no production table refresh; chat-attributed drops, guaranteed completion awards, pet naming and duplicate inference still reference it. The native `AutomaticEvidence.drop` consumes reviewed NPC, reward-window and pickpocket signals and must not accept a synthetic NPC classification for unsupported or inferred acquisitions. Preserve the helpers until native coverage and cross-signal deduplication are reviewed, with manual proof for ambiguous acquisitions. Also verify the native NPC item fallback: its session-wide server-loot flag may suppress a later client-only drop; NPC kill evidence has a separate correlation mechanism. Do not conflate these two paths. Remaining legacy projection, local data retention and real-client validation require follow-up before final integration.
 
-All four bundled WAVs remain in scope; the owner confirms redistribution rights. Do not remove the files. Passing project CI does not constitute Plugin Hub approval.
+All ten bundled WAVs are original work (see `scripts/make_bingo_sounds.py`). Passing project CI does not constitute Plugin Hub approval.
 
 ## Wave 5A — native NPC items and retired raid roster (2026-11-30)
 

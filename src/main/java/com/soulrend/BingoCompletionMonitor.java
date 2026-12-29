@@ -43,6 +43,8 @@ final class BingoCompletionMonitor {
         boolean finishAnnounced;
         boolean unlockInitialized;
         final Set<Integer> seenUnlocked = new HashSet<>();
+        /** Every line announced or present at the first read, so a corrected proof never replays one. */
+        Set<String> seenLines;
 
         Board(long participation) {
             this.participation = participation;
@@ -52,6 +54,8 @@ final class BingoCompletionMonitor {
     private final SoulrendPlugin plugin;
     private final Map<Integer, Board> boards = new HashMap<>();
     private final Map<Integer, Set<Integer>> uploadedCompletions = new HashMap<>();
+    /** Starts and ends already announced. Kept across logouts: players log out around the start. */
+    private final Set<String> announcedSchedule = new HashSet<>();
     private Scope scope;
 
     BingoCompletionMonitor(SoulrendPlugin plugin) {
@@ -272,6 +276,49 @@ final class BingoCompletionMonitor {
         return added;
     }
 
+    /** Lines finished since the last read; the first read only sets the baseline. */
+    synchronized List<String> observeLines(int event, CompletionFeed feed) {
+        var board = boards.get(event);
+        if (board == null || feed == null || board.participation != feed.participation
+            || feed.lines == null) return List.of();
+        boolean baseline = board.seenLines == null;
+        if (baseline) board.seenLines = new HashSet<>();
+        var added = new ArrayList<String>();
+        for (var line : feed.lines)
+            if (line != null && !line.isBlank() && board.seenLines.add(line) && !baseline) added.add(line);
+        return added;
+    }
+
+    /** The server only flags recent starts and ends, so each needs announcing once. */
+    synchronized boolean claimSchedule(EventSummary event, String character, String moment) {
+        return event != null && event.id > 0 && event.name != null && !event.name.isBlank()
+            && event.characters != null && event.characters.stream().anyMatch(name -> Rsn.same(character, name))
+            && announcedSchedule.add(character.toLowerCase(Locale.ROOT) + ":" + event.id + ":" + moment);
+    }
+
+    void announceSchedule(BingoApiClient.EventList list, String session, String character) {
+        plugin.clientThread.invokeLater(() -> {
+            if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())
+                || !plugin.config.teamCompletionBanner()) return;
+            for (var event : list.events)
+                if (event != null && event.just_started && claimSchedule(event, character, "started"))
+                    showSchedule(event, ":started", "Good luck!", " has started. Good luck!",
+                        BannerSoundService.BingoCue.BINGO_START);
+            if (list.recently_ended != null) for (var event : list.recently_ended)
+                if (claimSchedule(event, character, "ended"))
+                    showSchedule(event, ":ended", "See the results on the website", " has ended.",
+                        BannerSoundService.BingoCue.BINGO_END);
+        });
+    }
+
+    private void showSchedule(EventSummary event, String moment, String detail, String chat,
+                              BannerSoundService.BingoCue cue) {
+        // Not an "<event>:" key: closing the board must not take this card away.
+        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card("schedule:" + event.id + moment,
+            event.name, event.team, detail, false, () -> plugin.bannerSound.playBingoCue(cue), 0, null, null));
+        plugin.sendChatMessage(ChatPalette.Tone.DONE, event.name + chat);
+    }
+
     private int pollCursor;
     void poll(List<EventSummary> events, String token, String session, String character) {
         if (!current(session, character)) return;
@@ -303,14 +350,16 @@ final class BingoCompletionMonitor {
             final List<ProgressTile> progress;
             final boolean teamFinished;
             final List<UnlockedTile> unlocked;
+            final List<String> lines;
             synchronized (this) {
                 if (scope != origin) return;
                 additions = observe(event.id, feed);
                 progress = observeProgress(event.id, feed);
                 teamFinished = observeTeamFinish(event.id, feed);
                 unlocked = observeUnlocks(event.id, feed);
+                lines = observeLines(event.id, feed);
             }
-            if (teamFinished || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty()) plugin.clientThread.invokeLater(() -> {
+            if (teamFinished || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty() || !lines.isEmpty()) plugin.clientThread.invokeLater(() -> {
                 if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())) return;
                 synchronized (this) {
                     var board = boards.get(event.id);
@@ -323,11 +372,12 @@ final class BingoCompletionMonitor {
                     }
                     if (teamFinished && Boolean.TRUE.equals(board.teamFinished)) showTeamFinish(event);
                     else {
+                        if (!lines.isEmpty()) showLines(event, lines);
                         var stillUnlocked = new ArrayList<UnlockedTile>();
                         for (var tile : unlocked)
                             if (board.currentUnlocked.contains(tile.id) && !board.confirmed.contains(tile.id))
                                 stillUnlocked.add(tile);
-                        if (!stillUnlocked.isEmpty()) showUnlocks(event, stillUnlocked);
+                        showUnlocks(event, stillUnlocked);
                     }
                 }
             });
@@ -356,15 +406,48 @@ final class BingoCompletionMonitor {
 
     private void showUnlocks(EventSummary event, List<UnlockedTile> unlocked) {
         if (!plugin.config.teamCompletionBanner() || !plugin.config.bingoUnlockPopups()) return;
+        // Missions, secret tiles and the final tile each get their own card and sound.
+        for (int stage : new int[]{UnlockedTile.FINAL, UnlockedTile.SECRET, UnlockedTile.MISSION, 0}) {
+            var group = new ArrayList<UnlockedTile>();
+            for (var tile : unlocked) if (tile.stage == stage) group.add(tile);
+            if (!group.isEmpty()) showUnlockGroup(event, group, stage);
+        }
+    }
+
+    static BannerSoundService.BingoCue unlockCue(int stage) {
+        switch (stage) {
+            case UnlockedTile.SECRET: return BannerSoundService.BingoCue.SECRET_UNLOCKED;
+            case UnlockedTile.FINAL: return BannerSoundService.BingoCue.FINAL_UNLOCKED;
+            case UnlockedTile.MISSION: return BannerSoundService.BingoCue.MISSION_UNLOCKED;
+            default: return null; // ordinary tiles open quietly
+        }
+    }
+
+    private void showUnlockGroup(EventSummary event, List<UnlockedTile> unlocked, int stage) {
         var first = unlocked.get(0);
+        var cue = unlockCue(stage);
         String detail = unlocked.size() == 1 ? "Now available on your board"
             : unlocked.size() == 2 ? unlocked.get(1).name
             : unlocked.get(1).name + " +" + (unlocked.size() - 2) + " more";
-        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":unlock:" + first.id,
-            first.name, event.team, detail, false, () -> {}, first.item_id, first.icon_path, first.skill));
+        var card = new BingoBannerQueue.Card(event.id + ":unlock:" + first.id,
+            first.name, event.team, detail, false,
+            () -> { if (cue != null) plugin.bannerSound.playBingoCue(cue); },
+            first.item_id, first.icon_path, first.skill);
+        card.stage = stage;
+        plugin.clogBanner.bingoCards.offer(card);
         var names = new ArrayList<String>();
         for (var tile : unlocked) names.add(tile.name);
         plugin.sendChatMessage(ChatPalette.Tone.DONE, "Unlocked: " + String.join(", ", names));
+    }
+
+    private void showLines(EventSummary event, List<String> lines) {
+        if (!plugin.config.teamCompletionBanner()) return;
+        String names = String.join(" + ", lines);
+        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":line:" + names,
+            names, event.team, event.team == null ? "Your team finished this line" : event.team, false,
+            () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.LINE_COMPLETE), 0, null, null));
+        // The game's chat font has no arrows ("Diagonal ↘").
+        plugin.sendChatMessage(ChatPalette.Tone.DONE, "Line complete: " + names.replaceAll(" ?[^\\x20-\\x7e]", ""));
     }
 
     private void showTeamFinish(EventSummary event) {

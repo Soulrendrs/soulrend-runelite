@@ -52,6 +52,19 @@ public class BingoCompletionCardTest {
             "Now available", false, () -> {}, 0, null, null);
         assertEquals("TEAM BINGO COMPLETE!", BingoCompletionCard.heading(finish));
         assertEquals("Objective unlocked", BingoCompletionCard.heading(unlock));
+        unlock.stage = BingoApiClient.UnlockedTile.SECRET;
+        assertEquals("Secret tile unlocked!", BingoCompletionCard.heading(unlock));
+        unlock.stage = BingoApiClient.UnlockedTile.FINAL;
+        assertEquals("Final tile unlocked!", BingoCompletionCard.heading(unlock));
+        unlock.stage = BingoApiClient.UnlockedTile.MISSION;
+        assertEquals("New mission!", BingoCompletionCard.heading(unlock));
+        String[][] milestones = {{"1:line:Row 1", "LINE COMPLETE!"}, {"schedule:1:started", "THE BINGO HAS STARTED!"},
+            {"schedule:1:ended", "THE BINGO HAS ENDED"}};
+        for (var milestone : milestones) {
+            var card = new BingoBannerQueue.Card(milestone[0], "Event", "Team", "", false, () -> {}, 0, null, null);
+            assertEquals(milestone[1], BingoCompletionCard.heading(card));
+            assertEquals(5000L, card.holdMs());
+        }
         assertNotEquals(BingoCompletionCard.accent(finish), BingoCompletionCard.accent(card(true, true, false, 1L, 1L)));
         assertEquals(7000L, finish.holdMs());
         assertEquals(5000L, unlock.holdMs());

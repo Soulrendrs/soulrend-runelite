@@ -27,25 +27,26 @@ public class BannerSoundServiceTest
 	}
 
 	@Test
-	public void victorySoundHasIndependentGainTrim() {
-		for (var cue : BannerSoundService.BingoCue.values()) {
-			float expected = cue == BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE ? -20f : -12f;
-			org.junit.Assert.assertEquals(expected, BannerSoundService.cueGainDb(cue, -12f), 0.001f);
-		}
-		org.junit.Assert.assertEquals(-80f, BannerSoundService.cueGainDb(
-			BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE, -80f), 0.001f);
+	public void newSoundsHaveTheirOwnSwitches() {
+		var off = new SoulrendConfig() {
+			@Override public boolean teamBingoCompleteSound() { return false; }
+			@Override public boolean lineCompleteSound() { return false; }
+			@Override public boolean bonusUnlockSound() { return false; }
+			@Override public boolean bingoStartEndSound() { return false; }
+		};
+		for (var cue : BannerSoundService.BingoCue.values())
+			org.junit.Assert.assertEquals(cue.name(), cue.ordinal() < 3, cue.enabled(off));
 	}
 
 	@Test
-	public void teamVictoryHasItsOwnSwitchAndLongerAudioSpacing() {
-		var cue = BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE;
-		org.junit.Assert.assertFalse(cue.enabled(new SoulrendConfig() {
-			@Override public boolean teamBingoCompleteSound() { return false; }
-		}));
-		org.junit.Assert.assertTrue(cue.enabled(new SoulrendConfig() {
-			@Override public boolean bingoCompletionSound() { return false; }
-		}));
-		org.junit.Assert.assertEquals(4300L, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(BannerSoundService.cueSpacingNanos(cue)));
+	public void everySoundIsAtMostThreeSecondsAndFitsItsSpacing() throws Exception {
+		for (var cue : BannerSoundService.BingoCue.values()) {
+			try (var audio = javax.sound.sampled.AudioSystem.getAudioInputStream(
+					BannerSoundService.class.getResource(cue.resource))) {
+				double ms = 1000.0 * audio.getFrameLength() / audio.getFormat().getFrameRate();
+				org.junit.Assert.assertTrue(cue + " lasts " + ms, ms > 0 && ms <= 3000 && ms <= cue.spacingMs);
+			}
+		}
 	}
 
 	@Test

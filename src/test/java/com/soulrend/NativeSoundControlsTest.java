@@ -9,12 +9,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class NativeSoundControlsTest {
-    @Test public void allFourBundledCuesRemainAvailable() throws Exception {
+    @Test public void allBundledCuesRemainAvailable() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             SoulrendSidebarPanel panel = new SoulrendSidebarPanel(
                 new SoulrendSidebarDataSource(null), null, null, null, null, null, null);
             JPanel controls = panel.buildBingoSoundControls();
-            for (String cue : new String[]{"My progress", "Teammate progress", "BINGOOOOO!", "Team bingo complete"})
+            for (String cue : new String[]{"My progress", "Teammate progress", "BINGOOOOO!", "Team bingo complete",
+                "Line complete", "Mission unlocked", "Secret tile unlocked", "Final tile unlocked", "Bingo start", "Bingo end"})
                 assertTrue(cue, hasButton(controls, "Preview: " + cue));
         });
     }
