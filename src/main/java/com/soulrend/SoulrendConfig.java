@@ -203,7 +203,7 @@ public interface SoulrendConfig extends Config {
 	@ConfigItem(
 		keyName = "ownProgressSound",
 		name = "My objective progress sound",
-		description = "Play a sound when my objective progress is confirmed.",
+		description = "Play a sound and say it in the chatbox when my objective progress is confirmed.",
 		position = 11,
 		section = "bingoSection"
 	)
@@ -212,7 +212,7 @@ public interface SoulrendConfig extends Config {
 	@ConfigItem(
 		keyName = "teammateProgressSound",
 		name = "Teammate progress sound",
-		description = "Play a sound when a teammate contributes to a shared objective.",
+		description = "Play a sound and say it in the chatbox when a teammate contributes to a shared objective.",
 		position = 12,
 		section = "bingoSection"
 	)
@@ -252,17 +252,17 @@ public interface SoulrendConfig extends Config {
 	default boolean bingoStartEndSound() { return true; }
 
 	@ConfigItem(keyName = "lowerTheBetterSounds", name = "Lower the Better sounds",
-		description = "Play a sound when an attempt starts or stops, a kill counts, you set a new best or record, and time is nearly up.",
+		description = "Play a sound and say it in the chatbox when an attempt starts or stops, a kill counts, you set a new best or record, and time is nearly up.",
 		position = 15, section = "bingoSection")
 	default boolean lowerTheBetterSounds() { return true; }
 
 	@ConfigItem(keyName = "huntSounds", name = "Hide & Seek and Prop Hunt sounds",
-		description = "Play a sound for the countdown, the start and end of a round, finds, wrong guesses and the last hider.",
+		description = "Play a sound and say it in the chatbox for the countdown, the start and end of a round, finds, wrong guesses and the last hider.",
 		position = 15, section = "bingoSection")
 	default boolean huntSounds() { return true; }
 
 	@ConfigItem(keyName = "extraSounds", name = "Welcome back, cheer and needed drop sounds",
-		description = "Play a sound for the welcome back popup, a cheer from a teammate and a drop your team still needs.",
+		description = "Play a sound and say it in the chatbox for the welcome back popup, a cheer from a teammate and a drop your team still needs.",
 		position = 15, section = "bingoSection")
 	default boolean extraSounds() { return true; }
 

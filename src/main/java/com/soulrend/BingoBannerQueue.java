@@ -29,6 +29,8 @@ final class BingoBannerQueue {
         String heading;
         /** A second line under the detail, or null. */
         String note;
+        /** Said in the chatbox together with the sound, or null when the news was already said. */
+        String chat;
         volatile Icon icon;
 
         Card(String key, String objective, String team, String detail, boolean completed,
@@ -87,6 +89,8 @@ final class BingoBannerQueue {
     private Card visible;
     private long started;
     private boolean held;
+    /** Where a card's chat line goes. */
+    java.util.function.Consumer<String> chatbox = line -> { };
 
     boolean offer(Card next) {
         if (waiting.stream().anyMatch(card -> card.key.equals(next.key)
@@ -152,6 +156,7 @@ final class BingoBannerQueue {
         if (visible != null && started == 0) {
             started = now;
             visible.onShown.run();
+            if (visible.chat != null) chatbox.accept(visible.chat);
         }
         return visible;
     }
@@ -183,6 +188,7 @@ final class BingoBannerQueue {
             best.itemId, best.iconPath, best.skill);
         together.heading = "While you were fighting";
         together.icon = best.icon;
+        together.chat = "While you were fighting: " + parts + ".";
         waiting.addFirst(together);
     }
 
