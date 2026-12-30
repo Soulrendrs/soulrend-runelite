@@ -1,0 +1,147 @@
+package com.soulrend;
+
+import com.google.gson.JsonArray;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.runelite.api.Client;
+import net.runelite.api.Skill;
+
+/**
+ * What the player ate, drank and picked up again, for Lower the Better. Game thread, only this player's own things.
+ * It stays on this computer until an attempt starts, and then only what bears on that fight is sent.
+ */
+final class BudgetSupplies {
+    /** One dose or bite. */
+    static final class Use {
+        final int item;
+        private final int tick, age;
+        /** The levels it lifted above normal. */
+        private final Set<Skill> raised = EnumSet.noneOf(Skill.class);
+        /** Part of a kill that was already paid for. */
+        private boolean counted;
+        /** Seconds before the fight, as sent. */
+        int seconds;
+        Use(int item, int tick, int age) {
+            this.item = item;
+            this.tick = tick;
+            this.age = age;
+        }
+        boolean raised() { return !raised.isEmpty(); }
+    }
+
+    /** Everything used in the last five minutes, and up to twenty minutes back what still raises a level. */
+    private static final int FRESH = 500, OLDEST = 2000, MOST = 40, CLICKED = 5, NEARBY = 2;
+    private static final Set<Skill> LEVELS = EnumSet.of(Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED,
+        Skill.MAGIC, Skill.HITPOINTS, Skill.PRAYER);
+
+    private final ArrayDeque<Use> uses = new ArrayDeque<>();
+    private final Map<Integer, Integer> clicked = new HashMap<>();
+    /** Own things that left the ground: item to {quantity, tick}. */
+    private final Map<Integer, int[]> ground = new HashMap<>();
+    private final Map<Skill, Integer> levels = new EnumMap<>(Skill.class), normal = new EnumMap<>(Skill.class);
+    private Map<Integer, Integer> bag;
+    private int now;
+
+    void clicked(String option, int item) {
+        if (item > 0 && ("Eat".equalsIgnoreCase(option) || "Drink".equalsIgnoreCase(option))) clicked.put(item, now);
+    }
+
+    void leftGround(int item, int quantity) {
+        int[] seen = ground.computeIfAbsent(item, id -> new int[2]);
+        seen[0] = seen[1] >= now - NEARBY ? seen[0] + quantity : quantity;
+        seen[1] = now;
+    }
+
+    /** Every game tick, before anything else is done with it. */
+    void tick(Client client) {
+        now++;
+        Map<Integer, Integer> held;
+        try { held = BudgetItemContainers.inventory(client); }
+        catch (RuntimeException ex) { held = null; }
+        clicked.values().removeIf(at -> now - at > CLICKED);
+        if (bag != null && held != null) {
+            for (int item : List.copyOf(clicked.keySet())) {
+                if (held.getOrDefault(item, 0) >= bag.getOrDefault(item, 0)) continue;
+                uses.addLast(new Use(item, client.getTickCount(), now));
+                clicked.remove(item);
+            }
+        }
+        bag = held;
+        for (Skill skill : LEVELS) {
+            int level = client.getBoostedSkillLevel(skill), full = client.getRealSkillLevel(skill);
+            Integer before = levels.put(skill, level);
+            normal.put(skill, full);
+            // The level can follow the bag one tick later.
+            if (before != null && level > before && level > full && !uses.isEmpty() && now - uses.getLast().age <= 1)
+                for (Use use : uses) if (use.age == uses.getLast().age) use.raised.add(skill);
+        }
+        while (!uses.isEmpty() && now - uses.getFirst().age > OLDEST) uses.removeFirst();
+    }
+
+    /** Logged out or hopped: the bag and the levels are read anew, but what was drunk still works. */
+    void forget() {
+        bag = null;
+        levels.clear();
+        normal.clear();
+        clicked.clear();
+        ground.clear();
+    }
+
+    private boolean stillRaised(Skill skill) { return levels.getOrDefault(skill, 0) > normal.getOrDefault(skill, 0); }
+
+    /** @param first the first recorded tick: what was used later is still in the items of that tick */
+    List<Use> before(int first) {
+        List<Use> result = new ArrayList<>();
+        Set<Skill> explained = EnumSet.noneOf(Skill.class);
+        for (var it = uses.descendingIterator(); it.hasNext() && result.size() < MOST;) {
+            Use use = it.next();
+            boolean works = use.raised.stream().anyMatch(skill -> !explained.contains(skill) && stillRaised(skill));
+            explained.addAll(use.raised);
+            if (use.tick > first || !works && (use.counted || now - use.age > FRESH)) continue;
+            use.seconds = Math.max(0, now - use.age) * 3 / 5;
+            result.add(0, use);
+        }
+        return result;
+    }
+
+    /** Whether a level is above normal without anything seen that did it. */
+    boolean unexplained() {
+        return LEVELS.stream().anyMatch(skill -> skill != Skill.PRAYER && stillRaised(skill)
+            && uses.stream().noneMatch(use -> use.raised.contains(skill)));
+    }
+
+    /** A kill was counted with everything used so far. */
+    void counted() { uses.forEach(use -> use.counted = true); }
+
+    /** How much of what was added this tick came from the player's own things on the ground. */
+    Map<Integer, Integer> ownAgain(Map<Integer, Integer> before, Map<Integer, Integer> held) {
+        Map<Integer, Integer> result = new HashMap<>();
+        ground.values().removeIf(seen -> seen[1] < now - NEARBY);
+        ground.forEach((item, seen) -> {
+            int back = Math.min(seen[0], held.getOrDefault(item, 0) - before.getOrDefault(item, 0));
+            if (back <= 0) return;
+            seen[0] -= back;
+            result.put(item, back);
+        });
+        ground.values().removeIf(seen -> seen[0] <= 0);
+        return result;
+    }
+
+    static JsonArray wire(List<Use> uses) {
+        JsonArray rows = new JsonArray();
+        for (Use use : uses) {
+            JsonArray row = new JsonArray();
+            row.add(use.item);
+            row.add(use.seconds);
+            row.add(use.raised());
+            rows.add(row);
+        }
+        return rows;
+    }
+}

@@ -2,6 +2,7 @@ package com.soulrend;
 
 import com.google.gson.JsonObject;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.IntFunction;
@@ -82,7 +83,7 @@ final class BudgetValue {
     /** What was paid for so far: item to {quantity, GP}. */
     final Map<Integer, long[]> charged = new HashMap<>();
     private Map<Integer, Integer> previous;
-    long total, equipment, inventory, added;
+    long total, equipment, inventory, prepot, added;
     int addedItem;
     /** An item staff did not allow, or 0. */
     int refused;
@@ -101,20 +102,27 @@ final class BudgetValue {
 
     /** @param names an item's name, or null when it has none to go by */
     void update(Map<Integer,Integer> held, Map<Integer,Integer> equipped, boolean recording, IntFunction<String> names) {
+        update(held, equipped, Map.of(), recording, names);
+    }
+
+    /** @param own how much of the new items the player had before and picked up again */
+    void update(Map<Integer,Integer> held, Map<Integer,Integer> equipped, Map<Integer,Integer> own, boolean recording,
+            IntFunction<String> names) {
         Map<Integer, Integer> items = prices.inParts(held), worn = prices.inParts(equipped);
         added = 0;
         addedItem = 0;
         if (!recording) {
-            total = 0;
+            total = prepot = 0;
             refused = 0;
             charged.clear();
         }
         if (!recording || previous == null) equipment = inventory = 0;
         boolean later = recording && previous != null;
         Map<Integer, Integer> used = later ? usedUp(previous, items, names) : Map.of();
+        Map<Integer, Integer> back = later && !own.isEmpty() ? ownAgain(prices.inParts(own), names) : Map.of();
         for (var entry : items.entrySet()) {
             int id = entry.getKey(), quantity = entry.getValue();
-            int delta = later ? Math.max(0, quantity - previous.getOrDefault(id, 0) - used.getOrDefault(id, 0)) : quantity;
+            int delta = later ? Math.max(0, quantity - previous.getOrDefault(id, 0) - used.getOrDefault(id, 0) - back.getOrDefault(id, 0)) : quantity;
             if (delta == 0) continue;
             Long unit = free.test(id) ? Long.valueOf(0) : prices.of(id);
             if (unit == null) {
@@ -136,6 +144,46 @@ final class BudgetValue {
             }
         }
         if (recording) previous = items;
+    }
+
+    /**
+     * Adds what was eaten or drunk before the fight: a potion by the dose, food when it raised a level, and food that
+     * only healed for nothing. Never free on a free-to-play world, because it could be used.
+     *
+     * @return the GP of each
+     */
+    long[] before(List<BudgetSupplies.Use> uses, IntFunction<String> names) {
+        long[] costs = new long[uses.size()];
+        for (int i = 0; i < costs.length; i++) {
+            var use = uses.get(i);
+            Family family = family(use.item, names);
+            if (family == null && !use.raised()) continue;
+            Long price = prices.of(use.item);
+            if (price == null) {
+                refused = use.item;
+                continue;
+            }
+            String name = String.valueOf(names.apply(use.item)).toLowerCase(Locale.ROOT);
+            int parts = family != null ? family.doses : name.endsWith(" pie") && !name.startsWith("half ") ? 2 : 1;
+            costs[i] = (price + parts - 1) / parts;
+            prepot = Math.addExact(prepot, costs[i]);
+            total = Math.addExact(total, costs[i]);
+        }
+        return costs;
+    }
+
+    /** How much of the player's own things, back from the ground, was paid for before and left the bag. */
+    private Map<Integer, Integer> ownAgain(Map<Integer, Integer> pickedUp, IntFunction<String> names) {
+        Map<Integer, Integer> paid = new HashMap<>(), result = new HashMap<>();
+        charged.forEach((id, row) -> paid.put(id, (int) Math.min(Integer.MAX_VALUE, row[0])));
+        Map<String, long[]> bought = totals(paid, names), had = totals(previous, names);
+        pickedUp.forEach((id, quantity) -> {
+            Family family = family(id, names);
+            long left = family == null ? paid.getOrDefault(id, 0) - previous.getOrDefault(id, 0)
+                : Math.floorDiv(bought.getOrDefault(family.name, new long[2])[0] - had.getOrDefault(family.name, new long[2])[0], (long) family.doses);
+            result.put(id, (int) Math.max(0, Math.min(quantity, left)));
+        });
+        return result;
     }
 
     /** Quantities now held only because doses or charges were used since the last tick. */

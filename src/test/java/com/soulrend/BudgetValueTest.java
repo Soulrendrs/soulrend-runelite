@@ -67,6 +67,23 @@ public class BudgetValueTest {
         assertEquals(30, cost(Map.of(1000, 1), Map.of(1001, 1), Map.of(1001, 2)).total);
     }
 
+    @Test public void ownThingsFromTheGroundAreNotPaidTwice() {
+        var prices = new BudgetValue.Prices(new com.google.gson.Gson().fromJson("{\"allowlist\":false,\"prices\":{\"1000\":20,\"1001\":10}}", JsonObject.class));
+        // Each: the expected cost, then per tick what is held and what of it came back.
+        Object[][] cases = {
+            {30L, Map.of(5, 1, 1001, 3), Map.of(), Map.of(1001, 1), Map.of(), Map.of(1001, 3), Map.of(1001, 2)},
+            {50L, Map.of(1001, 3), Map.of(), Map.of(1001, 1), Map.of(), Map.of(1001, 3), Map.of()},
+            {40L, Map.of(1001, 1), Map.of(), Map.of(1001, 4), Map.of(1001, 3)},
+            {20L, Map.of(1000, 1), Map.of(), Map.of(1001, 1), Map.of(), Map.of(), Map.of(), Map.of(1001, 1), Map.of(1001, 1)}};
+        for (Object[] row : cases) {
+            var value = new BudgetValue(prices, id -> false);
+            for (int i = 1; i < row.length; i += 2) value.update(items(row[i]), Map.of(), items(row[i + 1]), true, POTIONS::get);
+            assertEquals(row[0], value.total);
+        }
+    }
+
+    @SuppressWarnings("unchecked") private static Map<Integer, Integer> items(Object map) { return (Map<Integer, Integer>) map; }
+
     @Test public void unpricedItemsAreOnlyFreeWhenADoseWasUsed() {
         assertEquals(1002, cost(Map.of(1002, 1)).refused);
         assertEquals(229, cost(Map.of(1000, 1), Map.of(1000, 1, 229, 1)).refused);

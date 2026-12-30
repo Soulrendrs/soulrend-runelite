@@ -52,6 +52,9 @@ final class BudgetItemContainers {
         return item != null && item.isMembers();
     }
 
+    /** Game thread. */
+    static Map<Integer, Integer> inventory(Client client) { return counts(client, InventoryID.INV); }
+
     private static Map<Integer, Integer> counts(Client client, int containerId) {
         var container = client.getItemContainer(containerId);
         Map<Integer, Integer> result = new HashMap<>();

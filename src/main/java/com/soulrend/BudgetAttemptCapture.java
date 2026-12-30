@@ -16,6 +16,8 @@ final class BudgetAttemptCapture {
         final int tick;
         final Map<Integer, Integer> holdings;
         final Map<Integer, Integer> worn;
+        /** What was added this tick from the player's own things on the ground. */
+        Map<Integer, Integer> own = Map.of();
 
         Sample(int sequence, int tick, Map<Integer, Integer> holdings) {
             this(sequence, tick, holdings, Map.of());

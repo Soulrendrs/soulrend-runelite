@@ -16,13 +16,16 @@ import java.util.WeakHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.Hitsplat;
+import net.runelite.api.HitsplatID;
 import net.runelite.api.NPC;
 import net.runelite.api.WorldType;
+import net.runelite.api.gameval.VarbitID;
 
 /**
  * Records Lower the Better attempts by itself: from the player's first hit on an event's boss until it dies.
@@ -146,6 +149,12 @@ final class BudgetPilotController {
     private final ArrayDeque<BudgetItemContainers.Holdings> lead = new ArrayDeque<>();
     /** When the player first hit each boss that is not being recorded. */
     private final Map<NPC, Integer> earlier = new WeakHashMap<>();
+    /** Damage on each monster still alive: {everything but other players' hits, other players' hits}. */
+    private final Map<NPC, int[]> damage = new WeakHashMap<>();
+    /** What was eaten, drunk and picked up again. */
+    private final BudgetSupplies supplies = new BudgetSupplies();
+    /** A monster's full health by NPC ID, or null when it isn't known. */
+    private volatile IntFunction<Integer> fullHealth = id -> null;
     private NPC dying;
     private int settled, gameTick;
     private volatile boolean inGame;
@@ -188,6 +197,13 @@ final class BudgetPilotController {
         List<BudgetAttemptCapture.Sample> unanswered;
         int attemptId, number, nextSequence, killTick = -1, contactAt, retryAt, failingSince = -1;
         boolean inFlight, stopping, sentFirst;
+        /** The boss that died, what other players took off it, and what was off it before the attempt. */
+        NPC dead;
+        int others, earlier;
+        List<BudgetSupplies.Use> prepot = List.of();
+        long[] prepotCosts = {};
+        boolean unseenBoost;
+        BudgetAttemptCapture.Sample last;
         End end = End.CONNECTION;
         long gp = -1;
         final BudgetValue value;
@@ -224,6 +240,8 @@ final class BudgetPilotController {
         this.record = record;
         this.killcam = killcam;
     }
+
+    void healthFrom(IntFunction<Integer> fullHealth) { this.fullHealth = fullHealth; }
 
     void listen(Listener listener) { this.listener = listener; }
 
@@ -286,6 +304,7 @@ final class BudgetPilotController {
 
     private String compared(Armed event, BudgetValue value) {
         String text = String.format("Worn %,d · Bag %,d", value.equipment, value.inventory);
+        if (value.prepot > 0) text += String.format(" · Prepot %,d", value.prepot);
         long best = best(event);
         if (best >= 0) text += String.format("\nYour best %+,d GP", value.total - best);
         if (event.prices.leader >= 0) text += String.format("\nLeader %+,d GP", value.total - event.prices.leader);
@@ -334,6 +353,7 @@ final class BudgetPilotController {
                 Armed event = new Armed(choice, new BudgetPilotTransport(api, choice.id));
                 Armed before = known.stream().filter(old -> old.choice.id == choice.id && old.transport.sameIdentity()).findFirst().orElse(null);
                 if (before != null) {
+                    event.transport.sameWebsite(before.transport);
                     event.prices = before.prices;
                     event.pricedAt = before.pricedAt;
                 }
@@ -398,8 +418,16 @@ final class BudgetPilotController {
     /** Game thread. The player's own first hit on the boss starts an attempt. */
     synchronized void hitsplat(Client client, Actor actor, Hitsplat splat) {
         recorders().forEach(recorder -> recorder.hit(actor, splat, client.getGameCycle()));
-        if (!(actor instanceof NPC) || !splat.isMine()) return;
+        if (!(actor instanceof NPC)) return;
         NPC npc = (NPC) actor;
+        // Poison, venom and the like carry no owner. They count for the player: an honest kill is never short.
+        // So does the player's own thrall, which never hits higher than 3.
+        if (splat.getAmount() > 0 && splat.getHitsplatType() != HitsplatID.HEAL) {
+            boolean others = splat.isOthers()
+                && !(splat.getAmount() <= 3 && client.getVarbitValue(VarbitID.ARCEUUS_RESURRECTION_ACTIVE) == 1);
+            damage.computeIfAbsent(npc, hit -> new int[2])[others ? 1 : 0] += splat.getAmount();
+        }
+        if (!splat.isMine()) return;
         if (run != null && !run.stopping) {
             if (!run.event.choice.isBoss(npc.getId())) return;
             run.hit.add(npc);
@@ -430,6 +458,11 @@ final class BudgetPilotController {
         } catch (RuntimeException ex) {
             log.warn("Lower the Better attempt could not start: items could not be read", ex);
             return false;
+        }
+        if (event.transport.detailed()) {
+            current.prepot = supplies.before(lead.isEmpty() ? client.getTickCount() : lead.getFirst().tick);
+            current.prepotCosts = current.value.before(current.prepot, id -> BudgetItemContainers.name(client, id));
+            current.unseenBoost = supplies.unexplained();
         }
         if (current.value.refused != 0) {
             show(event, "Not recorded: " + name(client, current.value.refused) + " isn't allowed in this event.", -1);
@@ -462,7 +495,9 @@ final class BudgetPilotController {
 
     private void sample(Client client, Run current, BudgetItemContainers.Holdings held) {
         var sample = current.capture.sample(held.tick, held.inventory, held.worn);
-        current.value.update(sample.holdings, sample.worn, true, id -> BudgetItemContainers.name(client, id));
+        if (current.last != null && current.event.transport.detailed()) sample.own = supplies.ownAgain(current.last.holdings, sample.holdings);
+        current.last = sample;
+        current.value.update(sample.holdings, sample.worn, sample.own, true, id -> BudgetItemContainers.name(client, id));
         current.pending.addLast(sample);
         current.nextSequence = sample.sequence + 1;
     }
@@ -473,6 +508,7 @@ final class BudgetPilotController {
         inGame = on();
         settled++;
         recorders().forEach(recorder -> recorder.gameTick(client));
+        supplies.tick(client);
         if (!on()) {
             Run last = run;
             if (run != null) end(run, End.SWITCHED_OFF, null);
@@ -486,6 +522,7 @@ final class BudgetPilotController {
             else if (!armed.isEmpty()) prepare(client);
             else forget();
         }
+        if (dying != null) damage.remove(dying);
         dying = null;
         remind();
     }
@@ -530,6 +567,7 @@ final class BudgetPilotController {
             Map<Integer, Integer> all = new HashMap<>(held.inventory);
             held.worn.forEach((id, quantity) -> all.merge(id, quantity, Math::addExact));
             value.update(all, held.worn, false, id -> null);
+            if (next.transport.detailed()) value.before(supplies.before(held.tick), id -> BudgetItemContainers.name(client, id));
             setup = value;
             setupFor = next;
         } catch (RuntimeException ex) { setup = null; }
@@ -570,10 +608,20 @@ final class BudgetPilotController {
         if (current.tracker.died()) {
             // The kill tick is the last scored tick: loot picked up later never counts.
             current.killTick = client.getTickCount();
+            int[] dealt = damage.getOrDefault(current.dead, new int[2]);
+            Integer full = fullHealth.apply(current.dead.getId());
+            current.others = dealt[1];
+            // A boss that healed took more than its full health, so that never looks like help.
+            if (full != null) current.earlier = Math.max(0, full - dealt[0] - dealt[1]);
+            supplies.counted();
             current.capture.finish();
             current.stopping = true;
             List<Charge> charges = new ArrayList<>();
             current.value.charged.forEach((id, paid) -> charges.add(new Charge(id, name(client, id), paid)));
+            for (int i = 0; i < current.prepotCosts.length; i++) {
+                var use = current.prepot.get(i);
+                if (current.prepotCosts[i] > 0) charges.add(new Charge(use.item, name(client, use.item) + " before the fight", new long[]{1, current.prepotCosts[i]}));
+            }
             charges.sort(Comparator.comparingLong((Charge charge) -> charge.gp).reversed());
             current.charges = charges;
         } else if (gameTick - current.contactAt > AWAY) {
@@ -604,8 +652,16 @@ final class BudgetPilotController {
     }
 
     private void killed(NPC npc, int tick, int cycle) {
-        if (run.tracker.npcDied(npc.getId(), tick) && run.film != null) run.film.died(npc, cycle);
+        if (!run.tracker.npcDied(npc.getId(), tick)) return;
+        run.dead = npc;
+        if (run.film != null) run.film.died(npc, cycle);
     }
+
+    /** Game thread: the player clicked an option of an item in the bag. */
+    synchronized void itemClicked(String option, int item) { supplies.clicked(option, item); }
+
+    /** Game thread: something of the player's own is no longer on the ground. */
+    synchronized void ownItemLeftGround(int item, int quantity) { supplies.leftGround(item, quantity); }
 
     /** Game thread: a game message, used only to read the boss kill count. */
     synchronized void gameMessage(String message, int tick) {
@@ -652,6 +708,7 @@ final class BudgetPilotController {
         // A film still waiting for the end of the death goes out with what it has.
         for (Film ending : List.copyOf(films)) send(ending);
         forget();
+        supplies.forget();
         earlier.clear();
         settled = filmAt = 0;
     }
@@ -727,11 +784,11 @@ final class BudgetPilotController {
             if (current.event.choice.deadline == null) replayOnceIfLost(transport::activate);
             JsonObject response;
             try {
-                response = replayOnceIfLost(() -> transport.begin(current.freeToPlay));
+                response = replayOnceIfLost(() -> transport.begin(current.freeToPlay, current.prepot, current.unseenBoost));
             } catch (BudgetPilotTransport.Refused refused) {
                 if (!"capture_expired".equals(refused.error) || over(current)) throw refused;
                 // The website refuses once while it closes an attempt left by a crash; ask again.
-                response = transport.begin(current.freeToPlay);
+                response = transport.begin(current.freeToPlay, current.prepot, current.unseenBoost);
             }
             attemptId = positiveInt(response, "attempt_id");
             int number = positiveInt(response, "attempt_number");
@@ -741,7 +798,7 @@ final class BudgetPilotController {
                 transport.abort(attemptId, End.CONNECTION.wire);
                 attemptId = 0;
                 if (over(current)) return;
-                response = transport.begin(current.freeToPlay);
+                response = transport.begin(current.freeToPlay, current.prepot, current.unseenBoost);
                 attemptId = positiveInt(response, "attempt_id");
                 number = positiveInt(response, "attempt_number");
                 if (!acknowledges(response, attemptId, number, 0, "capturing"))
@@ -879,7 +936,7 @@ final class BudgetPilotController {
             if (over(current)) return;
             int npc = current.tracker.npc(), count = current.tracker.killCount();
             JsonObject response = replayOnceIfLost(() -> current.event.transport.kill(current.attemptId,
-                current.nextSequence, npc, current.killTick, count));
+                current.nextSequence, npc, current.killTick, count, current.others, current.earlier));
             if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
                 throw new IllegalStateException("The website did not record the kill");
             String verification = strictString(response, "verification");

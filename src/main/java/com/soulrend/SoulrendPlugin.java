@@ -131,6 +131,9 @@ public class SoulrendPlugin extends Plugin {
 	ItemManager itemManager;
 
 	@Inject
+	NPCManager npcManager;
+
+	@Inject
 	PendingSubmissionStore pendingSubmissionStore;
 	final BingoCompletionMonitor bingoCompletions = new BingoCompletionMonitor(this);
 	final BingoStartReminder bingoStartReminder = new BingoStartReminder();
@@ -441,6 +444,7 @@ public class SoulrendPlugin extends Plugin {
 	protected void startUp() {
 		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor(),
 			() -> config.recordAttempts(), () -> config.attemptKillcams());
+		budgetPilot.healthFrom(npcManager::getHealth);
 		budgetPilot.listen(new BudgetPilotController.Listener() {
 			@Override public void started() {
 				announce(BannerSoundService.BingoCue.ATTEMPT_START, "Your attempt has started. Everything you use is counted.");
@@ -939,6 +943,9 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onItemDespawned(ItemDespawned event) {
 		if (neededItems != null) neededItems.despawned(event.getItem());
+		var pilot = budgetPilot;
+		if (pilot != null && event.getItem().getOwnership() == TileItem.OWNERSHIP_SELF)
+			pilot.ownItemLeftGround(event.getItem().getId(), event.getItem().getQuantity());
 	}
 
 	private void startHunts() {
@@ -1621,6 +1628,9 @@ public class SoulrendPlugin extends Plugin {
 	void onMenuOptionClicked(MenuOptionClicked event) {
 		var opt = event.getMenuOption();
 		var target = event.getMenuTarget();
+		var pilot = budgetPilot;
+		// The bag beside an open bank is another widget, and drinking works there too.
+		if (pilot != null) pilot.itemClicked(opt, event.isItemOp() || event.getWidget() == null ? event.getItemId() : event.getWidget().getItemId());
 		if ("Take".equalsIgnoreCase(opt)) lastGroundTakeTick = client.getTickCount();
 		else if (isStorageMove(opt)) lastStorageMoveTick = client.getTickCount();
 		else if ("Cast".equalsIgnoreCase(opt) && target != null && target.contains("Telekinetic Grab")) lastTelegrabTick = client.getTickCount();

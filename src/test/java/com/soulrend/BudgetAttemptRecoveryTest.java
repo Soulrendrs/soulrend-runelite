@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.Supplier;
 import net.runelite.api.Client;
 import net.runelite.api.Hitsplat;
+import net.runelite.api.HitsplatID;
 import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
@@ -20,8 +21,10 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.PlayerComposition;
+import net.runelite.api.Skill;
 import net.runelite.api.WorldType;
 import net.runelite.api.WorldView;
+import net.runelite.api.gameval.InventoryID;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -110,27 +113,37 @@ public class BudgetAttemptRecoveryTest {
     private final List<NPC> npcs = new ArrayList<>();
     private int tick = 100;
     private Integer bag = 385;
+    private int amount = 1, hitpoints = 99, strength = 99;
+    private String itemName = "Shark";
+    private JsonObject begun, killed;
+    private final List<JsonObject> frames = new ArrayList<>();
     private boolean geared, freeWorld, recording = true, website = true;
     private final PlayerComposition outfit = fake(PlayerComposition.class, Map.of("getEquipmentId", () -> geared ? 4151 : -1));
     private final Player me = fake(Player.class, Map.of("getPlayerComposition", () -> outfit));
-    private final ItemContainer inventory = fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(bag, 1)}));
+    private final ItemContainer inventory = fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(bag, amount)}));
     private final Client client = fake(Client.class, Map.of(
         "getLocalPlayer", () -> me, "getTickCount", () -> tick,
         // The worn container is null, as it is for someone who has worn nothing since logging in.
-        "getItemContainer", new Supplier<>() {
-            private int calls;
-            @Override public Object get() { return calls++ % 3 == 1 && bag != null ? inventory : null; }
-        },
+        "getItemContainer", (Answer) args -> (int) args[0] == InventoryID.INV && bag != null ? inventory : null,
+        "getBoostedSkillLevel", (Answer) args -> args[0] == Skill.HITPOINTS ? hitpoints : args[0] == Skill.STRENGTH ? strength : 99,
+        "getRealSkillLevel", () -> 99,
         "getWorldType", () -> freeWorld ? EnumSet.noneOf(WorldType.class) : EnumSet.of(WorldType.MEMBERS),
-        "getItemDefinition", () -> fake(ItemComposition.class, Map.of("getName", () -> "Shark", "getNote", () -> -1, "isMembers", () -> true)),
+        "getItemDefinition", () -> fake(ItemComposition.class, Map.of("getName", () -> itemName, "getNote", () -> -1, "isMembers", () -> true)),
         "getTopLevelWorldView", () -> fake(WorldView.class, Map.of("npcs", () -> fake(IndexedObjectSet.class, Map.of("iterator", npcs::iterator))))));
     private final List<String> moments = new ArrayList<>();
     private BudgetPilotController.KillResult kill;
     private BudgetPilotController controller;
 
+    /** An answer that depends on what is asked. */
+    private interface Answer extends Supplier<Object> {
+        Object to(Object[] args);
+        @Override default Object get() { return to(new Object[0]); }
+    }
+
     @SuppressWarnings("unchecked")
     private static <T> T fake(Class<T> type, Map<String, Supplier<Object>> answers) {
         return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (self, method, args) -> {
+            if (answers.get(method.getName()) instanceof Answer) return ((Answer) answers.get(method.getName())).to(args);
             if (answers.containsKey(method.getName())) return answers.get(method.getName()).get();
             if (method.getName().equals("equals")) return self == args[0];
             if (method.getName().equals("hashCode")) return System.identityHashCode(self);
@@ -146,10 +159,10 @@ public class BudgetAttemptRecoveryTest {
         switch (sent.get("action").getAsString()) {
             case "discover": return "{\"ranking_enabled\":false,\"pilots\":[{\"pilot_id\":5,\"name\":\"Test\",\"boss\":\"Cow\",\"character\":\"zezima jr\","
                 + "\"boss_adapter\":{\"npc_ids\":[" + BOSS + "],\"kill_count_label\":\"\"}}]}";
-            case "preview": return "{\"ranking_enabled\":false,\"allowlist\":false,\"prices\":{\"385\":800,\"4151\":2000000},\"equipment_split\":true" + best + "}";
-            case "begin": number++; next = 0; return attempt(number, number, 0, "capturing");
-            case "append": var frames = sent.getAsJsonArray("frames"); next += frames.size(); return attempt(number, number, next, "capturing");
-            case "kill": cheapest = Math.min(cheapest, cost); best = ",\"best_gp\":" + cheapest; return attempt(number, number, next, "sealed").replace("}", ",\"verification\":\"pending\",\"scored_gp\":" + cost + "}");
+            case "preview": return "{\"ranking_enabled\":false,\"evidence\":2,\"allowlist\":false,\"prices\":{\"385\":800,\"4151\":2000000},\"equipment_split\":true" + best + "}";
+            case "begin": begun = sent; number++; next = 0; return attempt(number, number, 0, "capturing");
+            case "append": for (var frame : sent.getAsJsonArray("frames")) { frames.add(frame.getAsJsonObject()); next++; } return attempt(number, number, next, "capturing");
+            case "kill": killed = sent; cheapest = Math.min(cheapest, cost); best = ",\"best_gp\":" + cheapest; return attempt(number, number, next, "sealed").replace("}", ",\"verification\":\"pending\",\"scored_gp\":" + cost + "}");
             case "abort": return "409:{\"error\":\"client_" + sent.get("reason").getAsString() + "\"}";
             default: return "{\"ranking_enabled\":false}";
         }
@@ -226,6 +239,123 @@ public class BudgetAttemptRecoveryTest {
             assertEquals(expected[1], kill.best);
             assertEquals(expected[1] == -1 || expected[0] < expected[1], kill.improves());
         }
+    }
+
+    private static Hitsplat splat(int type, int amount) {
+        return fake(Hitsplat.class, Map.of("getHitsplatType", () -> type, "getAmount", () -> amount,
+            "isMine", () -> type == HitsplatID.DAMAGE_ME, "isOthers", () -> type == HitsplatID.DAMAGE_OTHER));
+    }
+
+    @Test
+    public void aBossThatWasHurtByOthersOrBeforeTheAttemptIsReported() {
+        ready();
+        controller.healthFrom(id -> 8);
+        // The hits, and {what others did, what was off before the attempt}.
+        Map<List<Hitsplat>, int[]> kills = new LinkedHashMap<>();
+        kills.put(List.of(splat(HitsplatID.DAMAGE_ME, 8)), new int[]{0, 0});
+        kills.put(List.of(splat(HitsplatID.DAMAGE_ME, 3), splat(HitsplatID.VENOM, 2), splat(HitsplatID.POISON, 3)), new int[]{0, 0});
+        kills.put(List.of(splat(HitsplatID.DAMAGE_ME, 6), splat(HitsplatID.HEAL, 4), splat(HitsplatID.DAMAGE_ME, 6)), new int[]{0, 0});
+        kills.put(List.of(splat(HitsplatID.DAMAGE_OTHER, 0), splat(HitsplatID.DAMAGE_ME, 8)), new int[]{0, 0});
+        kills.put(List.of(splat(HitsplatID.DAMAGE_ME, 5)), new int[]{0, 3}); // It had 5 left when the player came back.
+        kills.put(List.of(splat(HitsplatID.DAMAGE_OTHER, 6), splat(HitsplatID.DAMAGE_ME, 2)), new int[]{6, 0});
+        kills.put(List.of(splat(HitsplatID.DAMAGE_ME, 7), splat(HitsplatID.HEAL, 5), splat(HitsplatID.DAMAGE_ME, 3), splat(HitsplatID.DAMAGE_OTHER, 3)), new int[]{3, 0});
+        kills.forEach((hits, expected) -> {
+            killed = null;
+            NPC cow = cow();
+            for (Hitsplat hit : hits) {
+                controller.hitsplat(client, cow, hit);
+                wait(1);
+            }
+            controller.npcDied(cow, tick, 0);
+            wait(3);
+            assertEquals(expected[0], killed.has("others_damage") ? killed.get("others_damage").getAsInt() : 0);
+            assertEquals(expected[1], killed.has("earlier_damage") ? killed.get("earlier_damage").getAsInt() : 0);
+        });
+        controller.healthFrom(id -> null); // Nothing known about this monster: only other players' hits tell.
+        killed = null;
+        NPC cow = cow();
+        controller.hitsplat(client, cow, splat(HitsplatID.DAMAGE_ME, 1));
+        controller.npcDied(cow, tick, 0);
+        wait(3);
+        assertFalse(killed.has("earlier_damage"));
+    }
+
+    private void use(String option) {
+        controller.itemClicked(option, bag);
+        amount--;
+        wait(1);
+    }
+
+    private void fight() {
+        begun = killed = null;
+        NPC cow = cow();
+        hit(cow);
+        wait(2);
+        controller.npcDied(cow, tick, 0);
+        wait(3);
+        assertNotNull(killed);
+    }
+
+    @Test
+    public void whatWasEatenOrDrunkBeforeTheFightIsSentOnce() {
+        amount = 28;
+        ready();
+        use("Drop");
+        use("Eat"); // Only healed.
+        hitpoints = 110;
+        use("Eat");
+        wait(20);
+        assertEquals("26 fish, and the one that went above full health", 25 * 800 + 800, controller.setupGp());
+        fight();
+        assertEquals("[[385,12,false],[385,12,true]]", begun.get("prepot").toString());
+        assertFalse(begun.has("unseen_boost"));
+        fight(); // Still above full health: that one counts again, the other was part of the kill before.
+        assertEquals(1, begun.getAsJsonArray("prepot").size());
+        hitpoints = 99;
+        wait(1);
+        fight();
+        assertFalse(begun.has("prepot"));
+        use("Eat"); // More than five minutes before the next fight, and nothing left of it.
+        wait(510);
+        fight();
+        assertFalse(begun.has("prepot"));
+        strength = 118; // Drunk without the plugin.
+        wait(1);
+        fight();
+        assertTrue(begun.get("unseen_boost").getAsBoolean());
+    }
+
+    @Test
+    public void somethingEatenJustBeforeTheFirstHitIsPaidOnce() {
+        amount = 5;
+        ready();
+        wait(20);
+        hitpoints = 120;
+        use("Eat"); // The recording starts before this, with all five.
+        fight();
+        assertFalse(begun.has("prepot"));
+        assertFalse(begun.has("unseen_boost"));
+        assertEquals(5, frames.get(0).getAsJsonObject("holdings").get("385").getAsInt());
+    }
+
+    @Test
+    public void ownThingsPickedUpAgainAreReported() {
+        amount = 5;
+        ready();
+        hit(cow());
+        wait(2);
+        amount = 2;
+        wait(2);
+        amount = 5;
+        controller.ownItemLeftGround(385, 3);
+        wait(1);
+        assertTrue(controller.overlay().gp == 4000);
+        amount = 8; // Someone else's.
+        wait(12);
+        assertEquals(6400, controller.overlay().gp);
+        var own = new ArrayList<String>();
+        for (var frame : frames) if (frame.has("own")) own.add(frame.get("own").toString());
+        assertEquals(List.of("{\"385\":3}"), own);
     }
 
     @Test

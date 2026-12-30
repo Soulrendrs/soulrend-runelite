@@ -45,18 +45,36 @@ final class BudgetPilotTransport {
     boolean sameIdentity() { return identity.current(); }
 
     private boolean equipmentSplit;
+    /** Whether the website takes what else happened: help, prepot and own things picked up. Older ones refuse it. */
+    private volatile boolean detailed;
 
     JsonObject preview() throws IOException {
         JsonObject result = request("preview", Map.of());
         equipmentSplit = result.has("equipment_split") && result.get("equipment_split").getAsBoolean();
+        detailed = result.has("evidence") && result.get("evidence").getAsInt() >= 2;
         return result;
     }
+
+    /** What the website said in its last preview, for a transport that does not ask again yet. */
+    void sameWebsite(BudgetPilotTransport before) {
+        equipmentSplit = before.equipmentSplit;
+        detailed = before.detailed;
+    }
+
+    boolean detailed() { return detailed; }
 
     JsonObject activate() throws IOException { return request("activate", Map.of()); }
 
     /** On a free-to-play world members items cannot be used, so the website counts them as 0 GP. */
-    JsonObject begin(boolean freeToPlay) throws IOException {
-        return request("begin", freeToPlay ? Map.of("free_to_play", true) : Map.of());
+    JsonObject begin(boolean freeToPlay) throws IOException { return begin(freeToPlay, List.of(), false); }
+
+    /** @param prepot what was used before the first recorded tick, @param unseenBoost levels were raised by something else */
+    JsonObject begin(boolean freeToPlay, List<BudgetSupplies.Use> prepot, boolean unseenBoost) throws IOException {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (freeToPlay) fields.put("free_to_play", true);
+        if (detailed && !prepot.isEmpty()) fields.put("prepot", BudgetSupplies.wire(prepot));
+        if (detailed && unseenBoost) fields.put("unseen_boost", true);
+        return request("begin", fields);
     }
 
     List<PilotChoice> discover() throws IOException {
@@ -141,16 +159,20 @@ final class BudgetPilotTransport {
             frame.put("tick", sample.tick);
             frame.put("holdings", sample.holdings);
             if (equipmentSplit && sample.sequence == 0) frame.put("worn", sample.worn);
+            if (detailed && !sample.own.isEmpty()) frame.put("own", sample.own);
             frames.add(frame);
         }
         return request("append", Map.of("attempt_id", attemptId, "frames", frames));
     }
 
-    JsonObject kill(int attemptId, int finalSequence, int npcId, int killTick, int killCount) throws IOException {
+    JsonObject kill(int attemptId, int finalSequence, int npcId, int killTick, int killCount, int others, int earlier) throws IOException {
         if (attemptId <= 0 || finalSequence <= 0 || npcId <= 0 || killTick < 0 || killCount <= 0)
             throw new IllegalArgumentException("Invalid kill evidence");
-        return request("kill", Map.of("attempt_id", attemptId, "final_sequence", finalSequence,
+        Map<String, Object> fields = new LinkedHashMap<>(Map.of("attempt_id", attemptId, "final_sequence", finalSequence,
             "npc_id", npcId, "kill_tick", killTick, "kill_count", killCount));
+        if (detailed && others > 0) fields.put("others_damage", others);
+        if (detailed && earlier > 0) fields.put("earlier_damage", earlier);
+        return request("kill", fields);
     }
 
     /**
