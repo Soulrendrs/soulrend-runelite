@@ -368,14 +368,18 @@ public class SoulrendSidebarPanel extends PluginPanel {
                         choices.toArray(), choices.get(0));
                     if (choice != null && discovery.sameIdentity()
                             && data.fromPlugin(p -> p.budgetPilot, null) == pilot) {
-                        Object[] actions = {"Preview locally", "Start recording", "Cancel"};
+                        Object[] actions = {"Preview locally", "Start with killcam", "Start without killcam", "Cancel"};
                         int selection = JOptionPane.showOptionDialog(dialogParent(),
                             "Preview reads worn items and inventory locally using frozen prices. It uses no attempt. "
-                            + "Recording sends the starting worn breakdown and combined holdings until the attempt ends.",
-                            "Lower the Better", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, actions, actions[2]);
+                            + "Recording sends the starting worn breakdown and combined holdings until the attempt ends.\n\n"
+                            + "A killcam also films the boss fight in 3D and sends it after the kill: your character's look, movement, "
+                            + "animations, hitpoints, prayers, special attack, gear and inventory, the boss and its attacks, and the "
+                            + "surroundings. Other players are never in it. The website keeps only your "
+                            + "cheapest kill, which you can watch there right away and others once the event has ended.",
+                            "Lower the Better", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, actions, actions[3]);
                         if (!discovery.sameIdentity() || data.fromPlugin(p -> p.budgetPilot, null) != pilot) return;
                         if (selection == 0) pilot.prepare(choice);
-                        if (selection == 1) pilot.start(choice);
+                        if (selection == 1 || selection == 2) pilot.start(choice, selection == 1);
                     }
                     refreshBudgetPilot();
                 });

@@ -894,6 +894,8 @@ public class SoulrendPlugin extends Plugin {
 	void onClientTick(ClientTick event) {
 		var current = hunts;
 		if (current != null) current.clientTick();
+		var pilot = budgetPilot;
+		if (pilot != null && loggedIn()) pilot.clientTick(client);
 	}
 
 	@Subscribe
@@ -907,7 +909,13 @@ public class SoulrendPlugin extends Plugin {
 		var pilot = budgetPilot;
 		if (pilot == null) return;
 		if (event.getActor() == client.getLocalPlayer()) pilot.stop("Death · attempt ended");
-		else if (event.getActor() instanceof NPC) pilot.npcDied(((NPC) event.getActor()).getId(), client.getTickCount());
+		else if (event.getActor() instanceof NPC) pilot.npcDied((NPC) event.getActor(), client.getTickCount(), client.getGameCycle());
+	}
+
+	@Subscribe
+	void onHitsplatApplied(HitsplatApplied event) {
+		var pilot = budgetPilot;
+		if (pilot != null) pilot.hitsplat(event.getActor(), event.getHitsplat(), client.getGameCycle());
 	}
 
 	@Subscribe

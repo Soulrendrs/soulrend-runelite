@@ -8,7 +8,7 @@ public class BudgetPilotRouteTest {
     @Test
     public void eventRoutesAllowOnlyTheirExactRequestsOnTheSignedInSite() {
         String site = BingoApiClient.site(), pilots = "/api/runelite/v1/lower-the-better/pilots/", hunts = "/api/runelite/v1/hunts/";
-        for (String path : new String[]{pilots + "12/capture", pilots + "discover",
+        for (String path : new String[]{pilots + "12/capture", pilots + "discover", "/api/runelite/v1/lower-the-better/attempts/71/killcam",
                 hunts + "rounds/3/find", hunts + "rounds/3/state", hunts + "rounds/3/guesses"}) {
             assertTrue(path, allowed(site + path, "POST"));
             assertFalse(path, allowed(site + path, "GET"));
@@ -19,6 +19,7 @@ public class BudgetPilotRouteTest {
         assertFalse(allowed(site + hunts + "current?position=1", "GET"));
         assertFalse(allowed(site + pilots + "0/capture", "POST"));
         assertFalse(allowed(site + hunts + "rounds/3/positions", "POST"));
+        assertFalse(allowed(site + "/api/runelite/v1/lower-the-better/attempts/0/killcam", "POST"));
     }
 
     private static boolean allowed(String url, String method) {

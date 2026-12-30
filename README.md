@@ -16,6 +16,8 @@ Connecting to soulrend.events sends your IP address, installation metadata and l
 
 Kill the chosen boss with the cheapest setup. Nothing is recorded until you press **Start attempt** and confirm. From then until the boss dies or the attempt ends, the plugin sends your inventory and worn items (item IDs and quantities) per game tick in batches of ten, the boss kill and your kill count. No screenshots are sent. Banking, death, hopping or logging out ends the attempt.
 
+**Start with killcam** also films the fight, so it can be watched as a 3D replay on the website. It holds your own character, the boss and monsters fighting you, their hits and projectiles, the floor around the boss, and your health, prayers, gear and inventory over time. It is sent only after the kill, and only when it is your cheapest one; the website keeps no other. It never holds other players, chat, your name or where in the world you are. You can watch your own right away, and everyone can once the event has ended. **Start without killcam** films nothing.
+
 ## Hide & Seek and Prop Hunt
 
 These run in rounds that staff start, for players who signed up on the website.

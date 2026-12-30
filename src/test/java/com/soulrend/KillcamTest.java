@@ -1,0 +1,325 @@
+package com.soulrend;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import java.io.ByteArrayInputStream;
+import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+import java.util.zip.GZIPInputStream;
+import net.runelite.api.Actor;
+import net.runelite.api.Client;
+import net.runelite.api.Hitsplat;
+import net.runelite.api.IndexedObjectSet;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.Model;
+import net.runelite.api.NPC;
+import net.runelite.api.Player;
+import net.runelite.api.Projectile;
+import net.runelite.api.Scene;
+import net.runelite.api.Tile;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import okio.Buffer;
+import org.junit.Test;
+
+import static org.junit.Assert.*;
+
+/** What the killcam films and sends, with a made-up fight. */
+public class KillcamTest {
+    private static final int BOSS = 2790, OTHER_NPC = 50;
+
+    // A small game --------------------------------------------------------------------------------------
+    private int cycle = 5000, tick = 10;
+    private Actor myTarget;
+    private boolean modelsBroken;
+    private final List<NPC> npcs = new ArrayList<>();
+    private final List<Projectile> shots = new ArrayList<>();
+    private WorldView view;
+    private final Player me = person(Player.class, "Me", 0, 6400, () -> myTarget);
+    private final Player stranger = person(Player.class, "Stranger", 0, 6500, () -> null);
+    private final NPC boss = person(NPC.class, "Boss", BOSS, 6656, () -> null);
+    private final Client client = client();
+
+    @SuppressWarnings("unchecked")
+    private static <T> T fake(Class<T> type, Map<String, Supplier<Object>> answers) {
+        return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (self, method, args) -> {
+            if (answers.containsKey(method.getName())) return answers.get(method.getName()).get();
+            switch (method.getName()) {
+                case "equals": return self == args[0];
+                case "hashCode": return System.identityHashCode(self);
+                case "toString": return type.getSimpleName();
+                default:
+            }
+            Class<?> result = method.getReturnType();
+            if (result == boolean.class) return false;
+            if (result == int.class) return 0;
+            if (result == double.class) return 0.0;
+            return null;
+        });
+    }
+
+    private <T extends Actor> T person(Class<T> type, String name, int id, int x, Supplier<Object> target) {
+        Map<String, Supplier<Object>> answers = new HashMap<>();
+        answers.put("getName", () -> name);
+        answers.put("getId", () -> id);
+        answers.put("getLocalLocation", () -> new LocalPoint(x, 6400, -1));
+        answers.put("getWorldView", () -> view);
+        answers.put("getInteracting", target);
+        answers.put("getAnimation", () -> -1);
+        answers.put("getGraphic", () -> -1);
+        answers.put("getHealthRatio", () -> -1);
+        answers.put("getModel", () -> {
+            if (modelsBroken) throw new IllegalStateException("No model");
+            return triangle(id + 100);
+        });
+        return fake(type, answers);
+    }
+
+    private static Model triangle(int color) {
+        Map<String, Supplier<Object>> answers = new HashMap<>();
+        answers.put("getVerticesCount", () -> 3);
+        answers.put("getVerticesX", () -> new float[]{0, 10, 0});
+        answers.put("getVerticesY", () -> new float[]{0, 0, -10});
+        answers.put("getVerticesZ", () -> new float[3]);
+        answers.put("getFaceCount", () -> 1);
+        for (int i = 1; i <= 3; i++) {
+            int corner = i - 1;
+            answers.put("getFaceIndices" + i, () -> new int[]{corner});
+            answers.put("getFaceColors" + i, () -> new int[]{color});
+        }
+        return fake(Model.class, answers);
+    }
+
+    private Client client() {
+        view = fake(WorldView.class, Map.of(
+            "npcs", () -> fake(IndexedObjectSet.class, Map.of("iterator", npcs::iterator)),
+            "getScene", () -> fake(Scene.class, Map.of("getTiles", () -> new Tile[4][104][104])),
+            "getTileHeights", () -> new int[4][105][105]));
+        Map<String, Supplier<Object>> answers = new HashMap<>();
+        answers.put("getLocalPlayer", () -> me);
+        answers.put("getTopLevelWorldView", () -> view);
+        answers.put("getGameCycle", () -> cycle);
+        answers.put("getTickCount", () -> tick);
+        answers.put("getProjectiles", () -> fake(net.runelite.api.Deque.class, Map.of("iterator", shots::iterator)));
+        answers.put("getItemContainer", () -> fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(385, 1)})));
+        return fake(Client.class, answers);
+    }
+
+    private Projectile shot(Actor from, Actor to) {
+        return fake(Projectile.class, Map.of("getSourceActor", () -> from, "getTargetActor", () -> to,
+            "getRemainingCycles", () -> 50, "getModel", () -> triangle(7), "getX", () -> 6400.0, "getY", () -> 6400.0));
+    }
+
+    private void film(KillcamRecorder recorder, int cycles) {
+        for (int i = 0; i < cycles; i++) {
+            cycle++;
+            recorder.clientTick(client);
+            if (cycle % 30 == 0) recorder.gameTick(client);
+        }
+    }
+
+    private static JsonObject header(byte[] film) throws Exception {
+        ByteBuffer data = ByteBuffer.wrap(new GZIPInputStream(new ByteArrayInputStream(film)).readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        byte[] mark = new byte[4];
+        data.get(mark);
+        assertEquals("SKC1", new String(mark, StandardCharsets.US_ASCII));
+        byte[] json = new byte[data.getInt()];
+        data.get(json);
+        JsonObject header = new Gson().fromJson(new String(json, StandardCharsets.UTF_8), JsonObject.class);
+        int size = 0;
+        for (var mesh : header.getAsJsonArray("meshes")) {
+            var shape = mesh.getAsJsonArray();
+            size += shape.get(1).getAsInt() * (12 + shape.get(2).getAsInt());
+        }
+        for (var pose : header.getAsJsonArray("poses"))
+            size += header.getAsJsonArray("meshes").get(pose.getAsInt()).getAsJsonArray().get(0).getAsInt() * 6;
+        assertEquals("shapes", size, data.remaining());
+        return header;
+    }
+
+    // The recorder --------------------------------------------------------------------------------------
+    @Test
+    public void filmsFromFirstContactUntilThreeSecondsAfterTheKill() throws Exception {
+        var recorder = new KillcamRecorder(new int[]{BOSS});
+        npcs.add(boss);
+        film(recorder, 500); // Walking around next to it is not a fight.
+        assertNull(new KillcamRecorder(new int[]{BOSS}).take());
+        myTarget = boss;
+        film(recorder, 300);
+        recorder.hit(boss, fake(Hitsplat.class, Map.of("getAmount", () -> 21, "getHitsplatType", () -> 16)), cycle);
+        recorder.died(boss, cycle);
+        film(recorder, 100);
+        assertFalse(recorder.finished(cycle));
+        film(recorder, 100);
+        assertTrue(recorder.finished(cycle));
+        JsonObject film = header(recorder.take().encode(new Gson()));
+        assertEquals(299, film.get("kill").getAsInt());
+        assertTrue(film.get("length").getAsInt() - 299 >= 150 && film.get("length").getAsInt() - 299 <= 152);
+        assertEquals(List.of("player", "boss"), kinds(film));
+        assertEquals("[[299,1,21,16]]", film.get("hits").toString());
+        // Places count from the boss's spot, so the film does not say where in the world it was.
+        assertEquals(-256, film.getAsJsonArray("actors").get(0).getAsJsonObject().getAsJsonArray("move").get(1).getAsInt());
+        assertNull("only once", recorder.take());
+    }
+
+    private static List<String> kinds(JsonObject film) {
+        List<String> kinds = new ArrayList<>();
+        film.getAsJsonArray("actors").forEach(actor -> kinds.add(actor.getAsJsonObject().get("kind").getAsString()));
+        return kinds;
+    }
+
+    @Test
+    public void neverFilmsAnotherPlayer() throws Exception {
+        var recorder = new KillcamRecorder(new int[]{BOSS});
+        NPC theirs = person(NPC.class, "Theirs", OTHER_NPC, 6500, () -> stranger);
+        npcs.addAll(List.of(boss, theirs));
+        shots.addAll(List.of(shot(stranger, boss), shot(boss, stranger), shot(me, stranger), shot(stranger, me), shot(boss, me)));
+        myTarget = boss;
+        film(recorder, 60);
+        recorder.hit(stranger, fake(Hitsplat.class, Map.of()), cycle);
+        recorder.died(boss, cycle);
+        JsonObject film = header(recorder.take().encode(new Gson()));
+        assertEquals(List.of("player", "boss", "shot"), kinds(film));
+        assertEquals(0, film.getAsJsonArray("hits").size());
+        assertFalse(film.toString().contains("Stranger"));
+        assertFalse("not even your own name", film.toString().contains("\"Me\""));
+    }
+
+    @Test
+    public void troubleStopsTheFilmAndNothingElse() {
+        var recorder = new KillcamRecorder(new int[]{BOSS});
+        npcs.add(boss);
+        myTarget = boss;
+        film(recorder, 10);
+        modelsBroken = true;
+        npcs.add(person(NPC.class, "Late", OTHER_NPC, 6500, () -> me));
+        film(recorder, 10);
+        recorder.died(boss, cycle);
+        assertNull(recorder.take());
+    }
+
+    // The format ----------------------------------------------------------------------------------------
+    @Test
+    public void theSameShapeIsStoredOnce() {
+        var clip = new KillcamClip();
+        short[] stand = {0, 1, 2, 3, 4, 5, 6, 7, 8}, step = {0, 1, 2, 3, 4, 5, 6, 7, 9};
+        assertEquals(0, clip.pose(mesh(1), stand));
+        assertEquals(1, clip.pose(mesh(1), step));
+        assertEquals(0, clip.pose(mesh(1), stand.clone()));
+        assertEquals(2, clip.pose(mesh(2), stand));
+        assertEquals(2, clip.meshes.size());
+        assertEquals(-1, clip.pose(mesh(1), new short[3]));
+    }
+
+    private static KillcamClip.Mesh mesh(int color) {
+        return new KillcamClip.Mesh(3, new int[]{0, 1, 2}, new int[]{color, color, color}, null);
+    }
+
+    @Test
+    public void ofALongFightTheEndIsKept() throws Exception {
+        var clip = new KillcamClip();
+        int pose = clip.pose(mesh(1), new short[9]);
+        for (String kind : new String[]{"player", "gone", "npc"}) {
+            var actor = new KillcamClip.Actor(kind, 1, 1, "", 0);
+            actor.move.add(0, 1, 2, 3, 4);
+            actor.pose.add(0, pose);
+            actor.to = kind.equals("gone") ? 100 : KillcamClip.MAX_CYCLES + 500;
+            actor.boss = kind.equals("npc");
+            clip.actors.add(actor);
+        }
+        clip.you.add(0, 99, 99, 70, 70, 100, -1);
+        clip.worn(0, List.of(1, 1));
+        clip.worn(300, List.of(2, 1));
+        clip.hits.add(new int[]{50, 1, 9, 16});
+        clip.hits.add(new int[]{600, 2, 8, 16});
+        clip.end = KillcamClip.MAX_CYCLES + 500;
+        clip.killedAt = clip.end - 150;
+        JsonObject film = header(clip.encode(new Gson()));
+        assertEquals(KillcamClip.MAX_CYCLES, film.get("length").getAsInt());
+        assertEquals(KillcamClip.MAX_CYCLES - 150, film.get("kill").getAsInt());
+        assertEquals(List.of("player", "boss"), kinds(film));
+        assertEquals("[[100,1,8,16]]", film.get("hits").toString());
+        assertEquals("[[0,[2,1]]]", film.get("worn").toString());
+        assertEquals("[0,99,99,70,70,100,-1]", film.get("you").toString());
+    }
+
+    // An attempt with a killcam -------------------------------------------------------------------------
+    private List<String> attempt(boolean killcam, String wanted) throws Exception {
+        String previousSite = BingoApiClient.site();
+        if (!SoulrendBuild.STAGING_ONLY) BingoApiClient.useDevSite(BingoApiClient.STAGING_SITE);
+        List<String> sent = new ArrayList<>();
+        String acknowledged = "{\"attempt_id\":7,\"attempt_number\":1,\"next_sequence\":%d,\"status\":\"%s\",\"provisional_gp\":0,\"ranking_enabled\":false%s}";
+        Deque<String> replies = new ArrayDeque<>(Arrays.asList(
+            "{\"ranking_enabled\":false,\"prices\":{},\"equipment_split\":true}", "{\"ranking_enabled\":false}",
+            String.format(acknowledged, 0, "capturing", ""), String.format(acknowledged, 1, "capturing", ""),
+            String.format(acknowledged, 2, "capturing", ""),
+            String.format(acknowledged, 2, "sealed", ",\"verification\":\"pending\",\"scored_gp\":5" + wanted), "{\"saved\":true}"));
+        OkHttpClient website = new OkHttpClient.Builder().addInterceptor(chain -> {
+            Buffer body = new Buffer();
+            chain.request().body().writeTo(body);
+            if (chain.request().url().encodedPath().equals("/api/runelite/v1/lower-the-better/attempts/7/killcam")) {
+                try { header(body.readByteArray()); }
+                catch (Exception e) { throw new AssertionError(e); }
+                sent.add("killcam");
+            } else sent.add(new Gson().fromJson(body.readUtf8(), JsonObject.class).get("action").getAsString());
+            String reply = replies.poll();
+            return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(reply == null ? 500 : 200).message("OK")
+                .body(ResponseBody.create(MediaType.get("application/json"), reply == null ? "{}" : reply)).build();
+        }).build();
+        try {
+            var api = new BingoApiClient(new Gson(), website);
+            api.configure("token-1");
+            api.setCurrentRsn("Me");
+            api.setAccountHash(42L);
+            var controller = new BudgetPilotController(api, Runnable::run);
+            controller.start(new BudgetPilotTransport.PilotChoice(5, "Test", new int[]{BOSS}, ""), killcam);
+            npcs.add(boss);
+            myTarget = boss;
+            for (int i = 0; i < 400; i++) {
+                cycle++;
+                controller.clientTick(client);
+                if (i == 20 || i == 50) {
+                    if (i == 50) controller.npcDied(boss, tick, cycle);
+                    controller.tick(client);
+                    tick++;
+                }
+            }
+            assertFalse(controller.status(), controller.active());
+            return sent;
+        } finally {
+            if (!SoulrendBuild.STAGING_ONLY) BingoApiClient.useDevSite(previousSite);
+        }
+    }
+
+    @Test
+    public void theKillcamFollowsAnAcceptedKillThatTheWebsiteWants() throws Exception {
+        assertEquals(List.of("preview", "activate", "begin", "append", "append", "kill", "killcam"), attempt(true, ",\"killcam_wanted\":true"));
+    }
+
+    @Test
+    public void noKillcamWhenNotChosen() throws Exception {
+        assertFalse(attempt(false, ",\"killcam_wanted\":true").contains("killcam"));
+    }
+
+    @Test
+    public void aDearerKillIsNotSent() throws Exception {
+        assertFalse(attempt(true, ",\"killcam_wanted\":false").contains("killcam"));
+        assertFalse(attempt(true, "").contains("killcam"));
+    }
+}
