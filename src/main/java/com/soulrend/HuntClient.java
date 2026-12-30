@@ -55,6 +55,9 @@ final class HuntClient implements HuntGame.Reports {
 	private Session session;
 	private boolean busy;
 	private long nextRead;
+	/** Something changed on the website: read before nextRead, but never before the second time here. */
+	private boolean soon;
+	private long soonest;
 	private HuntGame game;
 	/** Read by the panel and overlay from other threads. */
 	private volatile HuntRound round;
@@ -101,7 +104,7 @@ final class HuntClient implements HuntGame.Reports {
 			Session next = signIn.get();
 			if (!next.current()) return;
 			session = next;
-			nextRead = 0;
+			nextRead = soonest = 0;
 			backoff.reset();
 		}
 		HuntRound now = round;
@@ -112,6 +115,9 @@ final class HuntClient implements HuntGame.Reports {
 	void clientTick() { if (round != null && game != null) game.clientTick(); }
 	void menuOpened(MenuEntry[] entries) { if (round != null && game != null) game.menuOpened(entries); }
 	boolean draw(Renderable renderable, boolean ui) { return round == null || game == null || game.draw(renderable, ui); }
+
+	/** The website says something changed, such as a new round. From any thread. */
+	void lookSoon() { clientThread.accept(() -> soon = true); }
 
 	/** Logout, hop or plugin off. */
 	void end() {
@@ -159,9 +165,10 @@ final class HuntClient implements HuntGame.Reports {
 		} else if (shown != null && !finds.isEmpty()) {
 			long hider = finds.iterator().next();
 			send(current, shown, "find", "hider", hider, () -> finds.remove(hider));
-		} else if (now >= nextRead) {
+		} else if (now >= nextRead || soon && now >= soonest) {
 			String known = shown == null ? null : shown.token;
 			busy = true;
+			soon = false;
 			run(current, () -> current.read(known), () -> { });
 		}
 	}
@@ -201,7 +208,7 @@ final class HuntClient implements HuntGame.Reports {
 		if (status == 404 && round == null || status == 401) {
 			// No such feature on this site, or signed out. Look again much later.
 			show(null);
-			nextRead = now + UNAVAILABLE_MS;
+			nextRead = soonest = now + UNAVAILABLE_MS;
 			return;
 		}
 		// Refused reports are settled too: sending the same thing again would not change the answer.
@@ -216,6 +223,7 @@ final class HuntClient implements HuntGame.Reports {
 			HuntRound next = HuntRound.parse(gson, reply.body, now);
 			boolean unchanged = next.round == null && round != null && round.token.equals(next.token);
 			if (!unchanged) show(next.round == null ? null : next);
+			soonest = now + PLAYING_MS;
 			nextRead = now + (round == null || round.finished() ? IDLE_MS : PLAYING_MS);
 		} catch (IOException e) {
 			backoff.onFailure(now);

@@ -1854,6 +1854,12 @@ public class SoulrendPlugin extends Plugin {
 		requestSidebarProgressRefresh(token, character);
 		var pilot = budgetPilot;
 		if (pilot != null) pilot.lookSoon();
+		lookAtHuntSoon();
+	}
+
+	private void lookAtHuntSoon() {
+		var current = hunts;
+		if (current != null) current.lookSoon();
 	}
 
 	void onPush(JsonObject m) {
@@ -1861,6 +1867,7 @@ public class SoulrendPlugin extends Plugin {
             if (!execLive()) return;
             String token = apiClient.playerToken, character = apiClient.getCurrentRsn();
             requestSidebarProgressRefresh(token, character);
+            lookAtHuntSoon();
             if (!liveRefreshQueued.compareAndSet(false, true)) return;
             var ex = executor;
             if (ex == null) {

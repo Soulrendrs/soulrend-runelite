@@ -94,6 +94,32 @@ public class HuntClientTest {
 		assertNull(hunts.round());
 	}
 
+	@Test public void aNewRoundIsReadWhenTheWebsiteSaysSo() {
+		String none = "{\"token\":null,\"round\":null}";
+		answer(200, none);
+		tick();
+		now += HuntClient.PLAYING_MS;
+		tick();
+		assertEquals("nothing new, so it waits", 1, site.sent.size());
+		hunts.lookSoon();
+		answer(200, view("hide_seek", 7, "hiding", 0));
+		tick();
+		assertNotNull(hunts.round());
+		hunts.lookSoon();
+		hunts.lookSoon();
+		tick();
+		assertEquals("many changes are one read", 2, site.sent.size());
+	}
+
+	@Test public void aSiteWithoutHuntsIsNotAskedAgainForEveryChange() {
+		answer(404, "{}");
+		tick();
+		now += 60_000;
+		hunts.lookSoon();
+		tick();
+		assertEquals(1, site.sent.size());
+	}
+
 	@Test public void aFindSurvivesALostAnswerAndIsSentOnceMore() {
 		play("hide_seek");
 		hunts.reportFind(2);
