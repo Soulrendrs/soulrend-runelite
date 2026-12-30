@@ -3,10 +3,6 @@ package com.soulrend;
 import net.runelite.api.Client;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.client.ui.FontManager;
-import net.runelite.api.Skill;
-import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.SkillIconManager;
-import javax.swing.ImageIcon;
 import net.runelite.client.ui.overlay.*;
 
 import javax.imageio.ImageIO;
@@ -73,13 +69,10 @@ public class BingoClogBannerOverlay extends Overlay {
 	Client client;
 
 	@Inject
-	ItemManager items;
+	TileIcons icons;
 
-	@Inject
-	BingoApiClient api;
-
-	@Inject
-	SkillIconManager skills;
+	/** Cards wait while the player fights; set by the plugin. */
+	FightQuiet quiet = new FightQuiet(() -> false);
 
 	@Inject
 	SoulrendConfig config;
@@ -152,22 +145,11 @@ public class BingoClogBannerOverlay extends Overlay {
 		var total = vCollapseEnd + H_COLLAPSE_MS;
 
 		if (active == null || now - startedAt >= total) {
-			var bingo = bingoCards.current(now);
+			var bingo = bingoCards.current(now, quiet.hold(now));
 			if (bingo != null) {
 				if (lastBingoCard != bingo) {
 					lastBingoCard = bingo;
-					if (bingo.icon == null && bingo.itemId > 0) {
-						bingo.icon = new ImageIcon(items.getImage(bingo.itemId));
-					} else if (bingo.icon == null && bingo.skill != null) {
-						try {
-							var skill = Skill.valueOf(bingo.skill.toUpperCase(Locale.ROOT));
-							bingo.icon = new ImageIcon(skills.getSkillImage(skill, true));
-						} catch (IllegalArgumentException ignored) {
-							// Unrecognized metrics use the default card icon.
-						}
-					} else if (bingo.icon == null && BingoApiClient.isBingoIconPath(bingo.iconPath)) {
-						api.objectiveIcon(bingo.iconPath, icon -> bingo.icon = icon);
-					}
+					if (bingo.icon == null) icons.load(bingo.itemId, bingo.skill, bingo.iconPath, icon -> bingo.icon = icon);
 				}
 				double scale = config == null ? 1.0 : Math.max(75, Math.min(150, config.bingoPopupScale())) / 100.0;
 				int width = (int) Math.ceil(BingoCompletionCard.WIDTH * scale);
@@ -178,7 +160,7 @@ public class BingoClogBannerOverlay extends Overlay {
 					if (offset != null) cardGraphics.translate(offset.x, offset.y);
 					cardGraphics.scale(scale, scale);
 					BingoCompletionCard.paint(cardGraphics, bingo, bingoCards.elapsed(now),
-						config == null || config.bingoPopupAnimations());
+						config == null || PopupMood.animates(config));
 				} finally {
 					cardGraphics.dispose();
 				}

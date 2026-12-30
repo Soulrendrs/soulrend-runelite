@@ -63,7 +63,9 @@ final class BingoCompletionMonitor {
     }
 
     boolean enabled() {
-        return plugin.config != null && (plugin.config.selfTileBanner() || plugin.config.teamCompletionBanner())
+        return plugin.config != null && (plugin.config.selfTileBanner() || plugin.config.teamCompletionBanner()
+                || plugin.config.boardOnScreen() || plugin.config.highlightNeededItems()
+                || plugin.config.welcomeBack() || plugin.config.showCheers())
             && plugin.apiClient != null && !plugin.apiClient.needsSignIn()
             && !plugin.apiClient.isAccountPaused() && BingoApiClient.knownSite()
             && plugin.loggedIn() && !plugin.statsAreArtificial();
@@ -75,7 +77,11 @@ final class BingoCompletionMonitor {
         boards.clear();
         uploadedCompletions.clear();
         if (plugin != null && plugin.clogBanner != null) {
-            plugin.clientThread.invokeLater(() -> plugin.clogBanner.removeBanners(TITLE));
+            plugin.teamScreen.clear();
+            plugin.clientThread.invokeLater(() -> {
+                plugin.clogBanner.removeBanners(TITLE);
+                if (plugin.celebration != null) plugin.celebration.clear();
+            });
         }
     }
 
@@ -140,6 +146,7 @@ final class BingoCompletionMonitor {
     private void forgetEvent(int event) {
         uploadedCompletions.remove(event);
         if (plugin != null && plugin.clogBanner != null) {
+            plugin.teamScreen.remove(event);
             plugin.clientThread.invokeLater(() -> plugin.clogBanner.bingoCards.clearEvent(event));
         }
     }
@@ -344,20 +351,28 @@ final class BingoCompletionMonitor {
             final List<ProgressTile> progress;
             final boolean teamFinished;
             final List<UnlockedTile> unlocked;
-            final List<String> lines;
+            final List<String> lines, cheers;
+            final List<ConfirmedTile> away;
             synchronized (this) {
                 if (scope != origin) return;
+                var before = boards.get(event.id);
+                boolean arrived = before == null || feed != null && before.participation != feed.participation;
                 additions = observe(event.id, feed);
                 progress = observeProgress(event.id, feed);
                 teamFinished = observeTeamFinish(event.id, feed);
                 unlocked = observeUnlocks(event.id, feed);
                 lines = observeLines(event.id, feed);
+                boolean usable = feed != null && feed.participation > 0 && feed.completed != null;
+                cheers = usable ? plugin.teamScreen.update(event.id, event.name, feed.screen, System.currentTimeMillis()) : List.of();
+                away = usable ? sinceLastVisit(event.id, feed, character, active, arrived) : List.of();
             }
-            if (teamFinished || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty() || !lines.isEmpty()) plugin.clientThread.invokeLater(() -> {
+            if (teamFinished || !cheers.isEmpty() || !away.isEmpty() || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty() || !lines.isEmpty()) plugin.clientThread.invokeLater(() -> {
                 if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())) return;
                 synchronized (this) {
                     var board = boards.get(event.id);
                     if (scope != origin || board == null || feed == null || board.participation != feed.participation) return;
+                    if (!away.isEmpty()) showWelcome(event, away);
+                    cheers.forEach(this::showCheer);
                     for (var tile : additions)
                         if (board.confirmed.contains(tile.id)) show(event, tile);
                     for (var tile : progress) {
@@ -387,6 +402,31 @@ final class BingoCompletionMonitor {
                 uploadedCompletions.keySet().retainAll(active);
             }
         }
+    }
+
+    /** Keeps what is finished now for the next visit; on arrival also says what teammates finished since the last one. */
+    private List<ConfirmedTile> sinceLastVisit(int event, CompletionFeed feed, String character, Set<Integer> running, boolean arrived) {
+        String key = WelcomeBack.key(character), saved = plugin.cfgGet(key);
+        var news = arrived ? WelcomeBack.news(saved, event, feed.participation, feed.completed) : List.<ConfirmedTile>of();
+        String next = WelcomeBack.remember(saved, running, event, feed.participation, boards.get(event).confirmed);
+        if (!next.equals(saved)) plugin.cfgSet(key, next);
+        return news;
+    }
+
+    private void showWelcome(EventSummary event, List<ConfirmedTile> away) {
+        if (!plugin.config.welcomeBack()) return;
+        plugin.clogBanner.bingoCards.offer(WelcomeBack.card(event.id, event.team, away,
+            plugin.teamScreen.board(event.id), () -> { }));
+    }
+
+    private void showCheer(String from) {
+        if (!plugin.config.showCheers()) return;
+        plugin.celebration.cheer(from);
+        plugin.sendChatMessage(ChatPalette.Tone.DONE, "gz from " + from + "!");
+    }
+
+    private void celebrate(int size, boolean own) {
+        if (plugin.celebration != null) plugin.celebration.burst(size, own);
     }
 
     private boolean current(String session, String character) {
@@ -439,7 +479,10 @@ final class BingoCompletionMonitor {
         String names = String.join(" + ", lines);
         plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":line:" + names,
             names, event.team, event.team == null ? "Your team finished this line" : event.team, false,
-            () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.LINE_COMPLETE), 0, null, null));
+            () -> {
+                plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.LINE_COMPLETE);
+                celebrate(CelebrationOverlay.LINE, true);
+            }, 0, null, null));
         // The game's chat font has no arrows ("Diagonal ↘").
         plugin.sendChatMessage(ChatPalette.Tone.DONE, "Line complete: " + names.replaceAll(" ?[^\\x20-\\x7e]", ""));
     }
@@ -449,7 +492,10 @@ final class BingoCompletionMonitor {
         String team = event.team == null ? "Your team" : event.team;
         plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":team-finished",
             event.name, team, "All objectives confirmed", true,
-            () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE),
+            () -> {
+                plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE);
+                celebrate(CelebrationOverlay.BOARD, true);
+            },
             0, null, null));
         plugin.sendChatMessage(ChatPalette.Tone.DONE, team + " completed " + event.name + "!");
     }
@@ -462,7 +508,10 @@ final class BingoCompletionMonitor {
             : String.format(Locale.ROOT, "%,d / %,d%s · %s", tile.value, tile.target,
                 BingoApiClient.unitSuffix(tile.unit), contributor);
         var card = new BingoBannerQueue.Card(event.id + ":" + tile.id, tile.name, event.team,
-            detail, true, () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.COMPLETION),
+            detail, true, () -> {
+                plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.COMPLETION);
+                celebrate(CelebrationOverlay.TILE, tile.self);
+            },
             tile.item_id, tile.icon_path, tile.skill, false, tile.self, tile.value, tile.target,
             0, tile.contributor, tile.scope, tile.unit);
         plugin.clogBanner.bingoCards.offer(card);
@@ -470,7 +519,7 @@ final class BingoCompletionMonitor {
     }
 
     private void showProgress(EventSummary event, ProgressTile tile) {
-        if (!permits(tile.self) || !tile.self && "solo".equals(tile.scope)) return;
+        if (!permits(tile.self) || PopupMood.calm(plugin.config) || !tile.self && "solo".equals(tile.scope)) return;
         var progress = String.format(Locale.ROOT, "%,d / %,d%s", tile.value, tile.target,
             BingoApiClient.unitSuffix(tile.unit));
         var contributor = tile.contributor == null ? "Progress recorded" : "Latest: " + tile.contributor;
