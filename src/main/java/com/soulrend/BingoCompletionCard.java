@@ -30,7 +30,7 @@ final class BingoCompletionCard {
     }
 
     static String heading(BingoBannerQueue.Card card) {
-        return card.teamFinished() ? "TEAM BINGO COMPLETE!" : card.unlocked() ? unlockHeading(card.stage)
+        return card.heading != null ? card.heading : card.teamFinished() ? "TEAM BINGO COMPLETE!" : card.unlocked() ? unlockHeading(card.stage)
             : card.line() ? "LINE COMPLETE!" : card.started() ? "THE EVENT HAS STARTED!" : card.ended() ? "THE BINGO HAS ENDED"
             : card.evidence ? "Evidence captured" : card.completed ? "BINGOOOOO!"
             : card.self ? "Objective progress" : "Teammate progress";

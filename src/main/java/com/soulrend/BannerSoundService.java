@@ -110,6 +110,7 @@ public class BannerSoundService {
 
 	private synchronized void queueBingoCue(BingoCue cue, boolean preview) {
 		if (!config.bannerSound() || config.bannerSoundVolume() <= 0 || !preview && !cue.enabled(config)) return;
+		if (!preview && PopupMood.calm(config)) return;
 		if (BannerSoundService.class.getResource(cue.resource) == null) return;
 		try {
 			long now = System.nanoTime();

@@ -738,6 +738,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     if (highlight == null || highlight.name == null) continue;
                                     highlights.add(boardText(highlight.name + (highlight.contributor == null
                                         ? "" : " · " + highlight.contributor), REGULAR, MUTED));
+                                    if (!highlight.self && highlight.contributor != null && data.canCheer(event.id))
+                                        highlights.add(left(cheerButton(event.id, highlight, token, character)));
                                 }
                                 rows.add(gap(6));
                                 rows.add(highlights);
@@ -1145,6 +1147,30 @@ public class SoulrendSidebarPanel extends PluginPanel {
         details.setWrapStyleWord(true);
         details.setCaretPosition(0);
         showMessageDialog(dialogParent(), new JScrollPane(details), title, INFORMATION_MESSAGE);
+    }
+
+    /** Tiles already cheered for, so the button says so after the page is drawn again. */
+    private final Set<Integer> cheered = new HashSet<>();
+
+    /** One click sends a fixed "gz" to the teammate who finished this tile. */
+    private JButton cheerButton(int event, BingoApiClient.ConfirmedTile tile, String token, String character) {
+        var button = new JButton[1];
+        button[0] = flatButton("Say gz", "Show \"gz\" above " + Ui.plainText(tile.contributor) + "'s character", GOLD, () -> {
+            button[0].setEnabled(false);
+            api.interactiveExecutor().execute(() -> {
+                boolean sent = api.trackerIdentityMatches(token, character) && api.cheer(event, tile.id, token, character);
+                SwingUtilities.invokeLater(() -> {
+                    if (sent) cheered.add(tile.id);
+                    button[0].setText(sent ? "gz sent" : "Try again");
+                    button[0].setEnabled(!sent);
+                });
+            });
+        });
+        if (cheered.contains(tile.id)) {
+            button[0].setText("gz sent");
+            button[0].setEnabled(false);
+        }
+        return button[0];
     }
 
     static JPanel bingoCard(Color accent) {

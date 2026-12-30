@@ -57,6 +57,11 @@ public class SoulrendSidebarDataSource {
 		return eventId > 0 && fromPlugin(SoulrendPlugin::supportsTileTracker, false);
 	}
 
+	/** Whether the website takes a "gz" for a teammate on this board. */
+	boolean canCheer(int eventId) {
+		return fromPlugin(p -> p.teamScreen.canCheer(eventId), false);
+	}
+
 	/** The tiles pinned over the game on {@code eventId}. */
 	List<Integer> pinnedTiles(int eventId) {
 		List<Integer> none = Collections.emptyList();

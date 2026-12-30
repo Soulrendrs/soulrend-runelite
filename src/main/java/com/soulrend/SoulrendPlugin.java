@@ -29,6 +29,7 @@ import net.runelite.client.plugins.loottracker.LootReceived;
 import net.runelite.http.api.loottracker.LootRecordType;
 import net.runelite.client.ui.*;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.ui.overlay.tooltip.TooltipManager;
 import net.runelite.client.util.*;
 
 import javax.imageio.ImageIO;
@@ -83,6 +84,20 @@ public class SoulrendPlugin extends Plugin {
 	/** Round-based events such as Hide & Seek. */
 	volatile HuntClient hunts;
 	private HuntOverlay huntOverlay;
+	private HuntMomentOverlay huntMoments;
+	/** The team boards as drawn inside the game. */
+	final TeamScreen teamScreen = new TeamScreen();
+	private final FightQuiet fight = new FightQuiet(() -> config.quietFights());
+	private NeededItems neededItems;
+	private BoardOverlay boardOverlay;
+	CelebrationOverlay celebration;
+
+	@Inject
+	TooltipManager tooltipManager;
+
+	@Inject
+	TileIcons tileIcons;
+
 	private final Hooks.RenderableDrawListener huntDraw = (renderable, ui) -> {
 		var current = hunts;
 		return current == null || current.draw(renderable, ui);
@@ -457,6 +472,7 @@ public class SoulrendPlugin extends Plugin {
 		// learn it, and what it doesn't know it mistakes for a level-up that already happened.
 		seedSkillLevels();
 		overlayManager.add(clogBanner);
+		startScreen();
 		startHunts();
         if (budgetPilot != null) {
             budgetValueOverlay = new BudgetValueOverlay(this);
@@ -598,6 +614,7 @@ public class SoulrendPlugin extends Plugin {
 		eventStarts.stop();
 		sessionGains.reset();
 		overlayManager.remove(clogBanner);
+		stopScreen();
         if (budgetValueOverlay != null) {
             overlayManager.remove(budgetValueOverlay);
             budgetValueOverlay = null;
@@ -765,7 +782,7 @@ public class SoulrendPlugin extends Plugin {
 			EventStartAnnouncer.MEMORY_KEY);
 	// Per-RSN state keys are stored as "<prefix>:<rsn>".
 	static final List<String> INTERNAL_STATE_PREFIXES = List.of(
-			"vestigeRolls:", "pbSyncState:", "pbImportedFromRuneLite:");
+			WelcomeBack.KEY, "vestigeRolls:", "pbSyncState:", "pbImportedFromRuneLite:");
 
 	static boolean isInternalStateKey(String key) {
 		return key != null && (INTERNAL_STATE_KEYS.contains(key) || INTERNAL_STATE_PREFIXES.stream().anyMatch(key::startsWith));
@@ -887,15 +904,50 @@ public class SoulrendPlugin extends Plugin {
 		}
 	}
 
+	/** Everything about the bingo that is drawn inside the game, besides the popups. */
+	private void startScreen() {
+		clogBanner.quiet = fight;
+		boardOverlay = new BoardOverlay(client, config, teamScreen, tileIcons, tooltipManager);
+		celebration = new CelebrationOverlay(client, config, fight,
+			() -> bannerSound.playBingoCue(BannerSoundService.BingoCue.CHEER));
+		neededItems = new NeededItems(client, config, itemManager, teamScreen::needed,
+			() -> bannerSound.playBingoCue(BannerSoundService.BingoCue.NEEDED_ITEM));
+		for (var overlay : List.of(boardOverlay, celebration, neededItems.onGround, neededItems.inBag)) overlayManager.add(overlay);
+	}
+
+	private void stopScreen() {
+		if (boardOverlay == null) return;
+		for (var overlay : List.of(boardOverlay, celebration, neededItems.onGround, neededItems.inBag)) overlayManager.remove(overlay);
+		boardOverlay = null;
+		celebration = null;
+		neededItems = null;
+		teamScreen.clear();
+	}
+
+	@Subscribe
+	void onItemSpawned(ItemSpawned event) {
+		if (neededItems != null) neededItems.spawned(event.getTile(), event.getItem());
+	}
+
+	@Subscribe
+	void onItemDespawned(ItemDespawned event) {
+		if (neededItems != null) neededItems.despawned(event.getItem());
+	}
+
 	private void startHunts() {
 		var client = new HuntClient(apiClient, apiClient.interactiveExecutor(), clientThread::invokeLater);
 		client.setGames(List.of(new HideSeekGame(this.client, client),
 			new PropHuntGame(this.client, client, clientThread::invokeLater)));
 		huntOverlay = new HuntOverlay(client);
 		overlayManager.add(huntOverlay);
+		huntMoments = new HuntMomentOverlay(client, this::huntSound);
+		overlayManager.add(huntMoments);
 		hooks.registerRenderableDrawListener(huntDraw);
 		hunts = client;
 	}
+
+	/** Every kind of news has the sound of the same name. */
+	private void huntSound(HuntNews.Kind kind) { bannerSound.playBingoCue(BannerSoundService.BingoCue.valueOf(kind.name())); }
 
 	private void stopHunts() {
 		var current = hunts;
@@ -903,6 +955,7 @@ public class SoulrendPlugin extends Plugin {
 		if (current == null) return;
 		hooks.unregisterRenderableDrawListener(huntDraw);
 		overlayManager.remove(huntOverlay);
+		overlayManager.remove(huntMoments);
 		clientThread.invokeLater(current::end);
 	}
 
@@ -932,6 +985,7 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onHitsplatApplied(HitsplatApplied event) {
+		if (event.getHitsplat().isMine()) fight.hit(now());
 		var pilot = budgetPilot;
 		proofKillcams.hit(event.getActor(), event.getHitsplat(), client.getGameCycle());
 		if (pilot != null) pilot.hitsplat(client, event.getActor(), event.getHitsplat());
@@ -1011,6 +1065,9 @@ public class SoulrendPlugin extends Plugin {
 			pendingCaTasks.clear();
 		}
 		if (on) pushSoon();
+		if (off || hop) fight.stop();
+		// The game tells about everything on the ground again after loading.
+		if (!on && neededItems != null) neededItems.clear();
 		if (gs == GameState.LOADING) {
 			automaticEvidence.clearActivityObservations();
 		} else if (off || hop || gs == GameState.CONNECTION_LOST) {

@@ -42,6 +42,25 @@ public class BannerSoundServiceTest
 	}
 
 	@Test
+	public void calmIsSilentButPreviewsStillPlay() {
+		var queued = new java.util.concurrent.atomic.AtomicInteger();
+		var sound = new BannerSoundService(new SoulrendConfig() {
+			@Override public PopupMood popupMood() { return PopupMood.CALM; }
+		}, null);
+		sound.audioExecutor = new java.util.concurrent.ScheduledThreadPoolExecutor(0) {
+			@Override public java.util.concurrent.ScheduledFuture<?> schedule(Runnable task, long delay, java.util.concurrent.TimeUnit unit) {
+				queued.incrementAndGet();
+				return null;
+			}
+		};
+		sound.playBingoCue(BannerSoundService.BingoCue.COMPLETION);
+		org.junit.Assert.assertEquals(0, queued.get());
+		sound.previewBingoCue(BannerSoundService.BingoCue.COMPLETION);
+		org.junit.Assert.assertEquals(1, queued.get());
+		sound.shutdown();
+	}
+
+	@Test
 	public void theCountdownNeverWaitsBehindAnotherSound() {
 		var sound = new BannerSoundService(new SoulrendConfig() {}, null);
 		sound.executor().shutdown();

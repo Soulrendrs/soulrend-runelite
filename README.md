@@ -31,6 +31,16 @@ These run in rounds that staff start, for players who signed up on the website.
 
 The plugin sends who you found, how many wrong guesses you made and the disguise you chose. It never sends your position or anyone else's.
 
+## On your screen
+
+- **Board on screen**: your team's board, small. Hold Alt to move it or change its size, point at a tile to read it. A finished tile lights up and a finished line flashes.
+- **Glow on needed items**: items an open tile still needs glow on the ground and in your inventory. Never in the Wilderness or on PvP worlds.
+- **Quiet during fights**: popups wait until you've been out of combat for 10 seconds, then come together in one card.
+- **Welcome back card**: what teammates finished since you last logged in, and the closest tile.
+- **Fireworks** around your own character, for you only.
+- **Say gz** next to a teammate's finished tile in the sidebar shows "gz" above their character. It is sent only when you click.
+- **Popups and sounds**: Calm, Normal or Party for all of it at once. Each part also has its own setting.
+
 ## Bingo completion popups
 
 **Killcam with bingo proofs** is off by default. With it, a kill or drop that counts also gets a 3D film of your own fight, sent after the screenshot. The screenshot is always sent and stays the proof. The film holds the same things as the Lower the Better killcam above, and whoever may open the screenshot can watch it.

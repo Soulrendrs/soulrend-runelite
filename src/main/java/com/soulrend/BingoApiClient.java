@@ -110,7 +110,7 @@ public class BingoApiClient {
 		if (path.equals("/api/runelite/v1/me") || path.equals("/api/runelite/v1/events")) return get;
 		if (path.equals("/api/runelite/v1/notifications")) return get || post;
 		if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/board")) return get;
-        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|live-stats|inferred-evidence)")) return post
+        if (path.matches("/api/runelite/v1/events/[1-9][0-9]*/(?:plan|live-stats|inferred-evidence|cheer)")) return post
             && url.queryParameterNames().equals(Set.of("character"))
             && url.queryParameterValues("character").size() == 1
             && url.queryParameter("character") != null && !url.queryParameter("character").isBlank()
@@ -292,6 +292,34 @@ public class BingoApiClient {
         List<String> lines;
         List<ConfirmedTile> completed;
         List<ProgressTile> progress;
+        /** What is drawn inside the game; absent on older servers. */
+        Screen screen;
+    }
+    static final class Screen {
+        ScreenBoard board;
+        List<NeededItem> needed;
+        boolean can_cheer;
+        List<Cheer> cheers;
+    }
+    /** The main board. A place without a cell is a tile the team can't see yet. */
+    static final class ScreenBoard {
+        int rows, columns;
+        List<ScreenCell> cells;
+        /** Finished lines, each a list of places. */
+        List<List<Integer>> lines;
+    }
+    static final class ScreenCell {
+        int place, id, item_id;
+        String name, icon_path, skill, unit;
+        boolean done;
+        Long value, target;
+    }
+    static final class NeededItem {
+        int id;
+        String tile;
+    }
+    static final class Cheer {
+        String id, from;
     }
     static final class UnlockedTile {
         static final int SECRET = 1, FINAL = 2, MISSION = 3;
@@ -486,6 +514,19 @@ public class BingoApiClient {
         }
     }
 
+    /** "gz" for the teammate who finished this tile. Only ever sent by a click; the website picks the receiver. */
+    boolean cheer(int eventId, int tileId, String token, String character) {
+        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/cheer")).newBuilder()
+            .addQueryParameter("character", character).build().toString();
+        var request = plainRequest(url).header("Authorization", "Bearer " + token)
+            .post(RequestBody.create(JSON, gson.toJson(java.util.Map.of("tile_id", tileId))));
+        try {
+            return execute(readClient, request, (response, body) -> response.isSuccessful());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     // Both the sidebar and evidence polling use this gate. A failed lookup
     // must not turn each 15-second poll into an upstream WOM request.
     private long nextRenameCheckAt;
@@ -525,7 +566,8 @@ public class BingoApiClient {
 
     CompletionFeed bingoCompletions(int eventId, String token, String character) {
         var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/board")).newBuilder()
-            .addQueryParameter("view", "completions").addQueryParameter("character", character).build().toString();
+            .addQueryParameter("view", "completions").addQueryParameter("screen", "1")
+            .addQueryParameter("character", character).build().toString();
         try {
             return execute(readClient, plainRequest(url).header("Authorization", "Bearer " + token).get(),
                 (response, body) -> {

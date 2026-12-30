@@ -85,6 +85,34 @@ public interface SoulrendConfig extends Config {
 		return true;
 	}
 
+	@ConfigItem(keyName = "popupMood", name = "Popups and sounds", position = 1, section = "bingoSection",
+		description = "Calm: only the big moments, no sound and no movement. Normal: as set below. Party: more fireworks, for your teammates' tiles too.")
+	default PopupMood popupMood() { return PopupMood.NORMAL; }
+
+	@ConfigItem(keyName = "boardOnScreen", name = "Board on screen", position = 2, section = "bingoSection",
+		description = "Show your team's board small on your screen. Hold Alt to move it or change its size; point at a tile to read it.")
+	default boolean boardOnScreen() { return true; }
+
+	@ConfigItem(keyName = "highlightNeededItems", name = "Glow on needed items", position = 2, section = "bingoSection",
+		description = "Items your team still needs glow on the ground and in your inventory. Never in the Wilderness or on PvP worlds.")
+	default boolean highlightNeededItems() { return true; }
+
+	@ConfigItem(keyName = "quietFights", name = "Quiet during fights", position = 2, section = "bingoSection",
+		description = "Popups wait until you've been out of combat for 10 seconds (5 minutes at most), then come together in one card.")
+	default boolean quietFights() { return true; }
+
+	@ConfigItem(keyName = "welcomeBack", name = "Welcome back card", position = 2, section = "bingoSection",
+		description = "When you log in, show what your team finished while you were away.")
+	default boolean welcomeBack() { return true; }
+
+	@ConfigItem(keyName = "fireworks", name = "Fireworks", position = 2, section = "bingoSection",
+		description = "Fireworks around your character for a finished tile, line or board. Only you see them.")
+	default boolean fireworks() { return true; }
+
+	@ConfigItem(keyName = "showCheers", name = "Show cheers", position = 2, section = "bingoSection",
+		description = "Show \"gz\" above your character when a teammate congratulates you.")
+	default boolean showCheers() { return true; }
+
 	@ConfigItem(keyName = "evidenceCaptureBanner", name = "Evidence capture popup",
 		description = "Show an unconfirmed capture popup. Off still captures and uploads when automatic evidence is enabled.",
 		position = 18, section = "bingoSection")

@@ -13,6 +13,9 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 | "Event has started" popup, chat line and sound | `EventStartAnnouncer`, for every row in the website's `starts` list, once per character and start. The sound is `BannerSoundService.BingoCue.EVENT_START`: change that one line to use another file |
 | Sounds of every event type | `BannerSoundService.BingoCue`, composed by `scripts/make_bingo_sounds.py`. Call `playBingoCue(...)`; it checks the player's switches and volume and plays sounds one after another. Only the round countdown never waits. One switch per group: bingo, Lower the Better, Hide & Seek and Prop Hunt, extras |
 | How fast things update | The live connection (`PushSocket`) tells the plugin within a second or two that something changed. Without it the open sidebar reads the event list every 10 seconds and a board every 15 (`SoulrendSidebarPanel`), and `EventStartAnnouncer` looks again at the exact second an event starts |
+| Popup cards | `BingoBannerQueue` and `BingoCompletionCard`; set `source` and `heading` on a card. Cards wait during a fight (`FightQuiet`) and then come together in one |
+| Fireworks and words above the player's own character | `CelebrationOverlay`. It never starts in a fight |
+| Calm, Normal or Party | `PopupMood`: ask it before anything moves or shows small news |
 | Screens before there is an event list (not connected, not in the game, website not answering, paused) | `LobbyView` |
 | Who is signed in | `SignedInIdentity` |
 | Allowed website routes | `BingoApiClient.productionRequestAllowed` |
@@ -23,6 +26,8 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 
 `HuntClient` reads the round, sends finds, wrong guesses and state, retries, and picks the game by
 event type. `HuntPanel` (sidebar) and `HuntOverlay` (in game) show the round. None of them knows a game.
+`HuntNews` compares two reads of a round (found, you were found, round over) and `HuntMomentOverlay` shows it
+large, with 3-2-1 before hiding or seeking ends. Both work for every game.
 A game implements `HuntGame` and holds only what is special about it:
 
 - `HideSeekGame`: a "Found" option on a hider you stand next to.
