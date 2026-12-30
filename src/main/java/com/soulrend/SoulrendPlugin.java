@@ -1824,6 +1824,7 @@ public class SoulrendPlugin extends Plugin {
 
 	/** The boss is dead and the website took the kill, so nothing has to wait for the end of this fight. */
 	private void showReceipt(BudgetPilotController.KillResult kill) {
+		if (!kill.improves()) return; // The same or a higher cost is no news: it is in the sidebar.
 		Runnable news = () -> announce(killSound(kill), KillReceipt.chat(kill));
 		if (!config.killReceipt()) {
 			news.run();
@@ -1833,10 +1834,9 @@ public class SoulrendPlugin extends Plugin {
 		clogBanner.bingoCards.offer(KillReceipt.card(now(), kill, news));
 	}
 
-	/** Only the best news of a kill is heard. The first kill is a personal best, and a record needs one to beat. */
+	/** Only the best news of a kill is heard. The first kill is a personal best. */
 	static BannerSoundService.BingoCue killSound(BudgetPilotController.KillResult kill) {
-		if (kill.leader >= 0 && kill.gp < kill.leader) return BannerSoundService.BingoCue.EVENT_RECORD;
-		return kill.best < 0 || kill.gp < kill.best ? BannerSoundService.BingoCue.PERSONAL_BEST : BannerSoundService.BingoCue.KILL_COUNTED;
+		return kill.leader >= 0 && kill.gp < kill.leader ? BannerSoundService.BingoCue.EVENT_RECORD : BannerSoundService.BingoCue.PERSONAL_BEST;
 	}
 
 	/** An event of this character just opened: whatever shows events looks again now. Worker thread. */

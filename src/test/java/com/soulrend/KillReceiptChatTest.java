@@ -13,7 +13,7 @@ public class KillReceiptChatTest {
 	@Test public void theChatboxSaysWhatTheKillSoundMeans() {
 		assertEquals("Your first kill! 41,250 gp, Zulrah.", chat(41_250, -1, -1, true));
 		assertEquals("New personal best! 41,250 gp, Zulrah. 8,750 gp under your best.", chat(41_250, 50_000, -1, true));
-		assertEquals("Kill counted: 60,000 gp, Zulrah. 10,000 gp over your best. Staff still check it.", chat(60_000, 50_000, 40_000, false));
+		assertEquals("New personal best! 45,000 gp, Zulrah. 5,000 gp under your best. Staff still check it.", chat(45_000, 50_000, 40_000, false));
 		assertTrue(chat(30_000, 50_000, 40_000, true).startsWith("Cheapest kill of the event! 30,000 gp, Zulrah."));
 	}
 }

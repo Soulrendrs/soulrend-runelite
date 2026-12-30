@@ -14,7 +14,7 @@ Connecting to soulrend.events sends your IP address, installation metadata and l
 
 ## Lower the Better
 
-Kill the chosen boss with the cheapest setup. Just fight it: during an event you joined, an attempt records itself from your first hit on the boss until it dies. Your time counts down by itself from then on. Banking, death, hopping, logging out or a minute away from the boss ends the attempt.
+Kill the chosen boss with the cheapest setup. Just fight it: during an event you joined, an attempt records itself from your first hit on the boss until it dies. From then on your time counts down while you are logged in to the game, and pauses when you log out. Banking, death, hopping, logging out or a minute away from the boss ends the attempt.
 
 While an attempt runs, the plugin sends your inventory and worn items (item IDs and quantities) per game tick in batches of ten, starting with the last few ticks before your first hit, then the boss kill and your kill count. No screenshots are sent. Turn it off with **Record my attempts** in the plugin settings: you then don't take part and nothing is sent.
 
@@ -37,7 +37,7 @@ The plugin sends who you found, how many wrong guesses you made and the disguise
 - **Glow on needed items**: items an open tile still needs glow on the ground and in your inventory. Never in the Wilderness or on PvP worlds.
 - **Quiet during fights**: popups wait until you've been out of combat for 10 seconds, then come together in one card.
 - **Welcome back card**: what teammates finished since you last logged in, and the closest tile.
-- **Kill receipt**: after a Lower the Better kill that counted, what it cost, what cost most and the difference with your best.
+- **Kill receipt**: after your first Lower the Better kill and each cheaper one, what it cost, what cost most and the difference with your best.
 - **Fireworks** around your own character, for you only.
 - **Say gz** next to a teammate's finished tile in the sidebar shows "gz" above their character. It is sent only when you click.
 - **Popups and sounds**: Calm, Normal or Party for all of it at once. Each part also has its own setting.

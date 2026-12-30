@@ -7,4 +7,6 @@
 - A container the game never sent is empty, unless the character visibly wears something.
 - Every end has a reason (`End`), which goes to the website, the sidebar and RuneLite's log.
 - `Listener` tells when an attempt starts, stops or counts and when ten minutes are left, for sounds and popups.
-- The best and leader amounts are from just before the attempt. No placement is inferred from a kill that waits for a staff check.
+- The best and leader amounts are from just before the attempt. The best includes kills that wait for a staff check and is lowered as soon as a kill is accepted.
+- The player's time runs only in the game, and the website keeps count (`lower_the_better/clock.py`): each call from the plugin counts the time since the last one. Logging out sends `pause`; a crash is noticed by the silence.
+- Only a first or cheaper kill gives a popup and a sound. Any other kill is just in the sidebar.

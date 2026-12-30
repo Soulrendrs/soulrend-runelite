@@ -146,15 +146,16 @@ public class BudgetAttemptRecoveryTest {
         switch (sent.get("action").getAsString()) {
             case "discover": return "{\"ranking_enabled\":false,\"pilots\":[{\"pilot_id\":5,\"name\":\"Test\",\"boss\":\"Cow\",\"character\":\"zezima jr\","
                 + "\"boss_adapter\":{\"npc_ids\":[" + BOSS + "],\"kill_count_label\":\"\"}}]}";
-            case "preview": return "{\"ranking_enabled\":false,\"allowlist\":false,\"prices\":{\"385\":800,\"4151\":2000000},\"equipment_split\":true,\"best_gp\":900}";
+            case "preview": return "{\"ranking_enabled\":false,\"allowlist\":false,\"prices\":{\"385\":800,\"4151\":2000000},\"equipment_split\":true" + best + "}";
             case "begin": number++; next = 0; return attempt(number, number, 0, "capturing");
             case "append": var frames = sent.getAsJsonArray("frames"); next += frames.size(); return attempt(number, number, next, "capturing");
-            case "kill": return attempt(number, number, next, "sealed").replace("}", ",\"verification\":\"pending\",\"scored_gp\":800}");
+            case "kill": cheapest = Math.min(cheapest, cost); best = ",\"best_gp\":" + cheapest; return attempt(number, number, next, "sealed").replace("}", ",\"verification\":\"pending\",\"scored_gp\":" + cost + "}");
             case "abort": return "409:{\"error\":\"client_" + sent.get("reason").getAsString() + "\"}";
             default: return "{\"ranking_enabled\":false}";
         }
     }
-    private int number, next;
+    private int number, next, cost = 800, cheapest = Integer.MAX_VALUE;
+    private String best = ",\"best_gp\":900";
 
     private void ready() {
         live = true;
@@ -208,6 +209,43 @@ public class BudgetAttemptRecoveryTest {
         assertEquals(800, kill.charges.get(0).gp);
         hit(cow()); // The next one needs no button either.
         assertTrue(controller.active());
+    }
+
+    @Test
+    public void aKillIsComparedWithTheOnesJustBeforeIt() {
+        best = "";
+        ready();
+        int[][] kills = {{423, -1}, {377, 423}, {377, 377}, {500, 377}};
+        for (int[] expected : kills) {
+            cost = expected[0];
+            NPC cow = cow();
+            hit(cow);
+            controller.npcDied(cow, tick, 0);
+            wait(3);
+            assertEquals(expected[0], kill.gp);
+            assertEquals(expected[1], kill.best);
+            assertEquals(expected[1] == -1 || expected[0] < expected[1], kill.improves());
+        }
+    }
+
+    @Test
+    public void loggingOutPausesThePlayersTimeAndLoggingInLooksAgain() {
+        ready();
+        assertTrue(controller.inGame());
+        controller.loggedOut();
+        assertFalse(controller.inGame());
+        assertFalse("nothing runs before the first hit", actions.contains("pause"));
+        wait(4);
+        hit(cow());
+        assertTrue(controller.active());
+        actions.clear();
+        controller.loggedOut();
+        assertEquals(List.of("abort logout", "pause"), actions);
+        controller.loggedOut();
+        assertEquals("only once", 2, actions.size());
+        wait(1);
+        assertTrue(actions.contains("discover"));
+        assertTrue(controller.inGame());
     }
 
     @Test
@@ -361,9 +399,9 @@ public class BudgetAttemptRecoveryTest {
 
     @Test
     public void aKillPlaysOnlyItsBestNews() {
-        long[][] kills = {{800, 900, -1}, {800, -1, 700}, {800, 900, 850}, {800, 700, 750}};
+        long[][] kills = {{800, 900, -1}, {800, -1, 700}, {800, 900, 850}};
         var sounds = List.of(BannerSoundService.BingoCue.PERSONAL_BEST, BannerSoundService.BingoCue.PERSONAL_BEST,
-            BannerSoundService.BingoCue.EVENT_RECORD, BannerSoundService.BingoCue.KILL_COUNTED);
+            BannerSoundService.BingoCue.EVENT_RECORD);
         for (int i = 0; i < kills.length; i++)
             assertEquals(sounds.get(i), SoulrendPlugin.killSound(new BudgetPilotController.KillResult(
                 "Test", "Cow", kills[i][0], kills[i][1], kills[i][2], false, List.of())));

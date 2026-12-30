@@ -30,7 +30,6 @@ public class BannerSoundService {
 		// Lower the Better. One accepted kill plays only the highest of its three.
 		ATTEMPT_START("sounds/soulrend-attempt-start.wav"),
 		ATTEMPT_STOPPED("sounds/soulrend-attempt-stopped.wav"),
-		KILL_COUNTED("sounds/soulrend-kill-counted.wav"),
 		PERSONAL_BEST("sounds/soulrend-personal-best.wav"),
 		EVENT_RECORD("sounds/soulrend-event-record.wav", 3000),
 		TIME_NEARLY_UP("sounds/soulrend-time-nearly-up.wav"),
@@ -77,7 +76,6 @@ public class BannerSoundService {
 				case BINGO_END: return settings.bingoStartEndSound();
 				case ATTEMPT_START:
 				case ATTEMPT_STOPPED:
-				case KILL_COUNTED:
 				case PERSONAL_BEST:
 				case EVENT_RECORD:
 				case TIME_NEARLY_UP: return settings.lowerTheBetterSounds();

@@ -35,8 +35,7 @@ public class KillReceiptTest {
 	@Test public void theHeadingIsTheBestNews() {
 		assertEquals("Cheapest kill of the event!", card(5, 10, 6, true).heading);
 		assertEquals("Your first kill!", card(5, -1, -1, true).heading);
-		assertEquals("Kill counted", card(12, 10, 6, true).heading);
-		assertEquals("2 gp over your best.", card(12, 10, 6, true).note);
+		assertEquals("New personal best!", card(8, 10, 6, true).heading);
 		assertEquals("", card(5, -1, -1, true).note);
 		assertEquals("Nothing was used up", card(0, 10, 0, true).detail);
 	}
