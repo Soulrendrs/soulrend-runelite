@@ -168,6 +168,12 @@ final class BudgetPilotTransport {
         }
     }
 
+    /**
+     * The player left the game, so their time stops right away. Without this the website notices by itself
+     * when it hears nothing for a while. Also sent after the local character is gone.
+     */
+    void pause() throws IOException { request("pause", Map.of(), true); }
+
     /** Off the game thread: sends the film of an accepted kill. */
     void replay(int attemptId, KillcamClip clip) throws IOException {
         if (attemptId <= 0) throw new IllegalArgumentException("Invalid attempt ID");

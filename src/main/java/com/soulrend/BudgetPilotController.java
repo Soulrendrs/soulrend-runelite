@@ -68,7 +68,7 @@ final class BudgetPilotController {
     static final class KillResult {
         final String event, boss;
         final long gp;
-        /** The player's cheapest verified kill before this one, or -1. */
+        /** The player's cheapest kill before this one, also one staff still have to check, or -1. */
         final long best;
         /** The cheapest verified kill of the event before this one, or -1 when the standings are hidden. */
         final long leader;
@@ -85,6 +85,9 @@ final class BudgetPilotController {
             this.verified = verified;
             this.charges = List.copyOf(charges);
         }
+
+        /** The first kill or a cheaper one. A kill that costs the same or more is no news. */
+        boolean improves() { return best < 0 || gp < best; }
     }
 
     /** The moments of an attempt, for sounds and popups. Any thread, and never while the controller is locked. */
@@ -134,6 +137,8 @@ final class BudgetPilotController {
     private List<Armed> armed = List.of();
     /** Events with more than ten minutes left; leaving this set is the moment to say so. */
     private final Set<Integer> runsLong = new HashSet<>();
+    /** The player's cheapest kill per event since the last price list, which does not know it yet. */
+    private final Map<Integer, Long> newBests = new HashMap<>();
     private boolean looking;
     private long nextLook, lastLook, lookPause;
 
@@ -143,6 +148,7 @@ final class BudgetPilotController {
     private final Map<NPC, Integer> earlier = new WeakHashMap<>();
     private NPC dying;
     private int settled, gameTick;
+    private volatile boolean inGame;
     private boolean near, unreadable;
     private BudgetValue setup;
     private Armed setupFor;
@@ -272,9 +278,16 @@ final class BudgetPilotController {
         return null;
     }
 
-    private static String compared(Armed event, BudgetValue value) {
+    private long best(Armed event) {
+        long known = event.prices.best;
+        Long since = newBests.get(event.choice.id);
+        return since == null ? known : known < 0 ? since : Math.min(known, since);
+    }
+
+    private String compared(Armed event, BudgetValue value) {
         String text = String.format("Worn %,d · Bag %,d", value.equipment, value.inventory);
-        if (event.prices.best >= 0) text += String.format("\nYour best %+,d GP", value.total - event.prices.best);
+        long best = best(event);
+        if (best >= 0) text += String.format("\nYour best %+,d GP", value.total - best);
         if (event.prices.leader >= 0) text += String.format("\nLeader %+,d GP", value.total - event.prices.leader);
         return text;
     }
@@ -306,13 +319,15 @@ final class BudgetPilotController {
         lastLook = now;
         looking = true;
         List<Armed> known = armed;
-        try { executor.execute(() -> look(discovery, known)); }
+        Map<Integer, Long> told = new HashMap<>(newBests);
+        try { executor.execute(() -> look(discovery, known, told)); }
         catch (RuntimeException busy) { looking = false; }
     }
 
-    private void look(BudgetPilotTransport discovery, List<Armed> known) {
+    private void look(BudgetPilotTransport discovery, List<Armed> known, Map<Integer, Long> told) {
         List<Armed> found = new ArrayList<>();
         Exception problem = null;
+        Set<Integer> priced = new HashSet<>();
         try {
             for (var choice : discovery.discover()) {
                 if (!choice.playable(System.currentTimeMillis() / 1000)) continue;
@@ -322,9 +337,10 @@ final class BudgetPilotController {
                     event.prices = before.prices;
                     event.pricedAt = before.pricedAt;
                 }
-                if (event.prices == null || System.currentTimeMillis() - event.pricedAt > PRICES_MS) {
+                if (event.prices == null || told.containsKey(choice.id) || System.currentTimeMillis() - event.pricedAt > PRICES_MS) {
                     event.prices = new BudgetValue.Prices(event.transport.preview());
                     event.pricedAt = System.currentTimeMillis();
+                    priced.add(choice.id);
                 }
                 found.add(event);
             }
@@ -344,6 +360,8 @@ final class BudgetPilotController {
             }
             if (!discovery.sameIdentity()) return;
             armed = List.copyOf(found);
+            // A kill that came in during this read stays until the next one.
+            told.forEach((id, gp) -> { if (priced.contains(id)) newBests.remove(id, gp); });
         }
     }
 
@@ -452,10 +470,13 @@ final class BudgetPilotController {
     /** Game thread, every game tick, also while a new area loads: walking there does not end anything. */
     synchronized void tick(Client client) {
         gameTick++;
+        inGame = on();
         settled++;
         recorders().forEach(recorder -> recorder.gameTick(client));
         if (!on()) {
+            Run last = run;
             if (run != null) end(run, End.SWITCHED_OFF, null);
+            pauseTime(last);
             armed = List.of();
             nextLook = 0;
             forget();
@@ -603,10 +624,31 @@ final class BudgetPilotController {
     synchronized void loggedOut() { leaveWorld(End.LOGOUT); }
     synchronized void hopped() { leaveWorld(End.HOP); }
     synchronized void connectionLost() { leaveWorld(End.CONNECTION); }
-    synchronized void switchedOff() { leaveWorld(End.SWITCHED_OFF); armed = List.of(); nextLook = 0; status = ""; showUntil = 0; }
+    synchronized void switchedOff() { leaveWorld(End.SWITCHED_OFF); armed = List.of(); newBests.clear(); nextLook = 0; status = ""; showUntil = 0; }
+
+    /** Whether the player's time can run: logged in, with recording on. Any thread. */
+    boolean inGame() { return inGame; }
+
+    private void pauseTime(Run last) {
+        for (Armed event : armed) {
+            if (event.choice.deadline == null && (last == null || last.event.choice.id != event.choice.id)) continue;
+            try {
+                executor.execute(() -> {
+                    try { event.transport.pause(); }
+                    catch (Exception ex) { log.debug("The website stops the player's time by itself", ex); }
+                });
+            } catch (RuntimeException ignored) { /* shutting down: the website notices the silence */ }
+        }
+        nextLook = 0; // The first look after logging in starts it again.
+    }
 
     private void leaveWorld(End reason) {
+        Run last = run;
         interrupted(reason);
+        if (inGame && reason != End.HOP) {
+            inGame = false;
+            pauseTime(last);
+        }
         // A film still waiting for the end of the death goes out with what it has.
         for (Film ending : List.copyOf(films)) send(ending);
         forget();
@@ -844,16 +886,17 @@ final class BudgetPilotController {
             boolean verified = "verified".equals(verification);
             if (!verified && !"pending".equals(verification))
                 throw new IllegalArgumentException("Unknown kill verification status");
-            long gp = nonNegativeLong(response, "scored_gp"), best = current.event.prices.best;
+            long gp = nonNegativeLong(response, "scored_gp"), best;
             var wanted = response.get("killcam_wanted");
             synchronized (this) {
                 if (run != current) return;
-                String text = best < 0 || gp < best ? "New best" : "Kill counted";
+                best = best(current.event);
+                newBests.merge(current.event.choice.id, gp, Math::min);
+                String text = best < 0 ? "First kill" : gp < best ? "New best" : "Kill counted";
                 show(current.event, verified ? text : text + ", waiting for a staff check", gp);
                 log.info("Lower the Better attempt {} counted", current.number);
                 run = null;
                 nextLook = 0;
-                current.event.pricedAt = 0; // The best and the leader may have changed.
                 // The website keeps the film of the cheapest kill only, so another one is not sent at all.
                 if (current.film != null && wanted != null && wanted.isJsonPrimitive() && wanted.getAsBoolean())
                     films.add(new Film(current.film, current.event.transport, current.attemptId));

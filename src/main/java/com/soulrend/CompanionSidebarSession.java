@@ -436,9 +436,11 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         content.add(visuals.body("Boss: " + (budget.boss == null ? "Shown when the event starts" : bossName(budget.boss))));
         clock = null;
         if (event.phase() == EventDescriptor.Phase.ACTIVE && budget.deadline != null) {
-            var left = visuals.body(timeLeft(budget.deadline));
+            var left = visuals.body("");
+            var time = new PlayTime(budget);
             content.add(left);
-            clock = () -> left.setText(timeLeft(budget.deadline));
+            clock = () -> left.setText(time.text(System.nanoTime(), playing()));
+            clock.run();
         } else if (!over) content.add(visuals.body("Your time: " + duration(budget.challengeMinutes * 60)
             + (budget.deadline == null ? ", from your first hit" : "")));
         content.add(visuals.body("Attempts: " + (budget.used == null ? "" : budget.used + " used, ")
@@ -469,9 +471,30 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         content.add(Box.createVerticalStrut(8));
     }
 
-    private static String timeLeft(long deadline) {
-        long left = deadline - Instant.now().getEpochSecond();
-        return left <= 0 ? "Your time is up" : "Time left: " + String.format(Locale.ROOT, "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60);
+    private boolean playing() {
+        var pilot = owner.budgetPilot();
+        return pilot != null && pilot.inGame();
+    }
+
+    /** The player's time: counts down in the game from what the website said, and stands still outside it. */
+    static final class PlayTime {
+        private final Long deadline;
+        private long left, last = Long.MIN_VALUE;
+
+        PlayTime(CompanionCatalogResponse.BudgetDetail budget) {
+            deadline = budget.timeLeft == null ? budget.deadline : null;
+            left = budget.timeLeft == null ? 0 : java.util.concurrent.TimeUnit.SECONDS.toNanos(budget.timeLeft);
+        }
+
+        String text(long nanos, boolean playing) {
+            if (playing && last != Long.MIN_VALUE) left -= nanos - last;
+            last = nanos;
+            long seconds = deadline != null ? deadline - Instant.now().getEpochSecond()
+                : java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(left);
+            if (seconds <= 0) return "Your time is up";
+            return "Time left: " + String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                + (deadline != null || playing ? "" : ", paused");
+        }
     }
 
     /** "6 hours", "1 hour 30 minutes". */

@@ -36,7 +36,7 @@ public interface SoulrendConfig extends Config {
 	default boolean attemptKillcams() { return true; }
 
 	@ConfigItem(keyName = "killReceipt", name = "Kill receipt", section = budgetSection, position = 4,
-		description = "After a kill that counted: what it cost, what cost most and the difference with your best.")
+		description = "After your first kill and each cheaper one: what it cost, what cost most and the difference with your best.")
 	default boolean killReceipt() { return true; }
 
 	@ConfigItem(keyName = "attemptCostOverlay", name = "Show the cost in game", section = budgetSection, position = 3,

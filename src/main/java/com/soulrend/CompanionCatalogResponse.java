@@ -49,9 +49,12 @@ final class CompanionCatalogResponse {
         final GameplayState gameplay;
         final long challengeMinutes;
         final Long maxAttempts, used, deadline;
+        /** Seconds the player can still play, only running in the game; null before the start and for a shared clock. */
+        final Long timeLeft;
         final String prize, buyIn;
         final List<Attempt> attempts;
-        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, List<Attempt> attempts, GameplayState gameplay, String prize, String buyIn) {
+        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, Long timeLeft, List<Attempt> attempts, GameplayState gameplay, String prize, String buyIn) {
+            this.timeLeft = timeLeft;
             this.prize = prize; this.buyIn = buyIn;
             this.gameplay = gameplay;
             this.boss = boss; this.challengeMinutes = challengeMinutes; this.maxAttempts = maxAttempts;
@@ -168,7 +171,7 @@ final class CompanionCatalogResponse {
         if (minutes == 0) throw new IllegalArgumentException();
         Long max = optionalInteger(requirements.get("max_attempts"));
         if (max != null && max == 0) throw new IllegalArgumentException();
-        Long used = null, deadline = null;
+        Long used = null, deadline = null, timeLeft = null;
         List<Attempt> attempts = new ArrayList<>();
         if (registration == EventDescriptor.Registration.ACCEPTED
                 && eligibility == EventDescriptor.Eligibility.ELIGIBLE && row.has("progress")) {
@@ -177,6 +180,7 @@ final class CompanionCatalogResponse {
             Long limit = optionalInteger(progress.get("max_attempts"));
             if (!Objects.equals(max, limit)) throw new IllegalArgumentException();
             deadline = epoch(progress.get("deadline_at_epoch"));
+            timeLeft = optionalInteger(progress.get("time_left_seconds"));
             JsonArray history = progress.getAsJsonArray("recent_attempts");
             if (history == null || history.size() > 5 || history.size() > used) throw new IllegalArgumentException();
             Set<Long> numbers = new HashSet<>();
@@ -203,7 +207,7 @@ final class CompanionCatalogResponse {
         } catch (IllegalArgumentException ignored) {
             // Unknown status never grants recording, registration or ranking.
         }
-        return new BudgetDetail(boss, minutes, max, used, deadline, attempts, gameplay,
+        return new BudgetDetail(boss, minutes, max, used, deadline, timeLeft, attempts, gameplay,
             optionalString(requirements.get("prize"), 100), optionalString(requirements.get("buy_in_amount"), 100));
     }
     private static EventKey eventKey(JsonObject row) {

@@ -103,6 +103,15 @@ public class CompanionCatalogResponseTest {
         EventKey key = new EventKey(EventKey.LOWER_THE_BETTER,7);
         var allowed = CompanionCatalogResponse.parse(200,catalog("available",budget));
         assertEquals(1,allowed.budgets.get(key).attempts.size());
+        assertNull(allowed.budgets.get(key).timeLeft);
+        var timed = CompanionCatalogResponse.parse(200,catalog("available",
+            budget.replace("\"deadline_at_epoch\"","\"time_left_seconds\":3725,\"deadline_at_epoch\""))).budgets.get(key);
+        var time = new CompanionSidebarSession.PlayTime(timed);
+        long second = 1_000_000_000L;
+        assertEquals("Time left: 1:02:05, paused",time.text(0,false));
+        assertEquals("Time left: 1:02:05, paused",time.text(60*second,false));
+        assertEquals("Time left: 1:02:03",time.text(62*second,true));
+        assertEquals("Your time is up",time.text(4000*second,true));
         for (String denied : new String[]{
                 budget.replace("\"view_details\",",""),
                 budget.replace("\"phase\":\"upcoming\"","\"phase\":\"future_phase\"")}) {

@@ -2,7 +2,7 @@ package com.soulrend;
 
 import java.util.Locale;
 
-/** The card after a Lower the Better kill that counted: what it cost, what cost most, and how it compares. */
+/** The card after a first or cheaper Lower the Better kill: what it cost, what cost most, and how it compares. */
 final class KillReceipt {
 	private KillReceipt() {}
 
@@ -14,9 +14,8 @@ final class KillReceipt {
 			false, onShown, most == null ? 0 : most.item, null, null);
 		card.source = "Lower the Better";
 		card.heading = kill.leader >= 0 && kill.gp < kill.leader ? "Cheapest kill of the event!"
-			: kill.best < 0 ? "Your first kill!" : kill.gp < kill.best ? "New personal best!" : "Kill counted";
-		String compared = kill.best < 0 ? "" : kill.gp == kill.best ? "Same as your best. "
-			: gp(Math.abs(kill.gp - kill.best)) + (kill.gp < kill.best ? " under" : " over") + " your best. ";
+			: kill.best < 0 ? "Your first kill!" : "New personal best!";
+		String compared = kill.best < 0 ? "" : gp(kill.best - kill.gp) + " under your best. ";
 		card.note = (compared + (kill.verified ? "" : "Staff still check it.")).trim();
 		return card;
 	}

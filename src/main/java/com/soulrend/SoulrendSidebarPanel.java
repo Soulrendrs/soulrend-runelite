@@ -1529,7 +1529,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		panel.add(gap(3));
 		addSoundPreview(panel, "Attempt starts", BannerSoundService.BingoCue.ATTEMPT_START);
 		addSoundPreview(panel, "Attempt stopped", BannerSoundService.BingoCue.ATTEMPT_STOPPED);
-		addSoundPreview(panel, "Kill counted", BannerSoundService.BingoCue.KILL_COUNTED);
 		addSoundPreview(panel, "New personal best", BannerSoundService.BingoCue.PERSONAL_BEST);
 		addSoundPreview(panel, "New event record", BannerSoundService.BingoCue.EVENT_RECORD);
 		addSoundPreview(panel, "Time nearly up", BannerSoundService.BingoCue.TIME_NEARLY_UP);
