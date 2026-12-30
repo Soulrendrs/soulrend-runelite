@@ -101,7 +101,8 @@ public class BingoApiClient {
 		if (path.equals("/api/runelite/v1/hunts/current")) return get
 			&& Set.of("character", "known").containsAll(url.queryParameterNames());
 		if (path.matches("/api/runelite/v1/(?:lower-the-better/(?:pilots/(?:discover|[1-9][0-9]*/capture)|attempts/[1-9][0-9]*/killcam)"
-			+ "|hunts/rounds/[1-9][0-9]*/(?:find|state|guesses))")) return post && url.query() == null;
+			+ "|hunts/rounds/[1-9][0-9]*/(?:find|state|guesses)"
+			+ "|events/[1-9][0-9]*/captures/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/killcam)")) return post && url.query() == null;
 		if (isBingoIconPath(path)) return get && url.query() == null;
 		if (path.equals("/api/runelite/v1/device/start") || path.equals("/api/runelite/v1/device/poll")
 			|| path.equals("/api/runelite/v1/session/revoke") || path.equals("/api/runelite/v1/character/verify")) return post;
@@ -582,6 +583,7 @@ public class BingoApiClient {
         final ConfirmedTile completion;
         final ProgressTile progress;
         final long participation;
+        boolean killcamWanted;
 
         EvidenceUpload(int httpStatus, String proofStatus, Number value, Number target, ConfirmedTile completion, ProgressTile progress, long participation) {
             this.httpStatus = httpStatus;
@@ -600,6 +602,7 @@ public class BingoApiClient {
         ConfirmedTile completion;
         ProgressTile progress;
         long participation;
+        boolean killcam_wanted;
     }
 
     static MultipartBody evidenceBody(PendingSubmissionStore.PendingSubmission proof, byte[] image) {
@@ -648,7 +651,8 @@ public class BingoApiClient {
         String url = proof.inferredDuplicate
             ? HttpUrl.parse(authUrl("/api/runelite/v1/events/" + proof.eventId + "/inferred-evidence")).newBuilder()
                 .addQueryParameter("character", proof.capturedRsn).build().toString()
-            : evidenceUrl(proof.eventId, proof.capturedRsn, batch, activity, combat);
+            // The receipt then says whether a film of the fight may follow.
+            : evidenceUrl(proof.eventId, proof.capturedRsn, batch, activity, combat) + "&killcam=1";
         return execute(httpClient, plainRequest(url)
             .header("Authorization", "Bearer " + token).post(evidenceBody(proof, image)),
             (reply, data) -> {
@@ -657,6 +661,7 @@ public class BingoApiClient {
                 ConfirmedTile completion = null;
                 ProgressTile progress = null;
                 long participation = 0;
+                boolean killcamWanted = false;
                 if (reply.isSuccessful()) {
                     try {
                         var receipt = gson.fromJson(data, EvidenceReceipt.class);
@@ -667,13 +672,35 @@ public class BingoApiClient {
                             completion = receipt.completion;
                             progress = receipt.progress;
                             participation = receipt.participation;
+                            killcamWanted = receipt.killcam_wanted;
                         }
                     } catch (JsonParseException ignored) {
                         // The HTTP receipt still acknowledges the upload.
                     }
                 }
-                return new EvidenceUpload(reply.code(), proofStatus, value, target, completion, progress, participation);
+                var upload = new EvidenceUpload(reply.code(), proofStatus, value, target, completion, progress, participation);
+                upload.killcamWanted = killcamWanted;
+                return upload;
             });
+    }
+
+    /** Off the game thread: packs a filmed fight and sends it, once more if no answer came. */
+    void sendKillcam(String path, String token, java.util.function.BooleanSupplier allowed, KillcamClip clip) throws IOException {
+        byte[] film = clip.encode(gson);
+        if (film.length > KillcamClip.MAX_BYTES) throw new IOException("Killcam too large");
+        var request = plainRequest(site() + path).header("Authorization", "Bearer " + token)
+            .post(RequestBody.create(MediaType.parse("application/octet-stream"), film));
+        for (int left = 1; ; left--) {
+            if (!allowed.getAsBoolean()) throw new IOException("Signed-in identity changed");
+            int code;
+            try { code = execute(readClient, request, (response, body) -> response.code()); }
+            catch (IOException lost) {
+                if (left > 0) continue;
+                throw lost;
+            }
+            if (code != 201 && code != 200) throw new IOException("Killcam refused (HTTP " + code + ")");
+            return;
+        }
     }
 
     /** One account inbox across the website and RuneLite; no clan routes or gameplay actions. */

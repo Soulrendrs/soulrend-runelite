@@ -144,26 +144,10 @@ final class BudgetPilotTransport {
         return request("abort", Map.of("attempt_id", attemptId), true);
     }
 
-    /** Off the game thread: packs the film of an accepted kill and sends it, once more if no answer came. */
+    /** Off the game thread: sends the film of an accepted kill. */
     void replay(int attemptId, KillcamClip clip) throws IOException {
         if (attemptId <= 0) throw new IllegalArgumentException("Invalid attempt ID");
-        byte[] film = clip.encode(api.gson);
-        if (film.length > KillcamClip.MAX_BYTES) throw new IOException("Killcam too large");
-        var request = BingoApiClient.plainRequest(
-                BingoApiClient.site() + "/api/runelite/v1/lower-the-better/attempts/" + attemptId + "/killcam")
-            .header("Authorization", "Bearer " + token)
-            .post(RequestBody.create(okhttp3.MediaType.parse("application/octet-stream"), film));
-        for (int left = 1; ; left--) {
-            if (!sameIdentity()) throw new IOException("Capture identity changed");
-            int code;
-            try { code = api.execute(api.readClient, request, (response, body) -> response.code()); }
-            catch (IOException lost) {
-                if (left > 0) continue;
-                throw lost;
-            }
-            if (code != 201 && code != 200) throw new IOException("Killcam refused (HTTP " + code + ")");
-            return;
-        }
+        api.sendKillcam("/api/runelite/v1/lower-the-better/attempts/" + attemptId + "/killcam", token, this::sameIdentity, clip);
     }
 
     /** Same token and an unpaused account: enough to close what this transport opened. */

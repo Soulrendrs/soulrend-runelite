@@ -9,6 +9,7 @@ public class BudgetPilotRouteTest {
     public void eventRoutesAllowOnlyTheirExactRequestsOnTheSignedInSite() {
         String site = BingoApiClient.site(), pilots = "/api/runelite/v1/lower-the-better/pilots/", hunts = "/api/runelite/v1/hunts/";
         for (String path : new String[]{pilots + "12/capture", pilots + "discover", "/api/runelite/v1/lower-the-better/attempts/71/killcam",
+                "/api/runelite/v1/events/4/captures/0f0e0d0c-1111-4222-8333-444455556666/killcam",
                 hunts + "rounds/3/find", hunts + "rounds/3/state", hunts + "rounds/3/guesses"}) {
             assertTrue(path, allowed(site + path, "POST"));
             assertFalse(path, allowed(site + path, "GET"));

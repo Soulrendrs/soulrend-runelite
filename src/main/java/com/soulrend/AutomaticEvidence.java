@@ -272,6 +272,8 @@ final class AutomaticEvidence {
                 var upload = plugin.apiClient.uploadEvidence(proof, token, screenshot);
                 int status = upload.httpStatus;
                 if (status >= 200 && status < 300 && sameConsent(session, character, consent, generation)) {
+                    if (upload.killcamWanted && plugin.proofKillcams != null)
+                        plugin.proofKillcams.accepted(proof.eventId, proof.runeliteCaptureId, session);
                     // A small individual observation updates the website's
                     // progress bar; printing every +1 kill/drop would flood chat.
                     String message = null;
@@ -389,6 +391,22 @@ final class AutomaticEvidence {
             || plugin.statsAreArtificial() || !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)
             || !Rsn.same(snapshot.character, plugin.getLocalPlayerName())) return null;
         return snapshot;
+    }
+
+    /** Whether fights are worth filming: the player switched killcams on and a tile still needs a kill or drop. */
+    boolean wantsKillcams() {
+        if (plugin.config == null || !plugin.config.proofKillcams()) return false;
+        var snapshot = ready();
+        return snapshot != null && snapshot.matches.stream().anyMatch(match -> ProofKillcams.fromFight(match.rule.kind, "npc"));
+    }
+
+    /** Off the game thread. The film goes out only as the device that sent its proof. */
+    void sendKillcam(int event, String capture, String session, KillcamClip clip) throws IOException {
+        String token = plugin.apiClient.playerToken;
+        java.util.function.BooleanSupplier allowed = () -> enabled() && plugin.config.proofKillcams()
+            && token.equals(plugin.apiClient.playerToken) && session.equals(DiskFiles.fingerprint(token));
+        if (token == null || !allowed.getAsBoolean()) return;
+        plugin.apiClient.sendKillcam("/api/runelite/v1/events/" + event + "/captures/" + capture + "/killcam", token, allowed, clip);
     }
 
     private final ActivityRuleEpochs activityEpochs = new ActivityRuleEpochs();
@@ -884,6 +902,7 @@ final class AutomaticEvidence {
 
     private void capture(BoardRules snapshot, List<PendingSubmission> captures) {
         if (captures.isEmpty()) return;
+        if (plugin.proofKillcams != null && plugin.client.isClientThread()) plugin.proofKillcams.captured(plugin.client, captures);
         // ItemManager can render immediately on the client thread. Snapshot each
         // distinct item once; don't block a capture on an asynchronously loaded sprite.
         var itemIcons = new HashMap<Integer, javax.swing.Icon>();

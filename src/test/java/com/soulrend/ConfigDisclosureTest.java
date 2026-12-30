@@ -18,7 +18,7 @@ public class ConfigDisclosureTest
 	@Test
 	public void sendingSettingsAreOffAndCarryTheRequiredWarning() throws Exception
 	{
-		for (String name : new String[]{"automaticEvidence", "twoFrameEvidence", "liveStatPreview", "submitInferredDuplicates"})
+		for (String name : new String[]{"automaticEvidence", "twoFrameEvidence", "liveStatPreview", "submitInferredDuplicates", "proofKillcams"})
 		{
 			Method setting = SoulrendConfig.class.getMethod(name);
 			assertTrue(name, setting.getAnnotation(ConfigItem.class).warning().startsWith(REQUIRED));

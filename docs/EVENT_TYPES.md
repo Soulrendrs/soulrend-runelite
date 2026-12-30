@@ -35,7 +35,9 @@ A game implements `HuntGame` and holds only what is special about it:
 5. Add its routes to `BingoApiClient`. The website decides per site which types are open; the plugin has
    no switch of its own and shows only what the website lists.
 6. Fights worth watching: `KillcamRecorder` films one for any type. Give it the boss's NPC IDs, pass on
-   the client ticks, hits and deaths, and send what `take()` returns. Let the player choose it each time.
+   the client ticks, hits and deaths, and send what `take()` returns. The player chooses: per attempt in
+   Lower the Better, and with one setting that is off by default for bingo proofs (`ProofKillcams`, which
+   finds the fight behind a proof).
 7. Test it with `./gradlew test` and `./gradlew -PstagingBuild test`.
 
 ## Rules for every type
