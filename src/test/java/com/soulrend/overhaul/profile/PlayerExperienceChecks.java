@@ -61,23 +61,18 @@ public final class PlayerExperienceChecks {
     private static void run() {
         assertions = 0;
         Store store = new Store();
-        int[] review = {0};
-        PlayerExperience ui = new PlayerExperience(store, () -> review[0]++, null);
+        PlayerExperience ui = new PlayerExperience(store, null);
         Profile a = new Profile("Fixture A", "<html>Character A", "Ironman",
             List.of("Linked A"), List.of("Classic trial"), List.of(), List.of("Events: 1"),
             List.of(new Award("Trial participant", "Confirmed", AwardState.EARNED),
                 new Award("Future milestone", "Not earned", AwardState.LOCKED)));
         long first = ui.invalidate();
-        check(ui.publish(first, a, Consent.ENABLED, Capture.CLASSIC_ACTIVE,
+        check(ui.publish(first, a, Screenshots.ON, Capture.CLASSIC_ACTIVE,
             state(Verification.VERIFIED, Connection.CONNECTED), "Classic trial"), "current response");
         check(text(ui.profilePanel()).contains("<html>Character A"), "plain text, no HTML parsing");
         check(text(ui.awardsPanel()).contains("Earned") && text(ui.awardsPanel()).contains("Locked"), "explicit awards");
         check(text(ui.privacyPanel()).contains("RECORDING ACTIVE"), "capture state");
         check(text(ui.privacyPanel()).contains("Recording event: Classic trial"), "authorized event");
-        JButton consent = find(ui.privacyPanel(), JButton.class, "Review screenshot consent");
-        check(consent != null && consent.isEnabled(), "existing consent action");
-        consent.doClick(0);
-        check(review[0] == 1, "explicit review callback");
         for (int width : new int[]{200, 225, 260, 320}) {
             for (JComponent panel : List.of(ui.profilePanel(), ui.awardsPanel(), ui.settingsPanel(), ui.privacyPanel(), ui.diagnosticsPanel())) {
                 panel.setSize(width, 1);
@@ -89,15 +84,12 @@ public final class PlayerExperienceChecks {
         long second = ui.invalidate();
         check(!text(ui.profilePanel()).contains("Fixture A") && !text(ui.awardsPanel()).contains("Trial participant"), "clear on switch");
         check(!text(ui.privacyPanel()).contains("Classic trial"), "privacy clear on switch");
-        consent.doClick(0);
-        check(review[0] == 1, "detached action ignored");
-        check(!ui.publish(first, a, Consent.ENABLED, Capture.CLASSIC_ACTIVE, state(Verification.VERIFIED, Connection.CONNECTED)), "late response rejected");
-        check(ui.publish(second, a, Consent.DECLINED, Capture.INACTIVE, state(Verification.OTHER_ACCOUNT, Connection.CONNECTED)), "new response");
+        check(!ui.publish(first, a, Screenshots.ON, Capture.CLASSIC_ACTIVE, state(Verification.VERIFIED, Connection.CONNECTED)), "late response rejected");
+        check(ui.publish(second, a, Screenshots.OFF, Capture.INACTIVE, state(Verification.OTHER_ACCOUNT, Connection.CONNECTED)), "new response");
         check(!text(ui.profilePanel()).contains("Fixture A"), "unverified profile hidden");
         check(!text(ui.awardsPanel()).contains("Trial participant"), "unverified awards hidden");
-        check(text(ui.privacyPanel()).contains("Recording inactive") && text(ui.privacyPanel()).contains("declined"), "declined state");
-        check(!find(ui.privacyPanel(), JButton.class, "Review screenshot consent").isEnabled(), "unverified consent disabled");
-        check(!ui.publish(second, a, Consent.ENABLED, Capture.CLASSIC_ACTIVE, state(Verification.VERIFIED, Connection.CONNECTED)), "duplicate response rejected");
+        check(text(ui.privacyPanel()).contains("Recording inactive") && text(ui.privacyPanel()).contains("Bingo screenshots: off"), "screenshots off");
+        check(!ui.publish(second, a, Screenshots.ON, Capture.CLASSIC_ACTIVE, state(Verification.VERIFIED, Connection.CONNECTED)), "duplicate response rejected");
         JCheckBox popup = find(ui.settingsPanel(), JCheckBox.class, Preference.SELF_POPUP.label);
         check(popup != null && popup.isSelected(), "existing preference read");
         popup.doClick(0);
@@ -124,7 +116,7 @@ public final class PlayerExperienceChecks {
         check(!state(Verification.VERIFIED, Connection.CONNECTED).export().contains("Fixture A"), "profile excluded from report");
         long third = ui.invalidate();
         ui.dispose();
-        check(!ui.publish(third, a, Consent.ENABLED, Capture.CLASSIC_ACTIVE, state(Verification.VERIFIED, Connection.CONNECTED)), "disposed scope rejected");
+        check(!ui.publish(third, a, Screenshots.ON, Capture.CLASSIC_ACTIVE, state(Verification.VERIFIED, Connection.CONNECTED)), "disposed scope rejected");
     }
     public static void verify() throws Exception {
         SwingUtilities.invokeAndWait(PlayerExperienceChecks::run);

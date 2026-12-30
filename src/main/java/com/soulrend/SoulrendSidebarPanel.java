@@ -191,7 +191,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				var flow = signIn;
 				if (flow != null && !flow.reopen() && flow.remainingMillis() > 0)
 					setSignInStatus("Open " + SetupNudge.SITE_HOST + DeviceSignIn.LINK_PATH + " and enter the code.");
-			} else chooseEvidenceConsent();
+			} else if (configManager != null && api.needsSignIn()) startSignIn();
 		});
 		styleFlatButton(signInCancel, TEXT);
 		signInCancel.addActionListener(e -> cancelSignIn());
@@ -402,11 +402,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		inboxButton.setEnabled(!api.needsSignIn());
 		if (signInInFlight) return;
 		var signedOut = api.needsSignIn();
-		boolean review = !signedOut && !evidenceConsentReviewed();
-		signInButton.setText(review ? "Review screenshot privacy" : "Connect to Soulrend");
-		signInRow.setVisible(signedOut || review);
-		if (review) setSignInStatus("Automatic evidence is paused until you choose.");
-		else if (signedOut && !signInStatus.isVisible()) setSignInStatus("Connects to " + SetupNudge.SITE_HOST + ".");
+		signInButton.setText("Connect to Soulrend");
+		signInRow.setVisible(signedOut);
+		if (signedOut && !signInStatus.isVisible()) setSignInStatus("Connects to " + SetupNudge.SITE_HOST + ".");
 		redraw(signInRow);
 	}
 
@@ -500,44 +498,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (companionSession != null) companionSession.notificationCount(unread);
 	}
 
-	boolean evidenceConsentReviewed() {
-		return configManager != null && EvidenceConsent.reviewed(api.playerToken,
-			configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY));
-	}
-
-	/** One explicit choice. Closing or cancelling never enables evidence or starts a connection. */
-	void chooseEvidenceConsent() {
-		if (signInInFlight || configManager == null) return;
-		boolean connecting = api.needsSignIn();
-		String token = api.playerToken;
-		Object[] options = {"Enable", "Cancel", "Disable screenshots"};
-		String message = "Sends bingo screenshots, activity and your IP address to " + SoulrendBuild.SITE_HOST + ", "
-			+ "a third-party server not controlled or verified by RuneLite. Your chatbox is visible in them, including private messages in it. Split private messages are hidden.";
-		int choice = showOptionDialog(dialogParent(), message,
-			connecting ? "Connect to Soulrend" : "Automatic evidence",
-			DEFAULT_OPTION, PLAIN_MESSAGE, null, options, options[1]);
-		if (choice != 0 && choice != 2) return;
-		if (connecting) {
-			if (api.needsSignIn()) startSignIn(choice == 0);
-		} else if (Objects.equals(token, api.playerToken) && !api.needsSignIn()) {
-			saveEvidenceChoice(token, choice == 0);
-			refreshSignInRow();
-		}
-	}
-
-	/** Apply a decision only to the session for which it was made. Set the switch last. */
-	void saveEvidenceChoice(String token, boolean enable) {
-		if (token == null || token.isBlank()
-			|| !token.equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken"))) return;
-		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
-		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY, EvidenceConsent.freshMarker(token));
-		if (enable && EvidenceConsent.reviewed(token, configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY)))
-			configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", true);
-	}
-
 	/** Run the device sign-in (async, every step on the shared executor); on success store the token —
 	 * onConfigChanged does the rest. Callbacks arrive off the EDT, so they marshal via invokeLater. */
-	void startSignIn(boolean enableEvidence) {
+	void startSignIn() {
 		if (signInInFlight) return;
 		signInInFlight = true;
 		signInButton.setEnabled(false);
@@ -563,9 +526,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				if (result.outcome == DeviceSignIn.Outcome.SIGNED_IN) {
 					// Storing the token fires the plugin's onConfigChanged → client reconfigure,
 					// identity stamp + greet, and a sidebar refresh.
-					configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
 					setToken(result.token);
-					saveEvidenceChoice(result.token, enableEvidence);
 
 					// Read it straight back. A signed-in-but-empty config is the one failure mode a
 					// member can't diagnose: the site says they approved, the panel keeps asking them
@@ -617,7 +578,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			// The companion shows no account strip, so everything the strip offers is here.
 			if (shownAccountRow != null && shownAccountRow.state == AccountRow.State.OTHER)
 				item(menu, "This character is mine…", null, this::onAccountButton);
-			if (!evidenceConsentReviewed()) item(menu, "Review screenshot privacy…", null, this::chooseEvidenceConsent);
 		}
 		item(menu, "Sign out…", null, this::signOut);
 		menu.show(anchor, 0, anchor.getHeight());
@@ -637,7 +597,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		connectedWebsiteUser = null;
 		connectedDeviceName = null;
 		// Clearing the token fires onConfigChanged, which drops the session state (configureApiClient).
-		configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence", false);
+		// The screenshot setting stays as the player left it; the marker ends with the session.
 		configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY);
 		setToken("");
 		refreshSignInRow();

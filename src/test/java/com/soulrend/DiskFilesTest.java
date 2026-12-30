@@ -331,6 +331,7 @@ public class DiskFilesTest
         assertNotNull(store.readScreenshot(current));
         plugin.config = new SoulrendConfig() {
             @Override public String playerToken() { return "test-token"; }
+            @Override public boolean automaticEvidence() { return false; }
         };
         plugin.pruneCurrentEvidence(current.runeliteSession, true);
         assertEquals(4, store.scans);
