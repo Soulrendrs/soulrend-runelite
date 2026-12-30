@@ -901,8 +901,10 @@ public class SoulrendPlugin extends Plugin {
 	private void startScreen() {
 		clogBanner.quiet = fight;
 		boardOverlay = new BoardOverlay(client, config, teamScreen, tileIcons, tooltipManager);
-		celebration = new CelebrationOverlay(client, config, fight);
-		neededItems = new NeededItems(client, config, itemManager, teamScreen::needed);
+		celebration = new CelebrationOverlay(client, config, fight,
+			() -> bannerSound.playBingoCue(BannerSoundService.BingoCue.CHEER));
+		neededItems = new NeededItems(client, config, itemManager, teamScreen::needed,
+			() -> bannerSound.playBingoCue(BannerSoundService.BingoCue.NEEDED_ITEM));
 		for (var overlay : List.of(boardOverlay, celebration, neededItems.onGround, neededItems.inBag)) overlayManager.add(overlay);
 	}
 
@@ -937,7 +939,8 @@ public class SoulrendPlugin extends Plugin {
 		hunts = client;
 	}
 
-	private void huntSound(HuntNews.Kind kind) { }
+	/** Every kind of news has the sound of the same name. */
+	private void huntSound(HuntNews.Kind kind) { bannerSound.playBingoCue(BannerSoundService.BingoCue.valueOf(kind.name())); }
 
 	private void stopHunts() {
 		var current = hunts;

@@ -26,14 +26,16 @@ final class CelebrationOverlay extends Overlay {
 	private final Client client;
 	private final SoulrendConfig config;
 	private final FightQuiet fight;
+	private final Runnable cheerSound;
 	private final Deque<String> cheers = new ArrayDeque<>();
 	private long startedAt, seed, cheerAt;
 	private int rockets;
 
-	CelebrationOverlay(Client client, SoulrendConfig config, FightQuiet fight) {
+	CelebrationOverlay(Client client, SoulrendConfig config, FightQuiet fight, Runnable cheerSound) {
 		this.client = client;
 		this.config = config;
 		this.fight = fight;
+		this.cheerSound = cheerSound;
 		setPosition(OverlayPosition.DYNAMIC);
 		setLayer(OverlayLayer.ABOVE_SCENE);
 	}
@@ -76,7 +78,10 @@ final class CelebrationOverlay extends Overlay {
 			else if (middle != null) paintRockets(g, middle.getX(), middle.getY(), now - startedAt, rockets, seed);
 		}
 		if (!cheers.isEmpty()) {
-			if (cheerAt == 0) cheerAt = now;
+			if (cheerAt == 0) {
+				cheerAt = now;
+				cheerSound.run();
+			}
 			long age = now - cheerAt;
 			if (age >= CHEER_MS) {
 				cheers.poll();

@@ -30,31 +30,46 @@ import net.runelite.client.ui.overlay.WidgetItemOverlay;
  */
 final class NeededItems {
 	private static final Color GOLD = new Color(255, 215, 110);
+	static final long SOUND_GAP_MS = 5000;
 	static final String LABEL = "Needed for your bingo";
 
 	private final Client client;
 	private final SoulrendConfig config;
 	private final ItemManager items;
 	private final Supplier<Map<Integer, String>> needed;
+	private final Runnable sound;
+	private long soundAt;
 	/** Everything on the ground that this player may take, by its ordinary (not noted) item id. */
 	private final Map<TileItem, Tile> ground = new HashMap<>();
 	final Overlay onGround = new OnGround();
 	final WidgetItemOverlay inBag = new InBag();
 
-	NeededItems(Client client, SoulrendConfig config, ItemManager items, Supplier<Map<Integer, String>> needed) {
+	NeededItems(Client client, SoulrendConfig config, ItemManager items, Supplier<Map<Integer, String>> needed, Runnable sound) {
 		this.client = client;
 		this.config = config;
 		this.items = items;
 		this.needed = needed;
+		this.sound = sound;
 	}
 
 	void spawned(Tile tile, TileItem item) {
-		if (item.getOwnership() != TileItem.OWNERSHIP_OTHER) ground.put(item, tile);
+		if (item.getOwnership() == TileItem.OWNERSHIP_OTHER) return;
+		ground.put(item, tile);
+		// Only the player's own fresh drop.
+		if (item.getOwnership() != TileItem.OWNERSHIP_SELF || !on() || !isNeeded(item.getId())) return;
+		long now = System.currentTimeMillis();
+		if (now - soundAt < SOUND_GAP_MS) return;
+		soundAt = now;
+		sound.run();
 	}
 
 	void despawned(TileItem item) { ground.remove(item); }
 
-	void clear() { ground.clear(); }
+	/** The game tells about the same items again after loading: those stay silent. */
+	void clear() {
+		ground.clear();
+		soundAt = System.currentTimeMillis();
+	}
 
 	boolean isNeeded(int itemId) {
 		var wanted = needed.get();

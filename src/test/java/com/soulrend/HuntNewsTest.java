@@ -37,6 +37,10 @@ public class HuntNewsTest {
 		assertEquals("1 hider was never found", HuntNews.between(two, over).line);
 	}
 
+	@Test public void everyMomentHasItsSound() {
+		for (var kind : HuntNews.Kind.values()) assertNotNull(BannerSoundService.BingoCue.valueOf(kind.name()));
+	}
+
 	@Test public void aHiderHearsAboutThemselves() throws Exception {
 		var start = round("seeking", 2, "1,seeker,false", "2,hider,false", "3,hider,false");
 		var found = round("seeking", 2, "1,seeker,false", "2,hider,true", "3,hider,false");

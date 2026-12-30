@@ -416,7 +416,8 @@ final class BingoCompletionMonitor {
     private void showWelcome(EventSummary event, List<ConfirmedTile> away) {
         if (!plugin.config.welcomeBack()) return;
         plugin.clogBanner.bingoCards.offer(WelcomeBack.card(event.id, event.team, away,
-            plugin.teamScreen.board(event.id), () -> { }));
+            plugin.teamScreen.board(event.id),
+            () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.WELCOME_BACK)));
     }
 
     private void showCheer(String from) {
