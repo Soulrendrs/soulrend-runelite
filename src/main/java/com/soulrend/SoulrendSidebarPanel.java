@@ -1603,6 +1603,31 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		addSoundPreview(panel, "Team bingo complete", BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE);
 		addSoundPreview(panel, "Event start", BannerSoundService.BingoCue.EVENT_START);
 		addSoundPreview(panel, "Bingo end", BannerSoundService.BingoCue.BINGO_END);
+		panel.add(gap(5));
+		panel.add(bold("Lower the Better"));
+		panel.add(gap(3));
+		addSoundPreview(panel, "Attempt starts", BannerSoundService.BingoCue.ATTEMPT_START);
+		addSoundPreview(panel, "Attempt stopped", BannerSoundService.BingoCue.ATTEMPT_STOPPED);
+		addSoundPreview(panel, "Kill counted", BannerSoundService.BingoCue.KILL_COUNTED);
+		addSoundPreview(panel, "New personal best", BannerSoundService.BingoCue.PERSONAL_BEST);
+		addSoundPreview(panel, "New event record", BannerSoundService.BingoCue.EVENT_RECORD);
+		addSoundPreview(panel, "Time nearly up", BannerSoundService.BingoCue.TIME_NEARLY_UP);
+		panel.add(gap(5));
+		panel.add(bold("Hide & Seek and Prop Hunt"));
+		panel.add(gap(3));
+		addSoundPreview(panel, "Countdown", BannerSoundService.BingoCue.COUNTDOWN_TICK);
+		addSoundPreview(panel, "Round starts", BannerSoundService.BingoCue.ROUND_START);
+		addSoundPreview(panel, "Found", BannerSoundService.BingoCue.FOUND);
+		addSoundPreview(panel, "You were found", BannerSoundService.BingoCue.YOU_WERE_FOUND);
+		addSoundPreview(panel, "Wrong guess", BannerSoundService.BingoCue.WRONG_GUESS);
+		addSoundPreview(panel, "Last hider", BannerSoundService.BingoCue.LAST_HIDER);
+		addSoundPreview(panel, "Round over", BannerSoundService.BingoCue.ROUND_OVER);
+		panel.add(gap(5));
+		panel.add(bold("Extras"));
+		panel.add(gap(3));
+		addSoundPreview(panel, "Welcome back", BannerSoundService.BingoCue.WELCOME_BACK);
+		addSoundPreview(panel, "Cheer", BannerSoundService.BingoCue.CHEER);
+		addSoundPreview(panel, "Needed drop", BannerSoundService.BingoCue.NEEDED_ITEM);
 		return capH(panel);
 	}
 
