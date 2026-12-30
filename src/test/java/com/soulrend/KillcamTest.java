@@ -203,6 +203,28 @@ public class KillcamTest {
     }
 
     @Test
+    public void aLongFightKeepsItsLastProjectiles() throws Exception {
+        var recorder = new KillcamRecorder(new int[]{BOSS});
+        npcs.add(boss);
+        myTarget = boss;
+        for (int i = 0; i < 260; i++) {
+            shots.clear();
+            shots.add(shot(me, boss));
+            film(recorder, 5);
+        }
+        npcs.add(person(NPC.class, "Late", OTHER_NPC, 6500, () -> me));
+        film(recorder, 5);
+        recorder.died(boss, cycle);
+        JsonObject film = header(recorder.take().encode(new Gson()));
+        assertEquals(200, kinds(film).size());
+        assertTrue(kinds(film).containsAll(List.of("player", "boss", "npc", "shot")));
+        int last = 0;
+        for (var actor : film.getAsJsonArray("actors"))
+            if (actor.getAsJsonObject().get("kind").getAsString().equals("shot")) last = Math.max(last, actor.getAsJsonObject().get("to").getAsInt());
+        assertTrue(film.get("kill").getAsInt() - last < 10);
+    }
+
+    @Test
     public void troubleStopsTheFilmAndNothingElse() {
         var recorder = new KillcamRecorder(new int[]{BOSS});
         npcs.add(boss);
@@ -412,6 +434,21 @@ public class KillcamTest {
         proofs.accepted(4, "d", "s");
         play(700, false);
         assertTrue(sent.toString(), sent.isEmpty());
+    }
+
+    @Test
+    public void afterAFightThatCouldNotBeFilmedTheNextOneIs() {
+        npcs.add(boss);
+        myTarget = boss;
+        modelsBroken = true;
+        play(5, true);
+        modelsBroken = false;
+        play(3100, true);
+        proofs.died(client, boss);
+        proof("a", "npc_kill", "");
+        play(200, true);
+        proofs.accepted(4, "a", "s");
+        assertEquals(1, sent.size());
     }
 
     @Test

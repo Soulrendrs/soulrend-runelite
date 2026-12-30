@@ -121,10 +121,8 @@ final class KillcamRecorder {
     private void follow(Client client, WorldView view, Actor actor, String kind, int npc, int size, String name, int time) {
         KillcamClip.Actor role = cast.get(actor);
         if (role == null) {
-            if (clip.actors.size() >= MAX_ACTORS) return;
             role = new KillcamClip.Actor(kind, npc, size, name == null ? "" : net.runelite.client.util.Text.removeTags(name), time);
-            cast.put(actor, role);
-            clip.actors.add(role);
+            if (!enter(actor, role)) return;
         }
         role.to = time;
         LocalPoint at = actor.getLocalLocation();
@@ -149,6 +147,23 @@ final class KillcamRecorder {
         if (pose >= 0) role.pose.add(time, pose);
     }
 
+    /** Gives something new a place in the film. A long fight is full of projectiles: then the oldest one goes. */
+    private boolean enter(Object thing, KillcamClip.Actor role) {
+        if (clip.actors.size() < MAX_ACTORS) clip.actors.add(role);
+        else {
+            int oldest = -1;
+            for (int i = 0; i < clip.actors.size(); i++) {
+                KillcamClip.Actor old = clip.actors.get(i);
+                if (old.kind.equals("shot") && old.to < role.from - 1 && (oldest < 0 || old.to < clip.actors.get(oldest).to)) oldest = i;
+            }
+            if (oldest < 0) return false;
+            KillcamClip.Actor gone = clip.actors.set(oldest, role); // No hit names a projectile, so its number is free.
+            cast.values().remove(gone);
+        }
+        cast.put(thing, role);
+        return true;
+    }
+
     private static void move(KillcamClip.Actor role, int time, int x, int height, int y, int orientation) {
         int before = role.move.lastTime();
         int[] row = {time, x, height, y, orientation & 2047};
@@ -168,10 +183,8 @@ final class KillcamRecorder {
         if (cycle < shot.getStartCycle() || shot.getRemainingCycles() <= 0) return;
         KillcamClip.Actor role = cast.get(shot);
         if (role == null) {
-            if (clip.actors.size() >= MAX_ACTORS) return;
             role = new KillcamClip.Actor("shot", 0, 1, "", time);
-            cast.put(shot, role);
-            clip.actors.add(role);
+            if (!enter(shot, role)) return;
             Integer pose = poses.get("shot" + shot.getId());
             if (pose == null) {
                 pose = shape(client, shot.getModel());
@@ -227,6 +240,9 @@ final class KillcamRecorder {
         }
         return result;
     }
+
+    /** Something went wrong and this recorder films nothing more. */
+    boolean failed() { return broken; }
 
     /** The kill and the seconds after it are filmed. */
     boolean finished(int cycle) { return clip != null && done(cycle); }

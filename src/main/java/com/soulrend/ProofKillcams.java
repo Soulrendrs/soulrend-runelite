@@ -59,7 +59,7 @@ final class ProofKillcams {
     private final Map<String, Fight> byCapture = new LinkedHashMap<>();
     private final List<Accepted> accepted = new ArrayList<>();
     private String early;
-    private int earlyAt, onAt;
+    private int earlyAt, onAt, retryAt;
 
     ProofKillcams(Website website, Executor executor) {
         this.website = website;
@@ -79,7 +79,12 @@ final class ProofKillcams {
         int cycle = client.getGameCycle();
         if (on) {
             onAt = cycle;
-            if (running == null) running = new Fight();
+            // One fight that could not be filmed does not end all killcams until the next login.
+            if (running != null && running.film.failed()) {
+                running = null;
+                retryAt = cycle + PAUSE;
+            }
+            if (running == null && cycle >= retryAt) running = new Fight();
         } else if (cycle - onAt > PAUSE) running = null;
         if (running != null) running.film.clientTick(client);
         for (Fight fight : List.copyOf(ending)) {
@@ -144,6 +149,7 @@ final class ProofKillcams {
     synchronized void stop() {
         running = null;
         early = null;
+        retryAt = 0;
         for (Fight fight : List.copyOf(ending)) end(fight);
         last = null;
     }
