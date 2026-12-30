@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
 import net.runelite.api.Client;
+import net.runelite.api.NPC;
 
 /**
  * Lower the Better attempt recorder. Short synchronized sections protect queue state;
@@ -18,6 +19,7 @@ final class BudgetPilotController {
     private final Executor executor;
     private Run run;
     private Run preparation;
+    private Replay replay;
     private String detail = "";
     private long hideAt;
     private String addition = "";
@@ -64,6 +66,8 @@ final class BudgetPilotController {
         displayedGp = -1;
         if (reason.contains("Logout") || reason.contains("Identity") || reason.contains("aborted")) status = "No attempt running";
         if (run != null) fail(run, reason);
+        // A replay that was still filming the seconds after the kill goes out with what it has.
+        else if (replay != null) sendReplay();
         hideAt = reason.startsWith("Bank") || reason.startsWith("Death") ? System.currentTimeMillis() + 5000 : 0;
         detail = addition = "";
     }
@@ -97,6 +101,43 @@ final class BudgetPilotController {
         }
     }
 
+    /** The film of the running attempt. It waits for the kill to be accepted and never decides anything. */
+    private static final class Replay {
+        final KillcamRecorder film;
+        final BudgetPilotTransport transport;
+        int attemptId;
+        Replay(KillcamRecorder film, BudgetPilotTransport transport) {
+            this.film = film;
+            this.transport = transport;
+        }
+    }
+
+    /** Game thread, every client tick. */
+    synchronized void clientTick(Client client) {
+        if (replay == null) return;
+        replay.film.clientTick(client);
+        if (replay.attemptId > 0 && replay.film.finished(client.getGameCycle())) sendReplay();
+    }
+
+    synchronized void hitsplat(net.runelite.api.Actor actor, net.runelite.api.Hitsplat splat, int cycle) {
+        if (replay != null) replay.film.hit(actor, splat, cycle);
+    }
+
+    private void sendReplay() {
+        Replay current = replay;
+        replay = null;
+        KillcamClip clip = current.attemptId > 0 ? current.film.take() : null;
+        if (clip == null) return;
+        try {
+            executor.execute(() -> {
+                // The kill already counts. Without its replay the website only shows no killcam.
+                try { current.transport.replay(current.attemptId, clip); }
+                catch (Exception ignored) { return; }
+                synchronized (this) { if (run == null) detail += " · killcam saved"; }
+            });
+        } catch (RuntimeException ignored) { /* no replay */ }
+    }
+
     BudgetPilotController(BingoApiClient api, Executor executor) {
         this.api = api;
         this.executor = executor;
@@ -106,7 +147,7 @@ final class BudgetPilotController {
     synchronized String status() { return status; }
 
     /** Called only after the sidebar's explicit per-attempt disclosure. */
-    synchronized void start(BudgetPilotTransport.PilotChoice choice) {
+    synchronized void start(BudgetPilotTransport.PilotChoice choice, boolean killcam) {
         if (run != null) return;
         try {
             BudgetKillTracker tracker = choice.verifiable() ? new BudgetKillTracker(choice.npcIds, choice.killLabel) : null;
@@ -116,6 +157,7 @@ final class BudgetPilotController {
             detail = addition = "";
             boss = choice.killLabel == null ? "Lower the Better" : choice.killLabel;
             run = current;
+            replay = killcam && tracker != null ? new Replay(new KillcamRecorder(choice.npcIds), current.transport) : null;
             status = "Starting attempt…";
             executor.execute(() -> begin(current));
         } catch (RuntimeException e) {
@@ -185,6 +227,11 @@ final class BudgetPilotController {
     }
 
     /** Game thread: an NPC died. Only the server adapter's NPC IDs can end an attempt. */
+    synchronized void npcDied(NPC npc, int tick, int cycle) {
+        if (replay != null) replay.film.died(npc, cycle);
+        npcDied(npc.getId(), tick);
+    }
+
     synchronized void npcDied(int npcId, int tick) {
         Run current = run;
         if (current != null && current.tracker != null && !current.stopping) current.tracker.npcDied(npcId, tick);
@@ -199,6 +246,7 @@ final class BudgetPilotController {
     }
 
     synchronized void tick(Client client) {
+        if (replay != null) replay.film.gameTick(client);
         if (preparation != null) {
             if (!preparation.transport.sameIdentity()) { stop("Identity changed"); return; }
             if (preparation.value != null) {
@@ -373,6 +421,7 @@ final class BudgetPilotController {
                 if (run != current) return;
                 status = "Attempt ended without a kill · not scored";
                 run = null;
+                replay = null;
             }
         } catch (Exception e) {
             synchronized (this) {
@@ -402,6 +451,10 @@ final class BudgetPilotController {
                 detail = "Kill captured · KC " + count;
                 hideAt = System.currentTimeMillis() + 8000;
                 run = null;
+                // The website keeps the film of the cheapest kill only, so another one is not sent at all.
+                var wanted = response.get("killcam_wanted");
+                if (wanted == null || !wanted.isJsonPrimitive() || !wanted.getAsBoolean()) replay = null;
+                else if (replay != null) replay.attemptId = current.attemptId;
             }
         } catch (Exception e) {
             synchronized (this) {
@@ -415,6 +468,7 @@ final class BudgetPilotController {
         current.capture.invalidate();
         current.pending.clear();
         run = null;
+        replay = null;
         status = reason;
         detail = addition = "";
         hideAt = System.currentTimeMillis() + 5000;

@@ -34,11 +34,14 @@ A game implements `HuntGame` and holds only what is special about it:
    `SignedInIdentity`, `BingoApiClient.execute` and `SyncBackoff` for requests.
 5. Add its routes to `BingoApiClient`. The website decides per site which types are open; the plugin has
    no switch of its own and shows only what the website lists.
-6. Test it with `./gradlew test` and `./gradlew -PstagingBuild test`.
+6. Fights worth watching: `KillcamRecorder` films one for any type. Give it the boss's NPC IDs, pass on
+   the client ticks, hits and deaths, and send what `take()` returns. Let the player choose it each time.
+7. Test it with `./gradlew test` and `./gradlew -PstagingBuild test`.
 
 ## Rules for every type
 
-- Never send a position, another player's gear or who is nearby. `HuntRound.placeWarning` checks world
+- Never send a position, another player's gear or who is nearby. (A killcam holds the player's own steps,
+  counted from the boss, and only after they chose it for that attempt.) `HuntRound.placeWarning` checks world
   and area on the player's own computer.
 - The website decides rounds, points and permissions. The plugin only reports.
 - Menu options we add are local (`MenuAction.RUNELITE`) and never do anything in the game. Never move or

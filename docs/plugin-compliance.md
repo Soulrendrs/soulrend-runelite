@@ -325,6 +325,6 @@ Owner decision: the first Plugin Hub version holds bingo, Lower the Better, Hide
 
 - The release build now has the same sidebar and events as the staging build. Only the website address and the storage names differ. The website decides which events are open.
 - Prop Hunt no longer moves a disguised player's menu options down. Jagex lists "reorders or removes player-based options" as not allowed. The menu is only read: the game already keeps "Walk here" as the left click on another player outside PvP.
-- Reviewer questions to expect: Prop Hunt hides players and their minimap dots and draws objects (RuneLite refuses plugins that "significantly alter in-game content"; the Hub plugin Prop Hunt does the same), Lower the Better sends the player's own items per tick during an attempt, and finds name other players who signed up for the round.
+- Reviewer questions to expect: Prop Hunt hides players and their minimap dots and draws objects (RuneLite refuses plugins that "significantly alter in-game content"; the Hub plugin Prop Hunt does the same), Lower the Better sends the player's own items per tick during an attempt and, when the player picks **Start with killcam**, a 3D film of their own fight after the kill (never other players, `KillcamRecorder`), and finds name other players who signed up for the round.
 
 Still open: a real-client check of all four events.

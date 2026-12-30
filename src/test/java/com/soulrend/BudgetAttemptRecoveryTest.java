@@ -89,7 +89,7 @@ public class BudgetAttemptRecoveryTest {
         replies.add("409:{\"error\":\"client_aborted\",\"attempt_id\":7,\"ranking_enabled\":false}"); // abort
         replies.add(attempt(8, 2, 0, "capturing"));                                          // fresh attempt
         var controller = new BudgetPilotController(api, Runnable::run);
-        controller.start(new BudgetPilotTransport.PilotChoice(5, "Test · Cow", new int[]{2790}, ""));
+        controller.start(new BudgetPilotTransport.PilotChoice(5, "Test · Cow", new int[]{2790}, ""), false);
         assertEquals(List.of("preview", "activate", "begin", "abort", "begin"), actions);
         assertTrue(controller.active());
         assertEquals("Attempt 2 · recording", controller.status());
@@ -102,7 +102,7 @@ public class BudgetAttemptRecoveryTest {
         replies.add("409:{\"error\":\"capture_expired\",\"attempt_id\":7,\"ranking_enabled\":false}");
         replies.add(attempt(8, 2, 0, "capturing"));
         var controller = new BudgetPilotController(api, Runnable::run);
-        controller.start(new BudgetPilotTransport.PilotChoice(5, "Test · Cow", new int[]{2790}, ""));
+        controller.start(new BudgetPilotTransport.PilotChoice(5, "Test · Cow", new int[]{2790}, ""), false);
         assertEquals(List.of("preview", "activate", "begin", "begin"), actions);
         assertEquals("Attempt 2 · recording", controller.status());
     }
@@ -116,7 +116,7 @@ public class BudgetAttemptRecoveryTest {
         replies.add(attempt(7, 1, 12, "capturing"));
         replies.add(attempt(7, 1, 12, "invalid"));
         var controller = new BudgetPilotController(api, Runnable::run);
-        controller.start(new BudgetPilotTransport.PilotChoice(5, "Test · Cow", new int[]{2790}, ""));
+        controller.start(new BudgetPilotTransport.PilotChoice(5, "Test · Cow", new int[]{2790}, ""), false);
         assertFalse(controller.active());
         assertEquals("Existing capture cannot be resumed", controller.status());
         assertEquals(List.of("preview", "activate", "begin", "abort", "begin", "abort"), actions);

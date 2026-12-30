@@ -1,0 +1,245 @@
+package com.soulrend;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.GZIPOutputStream;
+
+/**
+ * One recorded fight in the format the website plays back (bingo/killcam.py, static/killcam.js).
+ *
+ * <p>"SKC1", the length of a JSON header, the header, then the shapes as 16-bit little-endian numbers,
+ * all gzipped. Moving things keep one mesh (faces and colours) and many poses (corner positions), so a
+ * fight of minutes stays small. Times are client cycles of 20 ms; positions count from the boss's first spot.
+ *
+ * <p>Knows nothing about RuneLite. Fill it on one thread, then hand it over to encode.
+ */
+final class KillcamClip {
+    static final int MAX_CYCLES = 30_000; // Ten minutes: of a longer fight the last part is kept.
+    static final int MAX_BYTES = 3 * 1024 * 1024;
+    static final int MAX_MESHES = 600, MAX_POSES = 1200, MAX_CORNERS = 65_535;
+    /** Corners in all poses together: 12 MB before compression. */
+    static final int MAX_TOTAL_CORNERS = 2_000_000;
+
+    static final class Mesh {
+        final int corners;
+        final int[] faces, colors;
+        final byte[] alpha;
+        int firstPose = -1;
+
+        /** Three corner numbers and three HSL colours per face; alpha is null for a solid shape. */
+        Mesh(int corners, int[] faces, int[] colors, byte[] alpha) {
+            this.corners = corners;
+            this.faces = faces;
+            this.colors = colors;
+            this.alpha = alpha;
+        }
+    }
+
+    /** One player, NPC or projectile. */
+    static final class Actor {
+        final String kind;
+        final int npc, size;
+        final String name;
+        /** time, x, height, y, orientation. */
+        final Track move = new Track(5);
+        /** time, pose. */
+        final Track pose = new Track(2);
+        /** time, hitpoints left, out of. */
+        final Track health = new Track(3);
+        boolean boss;
+        int from, to;
+
+        Actor(String kind, int npc, int size, String name, int from) {
+            this.kind = kind;
+            this.npc = npc;
+            this.size = size;
+            this.name = name;
+            this.from = to = from;
+        }
+    }
+
+    /** Rows of numbers that start with a time; a row equal to the last one is not kept. */
+    static final class Track {
+        final int width;
+        private int[] rows = new int[64];
+        private int used;
+
+        Track(int width) { this.width = width; }
+
+        boolean add(int... row) {
+            if (row.length != width) throw new IllegalArgumentException("Wrong row");
+            if (same(row)) return false;
+            if (used + width > rows.length) rows = Arrays.copyOf(rows, rows.length * 2);
+            System.arraycopy(row, 0, rows, used, width);
+            used += width;
+            return true;
+        }
+
+        /** Whether the last row says the same, whatever its time. */
+        boolean same(int... row) {
+            return used > 0 && Arrays.equals(rows, used - width + 1, used, row, 1, width);
+        }
+
+        int lastTime() { return used == 0 ? Integer.MIN_VALUE : rows[used - width]; }
+
+        /** Repeats the last row at a later time, so a thing that stood still does not drift to its next spot. */
+        void hold(int time) {
+            if (used == 0 || time <= lastTime()) return;
+            int[] row = Arrays.copyOfRange(rows, used - width, used);
+            row[0] = time;
+            if (used + width > rows.length) rows = Arrays.copyOf(rows, rows.length * 2);
+            System.arraycopy(row, 0, rows, used, width);
+            used += width;
+        }
+
+        /** The rows from a time on, that time counted as zero, with the row in force at that time first. */
+        int[] from(int start) {
+            int first = 0;
+            while (first + width < used && rows[first + width] <= start) first += width;
+            int[] result = Arrays.copyOfRange(rows, first, used);
+            for (int i = 0; i < result.length; i += width) result[i] = Math.max(0, result[i] - start);
+            return result;
+        }
+    }
+
+    final List<Mesh> meshes = new ArrayList<>();
+    final List<short[]> poses = new ArrayList<>();
+    final List<Integer> poseMesh = new ArrayList<>();
+    final List<Actor> actors = new ArrayList<>();
+    /** time, actor, amount, hitsplat type. */
+    final List<int[]> hits = new ArrayList<>();
+    /** time, hitpoints, full hitpoints, prayer, full prayer, special attack, overhead icon. */
+    final Track you = new Track(7);
+    /** Pose, x, height, y, orientation of each piece of the scene that does not move. */
+    final List<int[]> scene = new ArrayList<>();
+    private final List<Object[]> worn = new ArrayList<>(), bag = new ArrayList<>(), prayers = new ArrayList<>();
+    private final Map<Integer, List<Integer>> byShape = new HashMap<>();
+    private int corners;
+    int killedAt = -1, end;
+
+    /** The number of this pose, or -1 when the clip is full. The same shape is stored once. */
+    int pose(Mesh mesh, short[] points) {
+        if (mesh.corners <= 0 || mesh.corners > MAX_CORNERS || points.length != mesh.corners * 3) return -1;
+        int meshId = -1, meshHash = 31 * Arrays.hashCode(mesh.faces) + Arrays.hashCode(mesh.colors);
+        List<Integer> alike = byShape.computeIfAbsent(meshHash, key -> new ArrayList<>());
+        for (int id : alike) {
+            Mesh known = meshes.get(id);
+            if (known.corners == mesh.corners && Arrays.equals(known.faces, mesh.faces)
+                    && Arrays.equals(known.colors, mesh.colors) && Arrays.equals(known.alpha, mesh.alpha)) meshId = id;
+        }
+        if (meshId >= 0) {
+            for (int id = 0; id < poses.size(); id++)
+                if (poseMesh.get(id) == meshId && Arrays.equals(poses.get(id), points)) return id;
+        }
+        if (poses.size() >= MAX_POSES || corners + mesh.corners > MAX_TOTAL_CORNERS) return -1;
+        if (meshId < 0) {
+            if (meshes.size() >= MAX_MESHES) return -1;
+            meshId = meshes.size();
+            meshes.add(mesh);
+            alike.add(meshId);
+            mesh.firstPose = poses.size();
+        }
+        corners += mesh.corners;
+        poses.add(points);
+        poseMesh.add(meshId);
+        return poses.size() - 1;
+    }
+
+    void worn(int time, List<Integer> items) { change(worn, time, items); }
+    void bag(int time, List<Integer> items) { change(bag, time, items); }
+    void prayers(int time, List<String> names) { change(prayers, time, names); }
+
+    private static void change(List<Object[]> track, int time, List<?> value) {
+        if (track.isEmpty() || !track.get(track.size() - 1)[1].equals(value))
+            track.add(new Object[]{time, List.copyOf(value)});
+    }
+
+    private static List<Object[]> from(List<Object[]> track, int start) {
+        List<Object[]> result = new ArrayList<>();
+        for (Object[] row : track) {
+            int time = (int) row[0];
+            if (time <= start) result.clear();
+            result.add(new Object[]{Math.max(0, time - start), row[1]});
+        }
+        return result;
+    }
+
+    byte[] encode(com.google.gson.Gson gson) throws IOException {
+        int start = Math.max(0, end - MAX_CYCLES);
+        // Actors that were gone before the kept part begins have no place in it.
+        int[] actorIds = new int[actors.size()];
+        List<Map<String, Object>> cast = new ArrayList<>();
+        for (int i = 0; i < actors.size(); i++) {
+            Actor actor = actors.get(i);
+            actorIds[i] = -1;
+            if (actor.to < start || actor.move.used == 0 || actor.pose.used == 0) continue;
+            actorIds[i] = cast.size();
+            Map<String, Object> row = new HashMap<>();
+            row.put("kind", actor.boss ? "boss" : actor.kind);
+            row.put("npc", actor.npc);
+            row.put("size", actor.size);
+            row.put("name", actor.name);
+            row.put("from", Math.max(0, actor.from - start));
+            row.put("to", actor.to - start);
+            row.put("move", actor.move.from(start));
+            row.put("pose", actor.pose.from(start));
+            row.put("health", actor.health.from(start));
+            cast.add(row);
+        }
+        List<int[]> kept = new ArrayList<>();
+        for (int[] hit : hits)
+            if (hit[0] >= start && actorIds[hit[1]] >= 0) kept.add(new int[]{hit[0] - start, actorIds[hit[1]], hit[2], hit[3]});
+        List<int[]> shapes = new ArrayList<>();
+        for (Mesh mesh : meshes) shapes.add(new int[]{mesh.corners, mesh.faces.length / 3, mesh.alpha == null ? 0 : 1});
+
+        Map<String, Object> header = new HashMap<>();
+        header.put("length", end - start);
+        header.put("kill", killedAt - start);
+        header.put("meshes", shapes);
+        header.put("poses", poseMesh);
+        header.put("actors", cast);
+        header.put("hits", kept);
+        header.put("you", you.from(start));
+        header.put("worn", from(worn, start));
+        header.put("bag", from(bag, start));
+        header.put("prayers", from(prayers, start));
+        header.put("scene", scene);
+        byte[] json = gson.toJson(header).getBytes(StandardCharsets.UTF_8);
+
+        var bytes = new ByteArrayOutputStream(1 << 20);
+        try (OutputStream out = new GZIPOutputStream(bytes, 1 << 16)) {
+            out.write("SKC1".getBytes(StandardCharsets.US_ASCII));
+            out.write(new byte[]{(byte) json.length, (byte) (json.length >> 8), (byte) (json.length >> 16), (byte) (json.length >> 24)});
+            out.write(json);
+            for (Mesh mesh : meshes) {
+                out.write(shorts(mesh.faces));
+                out.write(shorts(mesh.colors));
+            }
+            for (int id = 0; id < poses.size(); id++) {
+                short[] points = poses.get(id), first = poses.get(meshes.get(poseMesh.get(id)).firstPose);
+                int[] change = new int[points.length];
+                // Most corners barely move between poses, so the difference with the first compresses far better.
+                for (int i = 0; i < points.length; i++) change[i] = points == first ? points[i] : points[i] - first[i];
+                out.write(shorts(change));
+            }
+            for (Mesh mesh : meshes) if (mesh.alpha != null) out.write(mesh.alpha);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static byte[] shorts(int[] values) {
+        byte[] result = new byte[values.length * 2];
+        for (int i = 0; i < values.length; i++) {
+            result[i * 2] = (byte) values[i];
+            result[i * 2 + 1] = (byte) (values[i] >> 8);
+        }
+        return result;
+    }
+}
