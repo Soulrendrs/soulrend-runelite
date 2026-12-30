@@ -119,6 +119,7 @@ public class SoulrendPlugin extends Plugin {
 	PendingSubmissionStore pendingSubmissionStore;
 	final BingoCompletionMonitor bingoCompletions = new BingoCompletionMonitor(this);
 	final BingoStartReminder bingoStartReminder = new BingoStartReminder();
+	final EventStartAnnouncer eventStarts = new EventStartAnnouncer(this);
 	final AutomaticEvidence automaticEvidence = new AutomaticEvidence(this);
 	final ProofKillcams proofKillcams = new ProofKillcams(automaticEvidence::sendKillcam, this::submit);
 	private boolean filmProofs; // Checked once per game tick.
@@ -587,6 +588,7 @@ public class SoulrendPlugin extends Plugin {
 		proofKillcams.stop();
 		npcKillEvidenceSignals.clear();
 		npcItemEvidenceSignals.clear();
+		eventStarts.stop();
 		sessionGains.reset();
 		overlayManager.remove(clogBanner);
         if (budgetValueOverlay != null) {
@@ -752,7 +754,8 @@ public class SoulrendPlugin extends Plugin {
 		return delegate;
 	}
 
-	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES, "screenshotsOnByDefault");
+	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES, "screenshotsOnByDefault",
+			EventStartAnnouncer.MEMORY_KEY);
 	// Per-RSN state keys are stored as "<prefix>:<rsn>".
 	static final List<String> INTERNAL_STATE_PREFIXES = List.of(
 			"vestigeRolls:", "pbSyncState:", "pbImportedFromRuneLite:");
@@ -810,7 +813,7 @@ public class SoulrendPlugin extends Plugin {
 		if ("trackerOnePanel".equals(key)) tileTracker.setOnePanel(config.trackerOnePanel());
 		// Setting the Account Token is a deliberate one-shot edit — a paste, or the
 		// sign-in flow storing the token — not the rapid churn the debounce exists to coalesce.
-		// Waiting on it left the sidebar looking dead for up to POLL_INTERVAL_MS (15s): the token
+		// Waiting on it left the sidebar looking dead for up to its next timer tick: the token
 		// was live, the cache filled ~1s later, but the panel only repaints on its own timer. Fetch
 		// now and poke the panel when it lands.
 		if ("playerToken".equals(key)) refreshNowAndRepaint();
@@ -1733,6 +1736,11 @@ public class SoulrendPlugin extends Plugin {
                 panel.queueScopedBingoRefresh(token, character);
         });
     }
+
+	/** An event of this character just opened: whatever shows events looks again now. Worker thread. */
+	void eventStarted(String token, String character) {
+		requestSidebarProgressRefresh(token, character);
+	}
 
 	void onPush(JsonObject m) {
         if (BingoApiClient.productionMode()) {

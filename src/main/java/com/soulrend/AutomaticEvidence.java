@@ -193,9 +193,10 @@ final class AutomaticEvidence {
             if (response == null || response.events == null) return;
             events = response.events;
             plugin.bingoStartReminder.showDue(plugin, events, token, character);
+            plugin.eventStarts.observe(response, token, character);
             if (plugin.bingoCompletions.enabled()) {
                 plugin.bingoCompletions.poll(events, token, session, character);
-                plugin.bingoCompletions.announceSchedule(response, session, character);
+                plugin.bingoCompletions.announceEnds(response, session, character);
             }
             if (!sameConsent(session, character, consent, generation)) {
                 clear();

@@ -54,8 +54,8 @@ final class BingoCompletionMonitor {
     private final SoulrendPlugin plugin;
     private final Map<Integer, Board> boards = new HashMap<>();
     private final Map<Integer, Set<Integer>> uploadedCompletions = new HashMap<>();
-    /** Starts and ends already announced. Kept across logouts: players log out around the start. */
-    private final Set<String> announcedSchedule = new HashSet<>();
+    /** Ends already announced. Kept across logouts. */
+    private final Set<String> announcedEnds = new HashSet<>();
     private Scope scope;
 
     BingoCompletionMonitor(SoulrendPlugin plugin) {
@@ -289,34 +289,28 @@ final class BingoCompletionMonitor {
         return added;
     }
 
-    /** The server only flags recent starts and ends, so each needs announcing once. */
-    synchronized boolean claimSchedule(EventSummary event, String character, String moment) {
+    /** The server flags recent ends for a few minutes, so each needs announcing once. */
+    synchronized boolean claimEnd(EventSummary event, String character) {
         return event != null && event.id > 0 && event.name != null && !event.name.isBlank()
             && event.characters != null && event.characters.stream().anyMatch(name -> Rsn.same(character, name))
-            && announcedSchedule.add(character.toLowerCase(Locale.ROOT) + ":" + event.id + ":" + moment);
+            && announcedEnds.add(character.toLowerCase(Locale.ROOT) + ":" + event.id);
     }
 
-    void announceSchedule(BingoApiClient.EventList list, String session, String character) {
+    /** Starts are {@link EventStartAnnouncer}'s, for every event type. */
+    void announceEnds(BingoApiClient.EventList list, String session, String character) {
+        if (list.recently_ended == null) return;
         plugin.clientThread.invokeLater(() -> {
             if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())
                 || !plugin.config.teamCompletionBanner()) return;
-            for (var event : list.events)
-                if (event != null && event.just_started && claimSchedule(event, character, "started"))
-                    showSchedule(event, ":started", "Good luck!", " has started. Good luck!",
-                        BannerSoundService.BingoCue.BINGO_START);
-            if (list.recently_ended != null) for (var event : list.recently_ended)
-                if (claimSchedule(event, character, "ended"))
-                    showSchedule(event, ":ended", "See the results on the website", " has ended.",
-                        BannerSoundService.BingoCue.BINGO_END);
+            for (var event : list.recently_ended) {
+                if (!claimEnd(event, character)) continue;
+                // Not an "<event>:" key: closing the board must not take this card away.
+                plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card("schedule:" + event.id + ":ended",
+                    event.name, event.team, "See the results on the website", false,
+                    () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.BINGO_END), 0, null, null));
+                plugin.sendChatMessage(ChatPalette.Tone.DONE, event.name + " has ended.");
+            }
         });
-    }
-
-    private void showSchedule(EventSummary event, String moment, String detail, String chat,
-                              BannerSoundService.BingoCue cue) {
-        // Not an "<event>:" key: closing the board must not take this card away.
-        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card("schedule:" + event.id + moment,
-            event.name, event.team, detail, false, () -> plugin.bannerSound.playBingoCue(cue), 0, null, null));
-        plugin.sendChatMessage(ChatPalette.Tone.DONE, event.name + chat);
     }
 
     private int pollCursor;

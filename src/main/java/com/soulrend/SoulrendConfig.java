@@ -193,8 +193,12 @@ public interface SoulrendConfig extends Config {
 		position = 15, section = "bingoSection")
 	default boolean bonusUnlockSound() { return true; }
 
-	@ConfigItem(keyName = "bingoStartEndSound", name = "Bingo start and end sounds",
-		description = "Play a sound when your bingo starts and when it ends.",
+	@ConfigItem(keyName = "eventStartPopup", name = "Event start popups",
+		description = "Show a popup when an event you're signed up for starts. Works for every kind of event.", position = 1)
+	default boolean eventStartPopup() { return true; }
+
+	@ConfigItem(keyName = "bingoStartEndSound", name = "Event start and end sounds",
+		description = "Play a sound with the popup when your event starts, and when your bingo ends.",
 		position = 15, section = "bingoSection")
 	default boolean bingoStartEndSound() { return true; }
 

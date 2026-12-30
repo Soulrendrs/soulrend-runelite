@@ -40,9 +40,10 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     private final PlayerExperience profile;
     private final CompanionPanel panel;
     private final VisualComponents visuals;
+    private final LobbyView lobbyView;
     private CompanionCatalogResponse current;
     private Instant lastSync;
-    private long nextRead;
+    private long nextRead, readStarted;
     private boolean reading, readAgain, closed;
     private int unread;
 
@@ -75,8 +76,14 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             activity, profileView(), () -> refresh(true),
             this::toggleInbox, this::settings, this::accountMenu, theme, motion, reducedMotion);
         panel.stateAction(CompanionPanel.State.INCOMPATIBLE, "Open bingo board", () -> openPage(Page.BOARD, 0));
-        panel.stateAction(CompanionPanel.State.READY, "Open Soulrend website", () -> LinkBrowser.browse(BingoApiClient.site() + "/"));
-        panel.updateAccount(character, null, null, "Checking connection", 0);
+        panel.stateAction(CompanionPanel.State.READY, "Open Soulrend website", owner::openWebsite);
+        panel.stateAction(CompanionPanel.State.UNLINKED, "Open Soulrend website", owner::openWebsite);
+        panel.stateAction(CompanionPanel.State.EXPIRED, "Connect again", owner::reconnect);
+        for (CompanionPanel.State failed : List.of(CompanionPanel.State.OFFLINE, CompanionPanel.State.MALFORMED))
+            panel.stateAction(failed, "Try again", () -> refresh(true));
+        lobbyView = lobby ? new LobbyView(owner, visuals) : null;
+        if (lobby) panel.showLobby(lobbyView);
+        else panel.updateAccount(character, null, null, "Checking connection", 0);
     }
 
     private <T extends Enum<T>> T preference(Class<T> type, String key, T fallback) {
@@ -87,12 +94,20 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
 
     JComponent component() { return panel; }
 
-    void showLobby(JComponent signIn) { panel.showLobby(signIn); }
+    void renderLobby(LobbyView.State state, String note, String code) {
+        boolean signedIn = !api.needsSignIn();
+        panel.lobbyAccount(signedIn);
+        if (signedIn) panel.updateAccount(character == null ? "Not in the game" : character, null, owner.connectedWebsiteUser,
+            state == LobbyView.State.UNREACHABLE ? "Trying again" : state == LobbyView.State.PAUSED ? "Paused" : "Connected", unread);
+        lobbyView.show(state, note, code);
+    }
 
-    boolean boardShown() { return lobby || page == Page.BOARD; }
+    void signInExpiresIn(long seconds) { if (lobbyView != null) lobbyView.expiresIn(seconds); }
+
+    boolean boardShown() { return page == Page.BOARD; }
 
     private void openPage(Page next, int eventId) {
-        if (!valid() || lobby) return;
+        if (!valid() || lobby && next != Page.INBOX) return;
         page = next;
         panel.showPage(owner.companionPage(next == Page.INBOX, eventId), () -> {
             page = Page.NONE;
@@ -103,9 +118,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
 
     private void toggleInbox() {
         if (!valid()) return;
-        if (lobby) owner.selectTab(owner.tab == SoulrendSidebarPanel.Tab.NOTIFICATIONS
-            ? SoulrendSidebarPanel.Tab.CLAN : SoulrendSidebarPanel.Tab.NOTIFICATIONS);
-        else if (page == Page.INBOX) panel.closePage();
+        if (page == Page.INBOX) panel.closePage();
         else openPage(Page.INBOX, 0);
     }
 
@@ -174,9 +187,16 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         if (!valid()) return;
         if (boardShown()) { owner.readBingos(manual); return; }
         if (manual && page == Page.INBOX) owner.notificationPanel.refresh(true);
+        if (lobby) {
+            if (manual) owner.nextSessionProbeAt = 0;
+            owner.refreshLobby();
+            owner.refreshDeviceSessionIfDue();
+            return;
+        }
         if (reading) { if (manual) readAgain = true; return; }
         if (!manual && System.currentTimeMillis() < nextRead) return;
         reading = true;
+        readStarted = System.currentTimeMillis();
         long ticket = catalog.beginRefresh();
         try {
             owner.interactive().execute(() -> {
@@ -205,8 +225,11 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             current = CompanionCatalogResponse.failure(CompanionCatalogResponse.State.MALFORMED);
         if (current.state != CompanionCatalogResponse.State.READY) catalog.invalidate();
         else lastSync = Instant.now();
-        nextRead = System.currentTimeMillis() + (current.state == CompanionCatalogResponse.State.READY
-            ? 30_000L : 60_000L);
+        // Counted from the start of a healthy read, so a slow answer does not cost a whole extra tick.
+        nextRead = current.state == CompanionCatalogResponse.State.READY
+            ? readStarted + (owner.data.liveBingoUpdates() ? SoulrendSidebarPanel.LIVE_READ_INTERVAL_MS
+                : SoulrendSidebarPanel.LIST_READ_INTERVAL_MS)
+            : System.currentTimeMillis() + 60_000L;
         CompanionPanel.State state = CompanionPanel.State.valueOf(current.state.name());
         panel.updateAccount(character, null, current.username, connectionLabel(), unread);
         panel.showSnapshot(state, current.events);
@@ -251,6 +274,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     void notificationCount(int count) {
         unread = Math.max(0, count);
         if (!valid()) return;
+        if (lobby) { owner.refreshLobby(); return; }
         panel.updateAccount(character, null, current == null ? null : current.username,
             connectionLabel(), unread);
     }

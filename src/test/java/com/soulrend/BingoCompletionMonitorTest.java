@@ -245,19 +245,18 @@ public class BingoCompletionMonitorTest {
         assertTrue(monitor.observeLines(5, feed).isEmpty());
     }
 
-    @Test public void startAndEndAreAnnouncedOncePerCharacterEvenAfterLogout() {
+    @Test public void anEndIsAnnouncedOncePerCharacterEvenAfterLogout() {
         var monitor = new BingoCompletionMonitor(null);
         var event = new BingoApiClient.EventSummary();
         event.id = 5;
         event.name = "Winter bingo";
         event.characters = List.of("Main", "Alt");
-        assertFalse(monitor.claimSchedule(event, "Stranger", "started"));
+        assertFalse(monitor.claimEnd(event, "Stranger"));
         monitor.useScope("session", "Main");
-        assertTrue(monitor.claimSchedule(event, "Main", "started"));
+        assertTrue(monitor.claimEnd(event, "Main"));
         monitor.clear();
-        assertFalse(monitor.claimSchedule(event, "Main", "started"));
-        assertTrue(monitor.claimSchedule(event, "Main", "ended"));
-        assertTrue(monitor.claimSchedule(event, "Alt", "started"));
+        assertFalse(monitor.claimEnd(event, "Main"));
+        assertTrue(monitor.claimEnd(event, "Alt"));
     }
 
     @Test public void onlySpecialTilesHaveAnUnlockSound() {

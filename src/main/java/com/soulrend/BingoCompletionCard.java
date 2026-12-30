@@ -31,7 +31,7 @@ final class BingoCompletionCard {
 
     static String heading(BingoBannerQueue.Card card) {
         return card.teamFinished() ? "TEAM BINGO COMPLETE!" : card.unlocked() ? unlockHeading(card.stage)
-            : card.line() ? "LINE COMPLETE!" : card.started() ? "THE BINGO HAS STARTED!" : card.ended() ? "THE BINGO HAS ENDED"
+            : card.line() ? "LINE COMPLETE!" : card.started() ? "THE EVENT HAS STARTED!" : card.ended() ? "THE BINGO HAS ENDED"
             : card.evidence ? "Evidence captured" : card.completed ? "BINGOOOOO!"
             : card.self ? "Objective progress" : "Teammate progress";
     }
@@ -93,7 +93,7 @@ final class BingoCompletionCard {
 
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
             g.setFont(FontManager.getRunescapeSmallFont());
-            line(g, "SOULREND BINGO", 67, 9, WIDTH - 83, accent);
+            line(g, card.source.toUpperCase(Locale.ROOT), 67, 9, WIDTH - 83, accent);
             g.setFont(FontManager.getRunescapeBoldFont());
             line(g, heading(card), 67, 23, WIDTH - 83, card.completed || card.milestone() ? accent : PARCHMENT);
             String gain = !card.completed && !card.evidence && card.quantity > 0
