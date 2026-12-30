@@ -59,6 +59,7 @@ final class HuntClient implements HuntGame.Reports {
 	/** Read by the panel and overlay from other threads. */
 	private volatile HuntRound round;
 	private volatile String place = "", notice = "";
+	private volatile HuntNews news;
 
 	// Waiting to be sent. The server accepts every one of these twice without counting it twice.
 	private final Set<Long> finds = new LinkedHashSet<>();
@@ -87,6 +88,8 @@ final class HuntClient implements HuntGame.Reports {
 	String place() { return place; }
 	/** Why the last report was refused, or "". */
 	String notice() { return notice; }
+	/** The last thing that happened in this round, or null. */
+	HuntNews news() { return news; }
 	HuntGame game() { return round == null ? null : game; }
 
 	// Game events ---------------------------------------------------------------
@@ -128,6 +131,7 @@ final class HuntClient implements HuntGame.Reports {
 	@Override public void reportMiss() {
 		if (round == null || !round.mayFind()) return;
 		misses++;
+		news = HuntNews.wrongGuess(round);
 		work();
 	}
 
@@ -239,6 +243,10 @@ final class HuntClient implements HuntGame.Reports {
 			state = null;
 			misses = missesSent = 0;
 			notice = place = "";
+			news = null;
+		} else {
+			HuntNews happened = HuntNews.between(before, next);
+			if (happened != null) news = happened;
 		}
 		if (next != null && next.me != null) {
 			missesSent = Math.max(missesSent, next.me.wrong_guesses);

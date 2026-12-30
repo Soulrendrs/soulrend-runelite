@@ -338,3 +338,14 @@ Owner decision: connecting asks nothing, and **Send bingo screenshots** (`automa
 - Everything on top of it (second screenshot, live XP/KC preview, likely duplicates, killcam) stays off by default with its own warning. Lower the Better still asks before each attempt.
 - `EvidenceConsent` no longer holds an answer. Its marker ties queued screenshots to the connection and to the last time the setting was switched off.
 - Someone who chose **Disable screenshots** on their current connection stays off. Any other saved "off" came from never answering or from signing out, and is switched on once (`migrateSettings`).
+
+## Ten ideas for the best plugin (2026-12-30)
+
+Checked against Jagex's third-party client guidelines and RuneLite's rejected features, Plugin Hub review page and template rules. This is our own reading; only the Hub review gives RuneLite's answer.
+
+- **Board on screen, welcome back, Calm / Normal / Party, 3-2-1 and "Found!"**: show the player's own event. Nothing about a fight or an opponent.
+- **Glow on needed items**: like RuneLite's Ground Items and inventory tags. The item ids come from the website's own boards, never typed in by a player. Off in the Wilderness and on PvP worlds, and never on another player's drop.
+- **Quiet during fights**: only knows that a hit landed on or by the player. The ten seconds and the five-minute limit are fixed, so the end of the wait says nothing about a boss's phases.
+- **Fireworks**: drawn on top, around the player's own character only, never during a fight. No game models or animations change.
+- **Cheers**: sent only by a click, always the word "gz", only to a teammate who finished a tile. The website picks the receiver. Nothing is typed into the game's chat. The click sends the tile id (`POST events/<id>/cheer`); the receiver sees the sender's character name.
+- **Not built: team colours next to names in chat.** Jagex allows it, but every plugin would need a list of other players' names and teams from our website. RuneLite's template says not to expose player information over HTTP and not to collect data about other players' names. `ChatFlairNoMessageEditTest` also keeps this plugin from editing chat messages. Ask RuneLite before building it.
