@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compose the bundled 8-bit bingo sounds. Original work: no recordings or samples are used.
+"""Compose the bundled 8-bit event sounds. Original work: no recordings or samples are used.
 
 Usage (needs numpy):
     python3 scripts/make_bingo_sounds.py [output directory]
@@ -90,6 +90,52 @@ SCORES = {
     # A quick sweep along the line with two bright hits.
     "line-complete": run(0, .045, [69, 73, 76, 81, 85], .042, .6) + [
         ("lead", .25, 88, .07, .65), ("lead", .34, 93, .5, .65), ("lead", .34, 85, .5, .35), ("bass", .25, 57, .5, .34)],
+
+    # Lower the Better. Start and stop mirror each other: two knocks, then up or down.
+    "attempt-start": [("lead", 0, 69, .07, .55), ("lead", .12, 69, .07, .6), ("lead", .24, 76, .28, .65),
+        ("bass", 0, 57, .2, .2), ("bass", .24, 57, .28, .22)],
+    "attempt-stopped": [("lead", 0, 76, .07, .6), ("lead", .12, 76, .07, .6), ("lead", .24, 69, .34, .62),
+        ("bass", 0, 57, .2, .2), ("bass", .24, 45, .34, .2)],
+    "kill-counted": run(0, .06, [74, 78, 81, 78], .05, .6) + [("lead", .25, 86, .3, .65), ("bass", .25, 50, .3, .34)],
+    "personal-best": run(0, .06, [74, 78, 81, 86], .055, .6) + [
+        ("lead", .3, 83, .08, .6), ("lead", .4, 85, .08, .6), ("lead", .52, 86, .6, .6), ("lead", .52, 81, .6, .4),
+        ("bass", 0, 50, .26, .34), ("bass", .3, 57, .18, .34), ("bass", .52, 50, .6, .36)]
+        + shimmer(.58, [86, 90, 93], 8),
+    # Three steps up, each higher than the last, then the crown.
+    "event-record": [("lead", t, n, d, .6) for t, n, d in (
+        (0, 69, .09), (.11, 74, .09), (.22, 78, .16), (.42, 71, .09), (.53, 76, .09), (.64, 79, .16),
+        (.84, 76, .09), (.95, 81, .09), (1.06, 85, .16), (1.28, 86, .95))] + [
+        ("lead", 1.28, 81, .95, .4), ("lead", 1.28, 78, .95, .3), ("bass", 0, 50, .36, .36),
+        ("bass", .42, 52, .36, .36), ("bass", .84, 45, .38, .38), ("bass", 1.28, 50, .95, .38)]
+        + shimmer(1.36, [86, 90, 93, 98], 13),
+    "time-nearly-up": [("lead", i * .19, 86 if i % 2 == 0 else 81, .05, .55) for i in range(4)] + [
+        ("lead", .76, 86, .3, .6), ("lead", .76, 82, .3, .35), ("bass", .76, 55, .3, .34)],
+
+    # Hide & Seek and Prop Hunt. The tick and the start are the two halves of the event start.
+    "countdown-tick": [("lead", 0, 76, .09, .6)],
+    "round-start": [("lead", 0, 81, .1, .65), ("lead", .12, 85, .1, .65), ("lead", .24, 88, .6, .65),
+        ("lead", .24, 85, .6, .35), ("bass", 0, 45, .2, .4), ("bass", .24, 57, .6, .38)]
+        + shimmer(.28, [81, 85, 88, 93], 8),
+    "found": [("lead", 0, 85, .06, .6), ("lead", .08, 81, .06, .6), ("lead", .18, 90, .32, .65),
+        ("lead", .18, 85, .32, .4), ("bass", .18, 54, .32, .34)],
+    # A small tumble down, more cheeky than sad.
+    "you-were-found": run(0, .1, [76, 75, 74, 73], .085, .6) + [
+        ("lead", .42, 69, .1, .55), ("lead", .56, 64, .4, .55), ("bass", 0, 57, .36, .34), ("bass", .56, 45, .4, .4)],
+    "wrong-guess": [("lead", 0, 70, .09, .6), ("lead", .13, 64, .2, .6), ("bass", 0, 58, .09, .16), ("bass", .13, 52, .2, .16)],
+    # A heartbeat under a rising question.
+    "last-hider": [("bass", t, 45, .1, .38) for t in (0, .15, .5, .65)] + [
+        ("lead", 0, 69, .09, .5), ("lead", .15, 72, .09, .5), ("lead", .5, 75, .09, .55), ("lead", .65, 81, .5, .65)],
+    "round-over": run(0, .13, [85, 83, 81, 76], .11, .6) + [
+        ("lead", .54, 81, .65, .6), ("lead", .54, 73, .65, .35), ("bass", 0, 50, .48, .36), ("bass", .54, 57, .65, .38)],
+
+    # Small extras.
+    "welcome-back": run(0, .17, [69, 76, 73], .15, .5) + [
+        ("lead", .51, 81, .55, .55), ("lead", .51, 76, .55, .35), ("bass", 0, 57, .46, .34), ("bass", .51, 50, .3, .34),
+        ("bass", .82, 57, .3, .34)],
+    "cheer": run(0, .055, [81, 85, 88], .05, .6) + run(.2, .055, [85, 88], .05, .6) + [
+        ("lead", .31, 93, .24, .6), ("lead", .31, 88, .24, .4)],
+    "needed-item": run(0, .05, [81, 85, 88], .045, .5) + [("lead", .15, 93, .12, .5), ("lead", .29, 90, .32, .5),
+        ("lead", .29, 81, .32, .4)],
 }
 
 
