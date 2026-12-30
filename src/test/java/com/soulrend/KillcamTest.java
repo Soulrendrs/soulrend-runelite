@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import java.util.zip.GZIPInputStream;
 import net.runelite.api.Actor;
 import net.runelite.api.Client;
+import net.runelite.api.GraphicsObject;
 import net.runelite.api.Hitsplat;
 import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Item;
@@ -27,6 +28,8 @@ import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.Projectile;
 import net.runelite.api.Scene;
+import net.runelite.api.Texture;
+import net.runelite.api.TextureProvider;
 import net.runelite.api.Tile;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
@@ -49,6 +52,9 @@ public class KillcamTest {
     private Actor myTarget, bossTarget;
     private int myAnimation = -1;
     private boolean modelsBroken;
+    private boolean textured;
+    private short prayer = -1;
+    private final List<GraphicsObject> effects = new ArrayList<>();
     private final List<NPC> npcs = new ArrayList<>();
     private final List<Projectile> shots = new ArrayList<>();
     private WorldView view;
@@ -85,12 +91,20 @@ public class KillcamTest {
         answers.put("getAnimation", () -> type == Player.class ? myAnimation : -1);
         answers.put("getCombatLevel", () -> 100);
         answers.put("getGraphic", () -> -1);
+        answers.put("getOverheadArchiveIds", () -> new int[]{440});
+        answers.put("getOverheadSpriteIds", () -> new short[]{prayer});
         answers.put("getHealthRatio", () -> -1);
         answers.put("getModel", () -> {
             if (modelsBroken) throw new IllegalStateException("No model");
-            return triangle(id + 100);
+            return textured && id == BOSS ? texturedTriangle() : triangle(id + 100);
         });
         return fake(type, answers);
+    }
+
+    private static Model texturedTriangle() {
+        Model plain = triangle(60);
+        return (Model) Proxy.newProxyInstance(Model.class.getClassLoader(), new Class<?>[]{Model.class}, (self, method, args) ->
+            method.getName().equals("getFaceTextures") ? new short[]{0} : method.invoke(plain, args));
     }
 
     private static Model triangle(int color) {
@@ -108,17 +122,24 @@ public class KillcamTest {
         return fake(Model.class, answers);
     }
 
+    /** The boss of this test wears the game's texture 0, a red one that flows upwards. */
+    private final TextureProvider textures = fake(TextureProvider.class, Map.of(
+        "load", () -> { int[] red = new int[128 * 128]; Arrays.fill(red, 0xFF0000); red[0] = 0; return red; },
+        "getTextures", () -> new Texture[]{fake(Texture.class, Map.of("getAnimationDirection", () -> 1, "getAnimationSpeed", () -> 2))}));
+
     private Client client() {
         view = fake(WorldView.class, Map.of(
             "npcs", () -> fake(IndexedObjectSet.class, Map.of("iterator", npcs::iterator)),
             "getScene", () -> fake(Scene.class, Map.of("getTiles", () -> new Tile[4][104][104])),
-            "getTileHeights", () -> new int[4][105][105]));
+            "getTileHeights", () -> new int[4][105][105],
+            "getGraphicsObjects", () -> fake(net.runelite.api.Deque.class, Map.of("iterator", effects::iterator))));
         Map<String, Supplier<Object>> answers = new HashMap<>();
         answers.put("getLocalPlayer", () -> me);
         answers.put("getTopLevelWorldView", () -> view);
         answers.put("getGameCycle", () -> cycle);
         answers.put("getTickCount", () -> tick);
         answers.put("getProjectiles", () -> fake(net.runelite.api.Deque.class, Map.of("iterator", shots::iterator)));
+        answers.put("getTextureProvider", () -> textures);
         answers.put("getItemContainer", () -> fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(385, 1)})));
         return fake(Client.class, answers);
     }
@@ -151,6 +172,13 @@ public class KillcamTest {
         }
         for (var pose : header.getAsJsonArray("poses"))
             size += header.getAsJsonArray("meshes").get(pose.getAsInt()).getAsJsonArray().get(0).getAsInt() * 6;
+        if (header.has("pictures")) {
+            for (var picture : header.getAsJsonArray("pictures")) {
+                int side = picture.getAsJsonArray().get(0).getAsInt();
+                size += side * side * 2;
+            }
+            for (var painted : header.getAsJsonArray("painted")) size += painted.getAsJsonArray().get(1).getAsInt() * 16;
+        }
         assertEquals("shapes", size, data.remaining());
         return header;
     }
@@ -258,6 +286,52 @@ public class KillcamTest {
         assertTrue(film.get("kill").getAsInt() - last < 10);
     }
 
+    private GraphicsObject effect(int x, int start) {
+        return fake(GraphicsObject.class, Map.of("getLocation", () -> new LocalPoint(x, 6400, -1), "getStartCycle", () -> start,
+            "getAnimationFrame", () -> cycle % 2, "getModel", () -> triangle(cycle % 2 + 300)));
+    }
+
+    @Test
+    public void filmsEffectsOnTheGroundAndThePrayerAboveTheBoss() throws Exception {
+        var recorder = new KillcamRecorder(new int[]{BOSS});
+        npcs.add(boss);
+        myTarget = boss;
+        film(recorder, 10);
+        effects.addAll(List.of(effect(6500, 0), effect(6400 + 128 * 20, 0), effect(6500, Integer.MAX_VALUE))); // Near, far away and not there yet.
+        prayer = 2;
+        film(recorder, 10);
+        prayer = -1;
+        film(recorder, 10);
+        recorder.died(boss, cycle);
+        KillcamClip clip = recorder.take();
+        JsonObject film = header(clip.encode(new Gson()));
+        assertEquals(List.of("player", "boss", "shot"), kinds(film));
+        assertEquals("[10,2,20,-1]", film.getAsJsonArray("actors").get(1).getAsJsonObject().get("over").toString());
+        assertFalse(film.getAsJsonArray("actors").get(0).getAsJsonObject().has("over"));
+        assertTrue("it moves", film.getAsJsonArray("actors").get(2).getAsJsonObject().getAsJsonArray("pose").size() >= 40);
+        JsonObject plain = header(clip.encode(new Gson(), false));
+        assertFalse(plain.getAsJsonArray("actors").get(1).getAsJsonObject().has("over"));
+        assertFalse(plain.has("pictures") || plain.has("painted"));
+    }
+
+    @Test
+    public void aTexturedFaceKeepsItsPicture() throws Exception {
+        var recorder = new KillcamRecorder(new int[]{BOSS});
+        npcs.add(boss);
+        myTarget = boss;
+        textured = true;
+        film(recorder, 10);
+        recorder.died(boss, cycle);
+        KillcamClip clip = recorder.take();
+        JsonObject film = header(clip.encode(new Gson()));
+        assertEquals("[[128,0,-2]]", film.get("pictures").toString());
+        assertEquals(0, clip.pictures.get(0).pixels[0]);
+        assertEquals((short) (0x8000 | 31 << 10), clip.pictures.get(0).pixels[1]);
+        KillcamClip.Mesh mesh = clip.meshes.get(film.getAsJsonArray("painted").get(0).getAsJsonArray().get(0).getAsInt());
+        assertArrayEquals("the picture lies over the face", new short[]{0, 0, 1024, 0, 0, 1024}, mesh.spots);
+        assertEquals(new Gson().toJsonTree(clip.meshes.size()), new Gson().toJsonTree(header(clip.encode(new Gson(), false)).getAsJsonArray("meshes").size()));
+    }
+
     @Test
     public void troubleStopsTheFilmAndNothingElse() {
         var recorder = new KillcamRecorder(new int[]{BOSS});
@@ -317,6 +391,8 @@ public class KillcamTest {
     }
 
     // An attempt with a killcam -------------------------------------------------------------------------
+    private boolean oldWebsite;
+
     private List<String> attempt(boolean killcam, String wanted) throws Exception {
         String previousSite = BingoApiClient.site();
         if (!SoulrendBuild.STAGING_ONLY) BingoApiClient.useDevSite(BingoApiClient.STAGING_SITE);
@@ -333,9 +409,13 @@ public class KillcamTest {
             Buffer body = new Buffer();
             chain.request().body().writeTo(body);
             if (chain.request().url().encodedPath().equals("/api/runelite/v1/lower-the-better/attempts/7/killcam")) {
-                try { header(body.readByteArray()); }
+                boolean extras;
+                try { extras = header(body.readByteArray()).has("pictures"); }
                 catch (Exception e) { throw new AssertionError(e); }
-                sent.add("killcam");
+                sent.add(extras ? "killcam" : "plain killcam");
+                if (extras && oldWebsite)
+                    return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(400).message("Bad")
+                        .body(ResponseBody.create(MediaType.get("application/json"), "{}")).build();
             } else sent.add(new Gson().fromJson(body.readUtf8(), JsonObject.class).get("action").getAsString());
             String reply = replies.poll();
             return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(reply == null ? 500 : 200).message("OK")
@@ -370,6 +450,13 @@ public class KillcamTest {
     @Test
     public void theKillcamFollowsAnAcceptedKillThatTheWebsiteWants() throws Exception {
         assertEquals(List.of("discover", "preview", "activate", "begin", "append", "append", "kill", "killcam", "discover"), attempt(true, ",\"killcam_wanted\":true"));
+    }
+
+    @Test
+    public void aWebsiteThatDoesNotKnowTheExtrasGetsTheFilmWithoutThem() throws Exception {
+        oldWebsite = true;
+        List<String> sent = attempt(true, ",\"killcam_wanted\":true");
+        assertEquals(List.of("killcam", "plain killcam", "discover"), sent.subList(sent.size() - 3, sent.size()));
     }
 
     @Test

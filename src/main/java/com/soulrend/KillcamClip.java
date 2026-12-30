@@ -26,15 +26,36 @@ final class KillcamClip {
     static final int MAX_MESHES = 600, MAX_POSES = 1200, MAX_CORNERS = 65_535;
     /** Corners in all poses together: 12 MB before compression. */
     static final int MAX_TOTAL_CORNERS = 2_000_000;
+    static final int MAX_PICTURES = 64;
+
+    /** One of the game's textures: square, 16 bits a pixel (0 is see-through), and how far it slides each cycle. */
+    static final class Picture {
+        final int size, slideX, slideY;
+        final short[] pixels;
+
+        Picture(int size, int slideX, int slideY, short[] pixels) {
+            this.size = size;
+            this.slideX = slideX;
+            this.slideY = slideY;
+            this.pixels = pixels;
+        }
+    }
 
     static final class Mesh {
         final int corners;
         final int[] faces, colors;
         final byte[] alpha;
+        /** The picture on each face or -1, and where its three corners are in it (1024 is the whole picture); null without any. */
+        final int[] wears;
+        final short[] spots;
         int firstPose = -1;
 
         /** Three corner numbers and three HSL colours per face; alpha is null for a solid shape. */
-        Mesh(int corners, int[] faces, int[] colors, byte[] alpha) {
+        Mesh(int corners, int[] faces, int[] colors, byte[] alpha) { this(corners, faces, colors, alpha, null, null); }
+
+        Mesh(int corners, int[] faces, int[] colors, byte[] alpha, int[] wears, short[] spots) {
+            this.wears = wears;
+            this.spots = spots;
             this.corners = corners;
             this.faces = faces;
             this.colors = colors;
@@ -53,6 +74,8 @@ final class KillcamClip {
         final Track pose = new Track(2);
         /** time, hitpoints left, out of. */
         final Track health = new Track(3);
+        /** time, the prayer above a monster's head or -1. */
+        final Track over = new Track(2);
         boolean boss;
         int from, to;
 
@@ -112,6 +135,7 @@ final class KillcamClip {
     final List<Mesh> meshes = new ArrayList<>();
     final List<short[]> poses = new ArrayList<>();
     final List<Integer> poseMesh = new ArrayList<>();
+    final List<Picture> pictures = new ArrayList<>();
     final List<Actor> actors = new ArrayList<>();
     /** time, actor, amount, hitsplat type. */
     final List<int[]> hits = new ArrayList<>();
@@ -134,7 +158,8 @@ final class KillcamClip {
         for (int id : alike) {
             Mesh known = meshes.get(id);
             if (known.corners == mesh.corners && Arrays.equals(known.faces, mesh.faces)
-                    && Arrays.equals(known.colors, mesh.colors) && Arrays.equals(known.alpha, mesh.alpha)) meshId = id;
+                    && Arrays.equals(known.colors, mesh.colors) && Arrays.equals(known.alpha, mesh.alpha)
+                    && Arrays.equals(known.wears, mesh.wears)) meshId = id;
         }
         if (meshId >= 0) {
             for (int id = 0; id < poses.size(); id++)
@@ -173,7 +198,10 @@ final class KillcamClip {
         return result;
     }
 
-    byte[] encode(com.google.gson.Gson gson) throws IOException {
+    byte[] encode(com.google.gson.Gson gson) throws IOException { return encode(gson, true); }
+
+    /** Without the extras (textures and the prayers above monsters) it is a film that every website version knows. */
+    byte[] encode(com.google.gson.Gson gson, boolean extras) throws IOException {
         int start = Math.max(from, end - MAX_CYCLES);
         // Actors that were gone before the kept part begins have no place in it.
         int[] actorIds = new int[actors.size()];
@@ -193,6 +221,7 @@ final class KillcamClip {
             row.put("move", actor.move.from(start));
             row.put("pose", actor.pose.from(start));
             row.put("health", actor.health.from(start));
+            if (extras && actor.over.used > 0) row.put("over", actor.over.from(start));
             cast.add(row);
         }
         List<int[]> kept = new ArrayList<>();
@@ -213,6 +242,15 @@ final class KillcamClip {
         header.put("bag", from(bag, start));
         header.put("prayers", from(prayers, start));
         header.put("scene", scene);
+        List<int[]> painted = new ArrayList<>();
+        for (int id = 0; id < meshes.size(); id++)
+            if (meshes.get(id).wears != null)
+                painted.add(new int[]{id, (int) Arrays.stream(meshes.get(id).wears).filter(picture -> picture >= 0).count()});
+        if (extras) {
+            header.put("pictures", pictures.stream().map(picture -> new int[]{picture.size, picture.slideX, picture.slideY})
+                .collect(java.util.stream.Collectors.toList()));
+            header.put("painted", painted);
+        }
         byte[] json = gson.toJson(header).getBytes(StandardCharsets.UTF_8);
 
         var bytes = new ByteArrayOutputStream(1 << 20);
@@ -232,8 +270,34 @@ final class KillcamClip {
                 out.write(shorts(change));
             }
             for (Mesh mesh : meshes) if (mesh.alpha != null) out.write(mesh.alpha);
+            if (extras) {
+                for (Picture picture : pictures) out.write(shorts(widen(picture.pixels)));
+                for (int[] row : painted) painted(out, meshes.get(row[0]), row[1]);
+            }
         }
         return bytes.toByteArray();
+    }
+
+    /** The faces with a picture, which picture, and where their corners are in it. */
+    private static void painted(OutputStream out, Mesh mesh, int count) throws IOException {
+        int[] faces = new int[count], wears = new int[count], spots = new int[count * 6];
+        int used = 0;
+        for (int face = 0; face < mesh.wears.length; face++) {
+            if (mesh.wears[face] < 0) continue;
+            faces[used] = face;
+            wears[used] = mesh.wears[face];
+            for (int i = 0; i < 6; i++) spots[used * 6 + i] = mesh.spots[face * 6 + i];
+            used++;
+        }
+        out.write(shorts(faces));
+        out.write(shorts(wears));
+        out.write(shorts(spots));
+    }
+
+    private static int[] widen(short[] values) {
+        int[] result = new int[values.length];
+        for (int i = 0; i < values.length; i++) result[i] = values[i];
+        return result;
     }
 
     private static byte[] shorts(int[] values) {

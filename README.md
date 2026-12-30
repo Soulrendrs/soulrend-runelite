@@ -20,7 +20,7 @@ While an attempt runs, the plugin sends your inventory and worn items (item IDs 
 
 Each item costs its Grand Exchange price. An item with an ornament kit, charges or another upgrade costs its parts together. Other untradeable items cost their high alchemy value, and members items cost nothing on a free-to-play world.
 
-**Killcam** (on by default) also films the fight, from the first attack until the boss is gone, so it can be watched as a 3D replay on the website. It holds your own character, the boss and monsters fighting you, their hits and projectiles, the surroundings, and your health, prayers, gear and inventory over time. It is sent only after the kill, and only when it is your cheapest one; the website keeps no other. It never holds other players, chat, your name or map coordinates. You can watch your own right away, and everyone can once the event has ended.
+**Killcam** (on by default) also films the fight, from the first attack until the boss is gone, so it can be watched as a 3D replay on the website. It holds your own character, the boss and monsters fighting you, their hits and projectiles, effects on the ground, the surroundings (with the textures of the game), and your health, prayers, gear and inventory over time. It is sent only after the kill, and only when it is your cheapest one; the website keeps no other. It never holds other players, chat, your name or map coordinates. You can watch your own right away, and everyone can once the event has ended.
 
 ## Hide & Seek and Prop Hunt
 

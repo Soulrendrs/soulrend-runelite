@@ -740,16 +740,24 @@ public class BingoApiClient {
     /** Off the game thread: packs a filmed fight and sends it, once more if no answer came. */
     void sendKillcam(String path, String token, java.util.function.BooleanSupplier allowed, KillcamClip clip) throws IOException {
         byte[] film = clip.encode(gson);
+        boolean extras = film.length <= KillcamClip.MAX_BYTES;
+        if (!extras) film = clip.encode(gson, false);
         if (film.length > KillcamClip.MAX_BYTES) throw new IOException("Killcam too large");
-        var request = plainRequest(site() + path).header("Authorization", "Bearer " + token)
-            .post(RequestBody.create(MediaType.parse("application/octet-stream"), film));
         for (int left = 1; ; left--) {
             if (!allowed.getAsBoolean()) throw new IOException("Signed-in identity changed");
+            var request = plainRequest(site() + path).header("Authorization", "Bearer " + token)
+                .post(RequestBody.create(MediaType.parse("application/octet-stream"), film));
             int code;
             try { code = execute(readClient, request, (response, body) -> response.code()); }
             catch (IOException lost) {
                 if (left > 0) continue;
                 throw lost;
+            }
+            if (code == 400 && extras) { // An older website does not know the extras.
+                extras = false;
+                film = clip.encode(gson, false);
+                left++;
+                continue;
             }
             if (code != 201 && code != 200) throw new IOException("Killcam refused (HTTP " + code + ")");
             return;

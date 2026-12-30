@@ -11,6 +11,7 @@ import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.DecorativeObject;
 import net.runelite.api.GameObject;
+import net.runelite.api.GraphicsObject;
 import net.runelite.api.GroundObject;
 import net.runelite.api.Hitsplat;
 import net.runelite.api.ItemContainer;
@@ -23,6 +24,7 @@ import net.runelite.api.Renderable;
 import net.runelite.api.SceneTileModel;
 import net.runelite.api.SceneTilePaint;
 import net.runelite.api.Skill;
+import net.runelite.api.Texture;
 import net.runelite.api.Tile;
 import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
@@ -32,7 +34,7 @@ import net.runelite.api.gameval.VarPlayerID;
 
 /**
  * Films one boss fight for a replay on the website: the player's own character, the boss, whatever attacks
- * the player, their projectiles and hits, and the floor around them. Never another player.
+ * the player, their projectiles, hits and effects on the ground, and the floor around them. Never another player.
  *
  * <p>Belongs to no event type: give it the NPCs that count and it films from first contact. The clip runs from
  * the attack behind the first hit until the monster is gone, its death included. Game thread only, until {@link #take()} hands over the clip. The idea comes from HC Kill Cam; this is our own code.
@@ -43,6 +45,7 @@ final class KillcamRecorder {
     private static final int SWING = 150; // An attack starts at most this long before its hit lands.
     private static final int MOVE_EVERY = 5, RANGE = 14, MAX_ACTORS = 200, MAX_EXTRAS = 8, MAX_SCENE_CORNERS = 90_000;
     private static final int HIDDEN = 12345678; // The game's mark for a floor corner that is not drawn.
+    private static final int HEAD_ICONS = 440; // The game's sprites of the prayers above a head.
 
     private final Predicate<NPC> targets;
     /** Whether the place is filmed only once the film is wanted, see {@link #surroundings(Client)}. */
@@ -52,6 +55,8 @@ final class KillcamRecorder {
     private int started, contactAt, originX, originY;
     private final Map<Object, KillcamClip.Actor> cast = new IdentityHashMap<>();
     private final Map<String, Integer> poses = new HashMap<>();
+    /** The place in the clip of each game texture, -1 for one that can't be filmed. */
+    private final Map<Integer, Integer> pictures = new HashMap<>();
     private int sceneCorners;
     private boolean broken, gone;
     private NPC killed;
@@ -116,12 +121,15 @@ final class KillcamRecorder {
             follow(client, view, npc, "npc", npc.getId(), shape == null ? 1 : shape.getSize(), npc.getName(), time);
         }
         for (Projectile shot : client.getProjectiles()) if (ours(shot, me)) fly(client, view, shot, cycle, time);
+        var effects = view.getGraphicsObjects();
+        if (effects != null) for (GraphicsObject effect : effects) effect(client, view, effect, me, cycle, time);
     }
 
     private void begin(Client client, WorldView view, NPC target, int cycle) {
         clip = new KillcamClip();
         cast.clear();
         poses.clear();
+        pictures.clear();
         fights.clear();
         attacks.clear();
         theirAnimation.clear();
@@ -178,10 +186,36 @@ final class KillcamRecorder {
         String key = kind + npc + ":" + (outfit == null ? 0 : Arrays.hashCode(outfit.getEquipmentIds()))
             + ":" + animation + ":" + (animation >= 0 ? actor.getAnimationFrame() + ":" + actor.getPoseAnimation()
                 : actor.getPoseAnimation() + ":" + actor.getPoseAnimationFrame())
-            + ":" + actor.getGraphic() + ":" + (actor.getGraphic() >= 0 ? actor.getSpotAnimFrame() : 0);
+            + effects(actor);
+        pose(client, role, key, actor, time);
+        if (actor instanceof NPC) {
+            int over = prayer((NPC) actor);
+            if (over >= 0 || role.over.lastTime() >= 0) role.over.add(time, over);
+        }
+    }
+
+    /** What moves around the body itself, such as a barrage or a vengeance: it is part of the shape. */
+    private static String effects(Actor actor) {
+        var effects = actor.getSpotAnims();
+        if (effects == null) return "";
+        var key = new StringBuilder();
+        for (var effect : effects) key.append(':').append(effect.getId()).append('/').append(effect.getFrame());
+        return key.toString();
+    }
+
+    /** Which prayer a monster has above its head, or -1. */
+    private static int prayer(NPC npc) {
+        int[] from = npc.getOverheadArchiveIds();
+        short[] icons = npc.getOverheadSpriteIds();
+        if (from == null || icons == null) return -1;
+        for (int i = 0; i < Math.min(from.length, icons.length); i++) if (from[i] == HEAD_ICONS && icons[i] >= 0) return icons[i];
+        return -1;
+    }
+
+    private void pose(Client client, KillcamClip.Actor role, String key, Renderable thing, int time) {
         Integer pose = poses.get(key);
         if (pose == null) {
-            pose = shape(client, actor.getModel());
+            pose = shape(client, thing.getModel());
             poses.put(key, pose);
         }
         if (pose >= 0) role.pose.add(time, pose);
@@ -225,15 +259,25 @@ final class KillcamRecorder {
         if (role == null) {
             role = new KillcamClip.Actor("shot", 0, 1, "", time);
             if (!enter(shot, role)) return;
-            Integer pose = poses.get("shot" + shot.getId());
-            if (pose == null) {
-                pose = shape(client, shot.getModel());
-                poses.put("shot" + shot.getId(), pose);
-            }
-            if (pose >= 0) role.pose.add(time, pose);
         }
+        pose(client, role, "shot" + shot.getId() + ":" + shot.getAnimationFrame(), shot, time);
         role.to = time;
         role.move.add(time, x(view, (int) shot.getX()), (int) shot.getZ(), y(view, (int) shot.getY()), shot.getOrientation() & 2047);
+    }
+
+    /** Something the game draws on the ground for a moment, such as falling rocks or a pool. It belongs to nobody. */
+    private void effect(Client client, WorldView view, GraphicsObject effect, Player me, int cycle, int time) {
+        LocalPoint at = effect.getLocation();
+        if (at == null || effect.finished() || cycle < effect.getStartCycle() || effect.getLevel() != view.getPlane()
+            || at.distanceTo(me.getLocalLocation()) > RANGE * 128) return;
+        KillcamClip.Actor role = cast.get(effect);
+        if (role == null) {
+            role = new KillcamClip.Actor("shot", 0, 1, "", time);
+            if (!enter(effect, role)) return;
+        }
+        pose(client, role, "effect" + effect.getId() + ":" + effect.getAnimationFrame(), effect, time);
+        role.to = time;
+        role.move.add(time, x(view, at.getX()), effect.getZ(), y(view, at.getY()), 0);
     }
 
     void hit(Actor actor, Hitsplat splat, int cycle) {
@@ -328,7 +372,9 @@ final class KillcamRecorder {
         short[] textures = model.getFaceTextures();
         int[] faces = new int[count * 3], colors = new int[count * 3];
         byte[] alpha = new byte[count];
-        boolean seeThrough = false;
+        int[] wears = new int[count];
+        short[] spots = new short[count * 6];
+        boolean seeThrough = false, painted = false;
         int used = 0;
         for (int face = 0; face < count; face++) {
             if (colorC[face] == -2) continue; // Not drawn by the game either.
@@ -342,6 +388,11 @@ final class KillcamRecorder {
             colors[used * 3 + 2] = color(client, texture, flat ? colorA[face] : colorC[face]);
             alpha[used] = (byte) (clear == null ? 255 : 255 - (clear[face] & 255));
             seeThrough |= alpha[used] != -1;
+            wears[used] = texture < 0 ? -1 : picture(client, texture);
+            if (wears[used] >= 0) {
+                painted = true;
+                spots(model, face, spots, used * 6);
+            }
             used++;
         }
         if (used == 0) return -1;
@@ -354,7 +405,69 @@ final class KillcamRecorder {
             points[corners * 2 + i] = near(z[i]);
         }
         return clip.pose(new KillcamClip.Mesh(corners, Arrays.copyOf(faces, used * 3), Arrays.copyOf(colors, used * 3),
-            seeThrough ? Arrays.copyOf(alpha, used) : null), points);
+            seeThrough ? Arrays.copyOf(alpha, used) : null, painted ? Arrays.copyOf(wears, used) : null,
+            painted ? Arrays.copyOf(spots, used * 6) : null), points);
+    }
+
+    /** Where a face's corners are in its picture: the game lays the picture over a triangle that the model names. */
+    private static void spots(Model model, int face, short[] result, int at) {
+        int[] corners = {model.getFaceIndices1()[face], model.getFaceIndices2()[face], model.getFaceIndices3()[face]};
+        byte[] names = model.getTextureFaces();
+        int name = names == null || names[face] == -1 ? -1 : names[face] & 255;
+        int a = name < 0 ? corners[0] : model.getTexIndices1()[name], b = name < 0 ? corners[1] : model.getTexIndices2()[name],
+            c = name < 0 ? corners[2] : model.getTexIndices3()[name];
+        float[] start = corner(model, a), right = minus(corner(model, b), start), down = minus(corner(model, c), start);
+        float[] out = cross(right, down), alongX = cross(down, out), alongY = cross(right, out);
+        float[] uv = new float[6];
+        for (int i = 0; i < 3; i++) {
+            float[] spot = minus(corner(model, corners[i]), start);
+            uv[i * 2] = dot(alongX, spot) / dot(alongX, right);
+            uv[i * 2 + 1] = dot(alongY, spot) / dot(alongY, down);
+        }
+        spots(uv, result, at);
+    }
+
+    /** The picture repeats, so whole pictures are left off to keep the numbers small. */
+    private static void spots(float[] uv, short[] result, int at) {
+        for (int axis = 0; axis < 2; axis++) {
+            double whole = Math.floor(Math.min(uv[axis], Math.min(uv[axis + 2], uv[axis + 4])));
+            for (int i = axis; i < 6; i += 2) result[at + i] = near((float) ((uv[i] - whole) * 1024));
+        }
+    }
+
+    private static float[] corner(Model model, int i) {
+        return new float[]{model.getVerticesX()[i], model.getVerticesY()[i], model.getVerticesZ()[i]};
+    }
+
+    private static float[] minus(float[] a, float[] b) { return new float[]{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+    private static float dot(float[] a, float[] b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+    private static float[] cross(float[] a, float[] b) {
+        return new float[]{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    }
+
+    /** The place in the clip of a game texture, or -1 when it can't be filmed: then only its colour is. */
+    private int picture(Client client, int texture) {
+        Integer known = pictures.get(texture);
+        if (known != null) return known;
+        var provider = client.getTextureProvider();
+        int[] pixels = provider == null || clip.pictures.size() >= KillcamClip.MAX_PICTURES ? null : provider.load(texture);
+        int size = pixels == null ? 0 : (int) Math.sqrt(pixels.length), result = -1;
+        if (size == 64 || size == 128) {
+            short[] small = new short[size * size];
+            for (int i = 0; i < small.length; i++) {
+                int rgb = pixels[i];
+                small[i] = (short) (rgb == 0 ? 0 : 0x8000 | (rgb >> 19 & 31) << 10 | (rgb >> 11 & 31) << 5 | rgb >> 3 & 31);
+            }
+            Texture[] all = provider.getTextures();
+            Texture moving = all == null || texture >= all.length ? null : all[texture];
+            int speed = moving == null ? 0 : Math.max(0, Math.min(64, moving.getAnimationSpeed()));
+            int way = moving == null ? 0 : moving.getAnimationDirection();
+            clip.pictures.add(new KillcamClip.Picture(size, way == 2 ? -speed : way == 4 ? speed : 0,
+                way == 1 ? -speed : way == 3 ? speed : 0, small));
+            result = clip.pictures.size() - 1;
+        }
+        if (pixels != null) pictures.put(texture, result); // One that is still loading gets another chance.
+        return result;
     }
 
     private static short near(float value) {
@@ -434,8 +547,9 @@ final class KillcamRecorder {
             int nw = floor.corner(west, heights[tileX][tileY + 1], north), ne = floor.corner(east, heights[tileX + 1][tileY + 1], north);
             int swColor = color(client, texture, paint.getSwColor()), seColor = color(client, texture, paint.getSeColor());
             int nwColor = color(client, texture, paint.getNwColor()), neColor = color(client, texture, paint.getNeColor());
-            floor.face(ne, nw, se, neColor, nwColor, seColor);
-            floor.face(sw, se, nw, swColor, seColor, nwColor);
+            int picture = texture < 0 ? -1 : picture(client, texture);
+            floor.face(ne, nw, se, neColor, nwColor, seColor, picture, west, south);
+            floor.face(sw, se, nw, swColor, seColor, nwColor, picture, west, south);
         } else if (model != null) {
             int[] vertexX = model.getVertexX(), vertexUp = model.getVertexY(), vertexY = model.getVertexZ();
             int[] a = model.getFaceX(), b = model.getFaceY(), c = model.getFaceZ();
@@ -447,7 +561,8 @@ final class KillcamRecorder {
                 if (colorA[i] == HIDDEN) continue;
                 int texture = textures == null ? -1 : textures[i];
                 floor.face(corner[a[i]], corner[b[i]], corner[c[i]], color(client, texture, colorA[i]),
-                    color(client, texture, colorB[i]), color(client, texture, colorC[i]));
+                    color(client, texture, colorB[i]), color(client, texture, colorC[i]),
+                    texture < 0 ? -1 : picture(client, texture), x(view, tileX * 128), y(view, tileY * 128));
             }
         }
     }
@@ -455,18 +570,37 @@ final class KillcamRecorder {
     /** All floor tiles as one shape. */
     private static final class Floor {
         final List<int[]> points = new ArrayList<>(), faces = new ArrayList<>(), colors = new ArrayList<>();
+        final List<Integer> wears = new ArrayList<>();
+        final List<short[]> spots = new ArrayList<>();
 
         int corner(int x, int up, int y) {
             points.add(new int[]{x, up, y});
             return points.size() - 1;
         }
 
-        void face(int a, int b, int c, int colorA, int colorB, int colorC) {
+        /** On the floor a picture is one tile big, from the tile's south-west corner. */
+        void face(int a, int b, int c, int colorA, int colorB, int colorC, int picture, int west, int south) {
+            float[] uv = new float[6];
+            int[] corners = {a, b, c};
+            for (int i = 0; i < 3; i++) {
+                uv[i * 2] = (points.get(corners[i])[0] - west) / 128f;
+                uv[i * 2 + 1] = (points.get(corners[i])[2] - south) / 128f;
+            }
+            short[] spot = new short[6];
+            KillcamRecorder.spots(uv, spot, 0);
+            wears.add(picture);
+            spots.add(spot);
             faces.add(new int[]{a, b, c});
             colors.add(new int[]{colorA, colorB, colorC});
         }
 
-        KillcamClip.Mesh mesh() { return new KillcamClip.Mesh(points.size(), flat(faces), flat(colors), null); }
+        KillcamClip.Mesh mesh() {
+            boolean painted = wears.stream().anyMatch(picture -> picture >= 0);
+            short[] where = new short[spots.size() * 6];
+            for (int i = 0; i < where.length; i++) where[i] = spots.get(i / 6)[i % 6];
+            return new KillcamClip.Mesh(points.size(), flat(faces), flat(colors), null,
+                painted ? wears.stream().mapToInt(Integer::intValue).toArray() : null, painted ? where : null);
+        }
 
         short[] points() {
             short[] result = new short[points.size() * 3];
