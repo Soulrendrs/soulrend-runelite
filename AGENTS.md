@@ -42,10 +42,9 @@ These instructions apply to all work in this repository.
 - The owner authorizes closing or cancelling PRs unnecessary for Classic Bingo and deleting obsolete branches when safe and warranted. Check for active ownership, dependencies and unique useful work first; preserve recoverable deferred work and record the reason, head SHA and replacement or reopening path. Never delete active or unique unmerged work, close unresolved issues as fixed, cancel valid required CI, or remove supported production functionality. Prefer closing or deferring over destructive deletion; cancel only obsolete/unneeded workflows when safe.
 - This newer directive overrides conflicting older handoffs, PR checklists, automation prompts and the RuneLite-related release gates below. Classic-only scope and owner-only production deployment authorization remain in force. Do not automatically resume RuneLite or other bingo modes when the three-week target passes.
 
-## Current owner directive — Classic Bingo only (2026-12-02)
+## Current owner directive — Classic Bingo on a square board only (2026-12-30)
 
-- Until the owner explicitly expands scope, implement, fix, audit and verify only Classic Bingo (square, hexagon and reverse pyramid), including website/RuneLite compatibility and shared infrastructure necessary for Classic.
-- Prioritize Classic objectives (AND/OR, Team/Solo, contribution limits), missions, proofs, scoring, moderation, progression, visibility, UI and release verification.
-- Defer development and mode-specific fixes for Territory War, Conquest, Battleship, Roulette, Draft Your Board, Dungeon Crawl, Skill Tree, Boss Rush, Fog of War and Connect the Paths. Do not treat these modes as Classic release blockers.
-- Preserve existing supported behavior and unfinished non-Classic changes on recoverable branches. Isolate or gate unverified non-Classic changes if needed; do not delete modes, weaken required CI or ignore regressions caused by Classic changes.
-- This directive overrides conflicting older handoffs, PR acceptance lists and general backlog prompts. Track deferred work separately; do not close broader issues as fully resolved merely because Classic is complete. Production deployment requires owner authorization.
+- Classic Bingo on a square board is the only bingo type. The owner had the hexagon and pyramid boards and every other bingo type removed from the website; do not add support for them here. The plugin never had code of its own for them.
+- Lower the Better, Hide & Seek and Prop Hunt are separate event types and stay.
+- Prioritize Classic objectives (AND/OR, Team/Solo, contribution limits), missions, proofs, scoring, moderation, visibility, UI and release verification. Do not weaken required CI.
+- This directive overrides conflicting older handoffs, PR acceptance lists and backlog prompts. Production deployment requires owner authorization.
