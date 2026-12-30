@@ -426,6 +426,12 @@ public class SoulrendPlugin extends Plugin {
 	protected void startUp() {
 		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor(),
 			() -> config.recordAttempts(), () -> config.attemptKillcams());
+		budgetPilot.listen(new BudgetPilotController.Listener() {
+			@Override public void started() { bannerSound.playBingoCue(BannerSoundService.BingoCue.ATTEMPT_START); }
+			@Override public void stopped() { bannerSound.playBingoCue(BannerSoundService.BingoCue.ATTEMPT_STOPPED); }
+			@Override public void timeNearlyUp() { bannerSound.playBingoCue(BannerSoundService.BingoCue.TIME_NEARLY_UP); }
+			@Override public void counted(BudgetPilotController.KillResult kill) { bannerSound.playBingoCue(killSound(kill)); }
+		});
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
 		OffThread.bindClientThread(client::isClientThread);
@@ -1742,6 +1748,12 @@ public class SoulrendPlugin extends Plugin {
                 panel.queueScopedBingoRefresh(token, character);
         });
     }
+
+	/** Only the best news of a kill is heard. The first kill is a personal best, and a record needs one to beat. */
+	static BannerSoundService.BingoCue killSound(BudgetPilotController.KillResult kill) {
+		if (kill.leader >= 0 && kill.gp < kill.leader) return BannerSoundService.BingoCue.EVENT_RECORD;
+		return kill.best < 0 || kill.gp < kill.best ? BannerSoundService.BingoCue.PERSONAL_BEST : BannerSoundService.BingoCue.KILL_COUNTED;
+	}
 
 	/** An event of this character just opened: whatever shows events looks again now. Worker thread. */
 	void eventStarted(String token, String character) {

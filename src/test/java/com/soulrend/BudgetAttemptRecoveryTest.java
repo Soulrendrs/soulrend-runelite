@@ -358,4 +358,14 @@ public class BudgetAttemptRecoveryTest {
         assertEquals("Your time for this event is up.", controller.status());
         assertTrue("no attempt was opened, so none ended", moments.isEmpty());
     }
+
+    @Test
+    public void aKillPlaysOnlyItsBestNews() {
+        long[][] kills = {{800, 900, -1}, {800, -1, 700}, {800, 900, 850}, {800, 700, 750}};
+        var sounds = List.of(BannerSoundService.BingoCue.PERSONAL_BEST, BannerSoundService.BingoCue.PERSONAL_BEST,
+            BannerSoundService.BingoCue.EVENT_RECORD, BannerSoundService.BingoCue.KILL_COUNTED);
+        for (int i = 0; i < kills.length; i++)
+            assertEquals(sounds.get(i), SoulrendPlugin.killSound(new BudgetPilotController.KillResult(
+                "Test", "Cow", kills[i][0], kills[i][1], kills[i][2], false, List.of())));
+    }
 }
