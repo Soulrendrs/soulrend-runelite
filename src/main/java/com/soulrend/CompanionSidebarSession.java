@@ -136,30 +136,43 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
 
     private final JPanel pilotHost = new JPanel(new BorderLayout());
     private String pilotShown;
-    private boolean pilotRunning;
+    private int pilotChanges;
+    private boolean pilotOffered;
+    /** The event page's clock, or null. */
+    private Runnable clock;
     /** The open event page's round, or null. */
     private HuntPanel huntPanel;
 
     /** Mirrors the attempt recorder's state while the event page is open. */
     void refreshPilot() {
         if (huntPanel != null) huntPanel.refresh();
+        if (clock != null) clock.run();
         BudgetPilotController pilot = owner.budgetPilot();
-        boolean running = pilot != null && pilot.active();
-        if (pilotRunning && !running) nextRead = 0; // the attempt list just changed on the server
-        pilotRunning = running;
-        String text = pilot == null ? null : owner.budgetPilotLabel(pilot) + "\n" + pilot.status();
+        // The website has something new about the player's attempts and their time.
+        if (pilot != null && pilot.changes() != pilotChanges) {
+            pilotChanges = pilot.changes();
+            nextRead = 0;
+        }
+        if (pilot != null && pilotOffered && pilot.on() && !pilot.active() && pilot.waitingFor() == null) pilot.lookSoon();
+        String text = pilot == null ? null : String.join("\n", String.valueOf(pilot.active()), String.valueOf(pilot.on()),
+            String.valueOf(pilot.waitingFor()), pilot.status(), String.valueOf(pilot.setupGp()));
         if (Objects.equals(text, pilotShown)) return;
         pilotShown = text;
         pilotHost.removeAll();
         if (pilot != null) {
             JPanel controls = visuals.stack();
             controls.setOpaque(false);
+            boolean running = pilot.active();
             var ready = CompanionCatalogResponse.GameplayState.RECORDING_READY;
-            controls.add(running ? visuals.message("Attempt running", pilot.status(), VisualComponents.State.SUCCESS)
-                : visuals.message(ready.title, ready.message, VisualComponents.State.SUCCESS));
-            controls.add(Box.createVerticalStrut(6));
-            controls.add(visuals.wideButton(owner.budgetPilotLabel(pilot), () -> { if (valid()) owner.budgetPilotAction(); }));
-            if (!running && !"No attempt running".equals(pilot.status())) {
+            String boss = pilot.waitingFor();
+            controls.add(running ? visuals.message("Recording", pilot.status(), VisualComponents.State.SUCCESS)
+                : !pilot.on() ? visuals.message("Recording is off", "Turn on \"Record my attempts\" in the plugin settings to take part.", VisualComponents.State.NEUTRAL)
+                : visuals.message(ready.title, boss == null ? ready.message : ready.message.replace("the boss", boss), VisualComponents.State.SUCCESS));
+            if (!running && pilot.setupGp() >= 0) {
+                controls.add(Box.createVerticalStrut(4));
+                controls.add(visuals.body(String.format(Locale.ROOT, "Your setup now: %,d GP", pilot.setupGp())));
+            }
+            if (!running && !pilot.status().isEmpty()) {
                 controls.add(Box.createVerticalStrut(4));
                 controls.add(visuals.body(pilot.status()));
             }
@@ -261,9 +274,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                 String id = "attempt-snapshot-" + attempt.number;
                 rows.add(new EventActivity(event.key(), event.name(), id, id,
                     EventActivity.Kind.ATTEMPT_RECORDED, status, Instant.ofEpochSecond(attempt.ended == null ? attempt.started : attempt.ended),
-                    "Attempt " + attempt.number + ("invalid".equals(attempt.status) ? " invalidated"
+                    "Attempt " + attempt.number + ("invalid".equals(attempt.status) ? " didn't count"
                         : "verified".equals(attempt.verification) ? " verified"
-                        : "rejected".equals(attempt.verification) ? " rejected" : " awaiting review"), "", -1));
+                        : "rejected".equals(attempt.verification) ? " rejected" : " waiting for a staff check"), "", -1));
             }
         }
         rows.sort(Comparator.comparing((EventActivity a) -> a.timestamp).reversed());
@@ -399,7 +412,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                         content.revalidate(); content.repaint();
                     }
                     @Override public void onVisibilityChanged(boolean visible) { }
-                    @Override public void dispose() { if (huntPanel == round) huntPanel = null; content.removeAll(); }
+                    @Override public void dispose() { if (huntPanel == round) huntPanel = null; clock = null; pilotOffered = false; content.removeAll(); }
                 };
             }
         };
@@ -410,45 +423,62 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         var gameplay = budget.gameplay;
         boolean ready = gameplay == CompanionCatalogResponse.GameplayState.RECORDING_READY;
         BudgetPilotController pilot = owner.budgetPilot();
-        if (event.phase() == EventDescriptor.Phase.ACTIVE && pilot != null && (ready || pilot.active() || pilot.preparing())) {
+        pilotOffered = event.phase() == EventDescriptor.Phase.ACTIVE && ready;
+        if (event.phase() == EventDescriptor.Phase.ACTIVE && pilot != null && (ready || pilot.active())) {
             pilotHost.setOpaque(false); pilotHost.setAlignmentX(Component.LEFT_ALIGNMENT);
             pilotShown = null;
             refreshPilot();
             content.add(pilotHost);
         } else content.add(visuals.message(gameplay.title, gameplay.message,
-            ready ? VisualComponents.State.SUCCESS : over ? VisualComponents.State.NEUTRAL : VisualComponents.State.WARNING));
+            ready ? VisualComponents.State.SUCCESS : VisualComponents.State.NEUTRAL));
         content.add(Box.createVerticalStrut(8));
         content.add(visuals.heading("Challenge"));
-        content.add(visuals.body("Boss: " + (budget.boss == null ? "Revealed at kickoff" : bossName(budget.boss))));
-        content.add(visuals.body("Your time: " + budget.challengeMinutes + " minutes from your first attempt"));
+        content.add(visuals.body("Boss: " + (budget.boss == null ? "Shown when the event starts" : bossName(budget.boss))));
+        clock = null;
+        if (event.phase() == EventDescriptor.Phase.ACTIVE && budget.deadline != null) {
+            var left = visuals.body(timeLeft(budget.deadline));
+            content.add(left);
+            clock = () -> left.setText(timeLeft(budget.deadline));
+        } else if (!over) content.add(visuals.body("Your time: " + duration(budget.challengeMinutes * 60)
+            + (budget.deadline == null ? ", from your first hit" : "")));
         content.add(visuals.body("Attempts: " + (budget.used == null ? "" : budget.used + " used, ")
             + (budget.maxAttempts == null ? "no limit" : budget.maxAttempts + " allowed")));
         if (budget.used != null && budget.maxAttempts != null)
             content.add(visuals.progress((int)Math.min(100, 100.0 * budget.used / budget.maxAttempts)));
-        if (budget.deadline != null)
-            content.add(visuals.body("Deadline: " + format.format(Instant.ofEpochSecond(budget.deadline))));
         if (budget.prize != null && !budget.prize.isBlank()) content.add(visuals.body("Prize: " + budget.prize));
         if (budget.buyIn != null && !budget.buyIn.isBlank()) content.add(visuals.body("Buy-in: " + budget.buyIn));
         content.add(Box.createVerticalStrut(8));
         if (budget.used == null) return;
         content.add(visuals.heading("Your attempts"));
-        if (budget.attempts.isEmpty()) content.add(visuals.body("None yet. The cheapest verified kill counts."));
+        if (budget.attempts.isEmpty()) content.add(visuals.body("None yet. Your cheapest kill counts."));
         for (var attempt : budget.attempts) {
             boolean verified = "verified".equals(attempt.verification);
-            String state = "invalid".equals(attempt.status) ? "Invalidated"
-                : "capturing".equals(attempt.status) ? "Still open on the server"
-                : verified ? "Verified"
-                : "pending".equals(attempt.verification) ? "Awaiting staff review"
-                : "rejected".equals(attempt.verification) ? "Rejected" : "Ended without a kill";
+            String state = "invalid".equals(attempt.status) ? "Didn't count"
+                : "capturing".equals(attempt.status) ? "Recording"
+                : verified ? "Counts"
+                : "pending".equals(attempt.verification) ? "Waiting for a staff check"
+                : "rejected".equals(attempt.verification) ? "Not accepted by staff" : "Ended without a kill";
             content.add(Box.createVerticalStrut(4));
             content.add(visuals.label("#" + attempt.number + (attempt.gp == null ? "" : " · " + String.format(Locale.ROOT, "%,d GP", attempt.gp)),
                 visuals.boldFont(), theme.text));
             content.add(visuals.status(state, verified ? VisualComponents.State.SUCCESS
-                : "invalid".equals(attempt.status) || "rejected".equals(attempt.verification) ? VisualComponents.State.ERROR
-                : "pending".equals(attempt.verification) ? VisualComponents.State.WARNING : VisualComponents.State.NEUTRAL));
+                : "rejected".equals(attempt.verification) ? VisualComponents.State.ERROR : VisualComponents.State.NEUTRAL));
+            if (!attempt.note.isBlank()) content.add(visuals.body(attempt.note));
             content.add(visuals.status(format.format(Instant.ofEpochSecond(attempt.started)), VisualComponents.State.NEUTRAL));
         }
         content.add(Box.createVerticalStrut(8));
+    }
+
+    private static String timeLeft(long deadline) {
+        long left = deadline - Instant.now().getEpochSecond();
+        return left <= 0 ? "Your time is up" : "Time left: " + String.format(Locale.ROOT, "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60);
+    }
+
+    /** "6 hours", "1 hour 30 minutes". */
+    static String duration(long seconds) {
+        long hours = seconds / 3600, minutes = seconds / 60 % 60;
+        String text = hours == 0 ? "" : hours + (hours == 1 ? " hour" : " hours");
+        return minutes == 0 && hours > 0 ? text : (text + " " + minutes + (minutes == 1 ? " minute" : " minutes")).trim();
     }
 
     /** "abyssal_sire" to "Abyssal Sire". */

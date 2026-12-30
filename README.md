@@ -14,9 +14,13 @@ Connecting to soulrend.events sends your IP address, installation metadata and l
 
 ## Lower the Better
 
-Kill the chosen boss with the cheapest setup. Nothing is recorded until you press **Start attempt** and confirm. From then until the boss dies or the attempt ends, the plugin sends your inventory and worn items (item IDs and quantities) per game tick in batches of ten, the boss kill and your kill count. No screenshots are sent. Banking, death, hopping or logging out ends the attempt.
+Kill the chosen boss with the cheapest setup. Just fight it: during an event you joined, an attempt records itself from your first hit on the boss until it dies. Your time counts down by itself from then on. Banking, death, hopping, logging out or a minute away from the boss ends the attempt.
 
-**Start with killcam** also films the fight, so it can be watched as a 3D replay on the website. It holds your own character, the boss and monsters fighting you, their hits and projectiles, the floor around the boss, and your health, prayers, gear and inventory over time. It is sent only after the kill, and only when it is your cheapest one; the website keeps no other. It never holds other players, chat, your name or where in the world you are. You can watch your own right away, and everyone can once the event has ended. **Start without killcam** films nothing.
+While an attempt runs, the plugin sends your inventory and worn items (item IDs and quantities) per game tick in batches of ten, starting with the last few ticks before your first hit, then the boss kill and your kill count. No screenshots are sent. Turn it off with **Record my attempts** in the plugin settings: you then don't take part and nothing is sent.
+
+Each item costs its Grand Exchange price. An item with an ornament kit, charges or another upgrade costs its parts together. Other untradeable items cost their high alchemy value, and members items cost nothing on a free-to-play world.
+
+**Killcam** (on by default) also films the fight, from the first attack until the boss is gone, so it can be watched as a 3D replay on the website. It holds your own character, the boss and monsters fighting you, their hits and projectiles, the surroundings, and your health, prayers, gear and inventory over time. It is sent only after the kill, and only when it is your cheapest one; the website keeps no other. It never holds other players, chat, your name or map coordinates. You can watch your own right away, and everyone can once the event has ended.
 
 ## Hide & Seek and Prop Hunt
 

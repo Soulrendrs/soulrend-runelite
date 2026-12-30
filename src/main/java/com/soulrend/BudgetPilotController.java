@@ -4,336 +4,744 @@ import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.IntPredicate;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Actor;
 import net.runelite.api.Client;
+import net.runelite.api.Hitsplat;
 import net.runelite.api.NPC;
+import net.runelite.api.WorldType;
 
 /**
- * Lower the Better attempt recorder. Short synchronized sections protect queue state;
- * all network calls run on the supplied off-thread executor, never on a game tick.
+ * Records Lower the Better attempts by itself: from the player's first hit on an event's boss until it dies.
+ *
+ * <p>Short synchronized sections protect the state; all network calls run on the supplied off-thread
+ * executor, never on a game tick. Items are only read while the player has a live event.
  */
+@Slf4j
 final class BudgetPilotController {
-    private static final int BATCH = 10, BUFFER = 30;
-    private final BingoApiClient api;
-    private final Executor executor;
-    private Run run;
-    private Run preparation;
-    private Replay replay;
-    private String detail = "";
-    private long hideAt;
-    private String addition = "";
-    private int addedId;
-    private long displayedGp = -1;
-    private long addedUntil;
-    private String boss = "";
+    /** Why an attempt ended without a counted kill: the website's name for it, and what the player reads. */
+    enum End {
+        DEATH("death", "You died, so this attempt is over."),
+        BANK("bank", "You opened the bank, so this attempt is over."),
+        LOGOUT("logout", "You logged out, so that attempt is over."),
+        HOP("hop", "You switched worlds, so that attempt is over."),
+        LEFT("left", "You were away from the boss for a minute, so this attempt is over."),
+        NO_KILL_COUNT("no_kill_count", "The game showed no kill count, so this kill doesn't count."),
+        SWITCHED_OFF("switched_off", "Recording was switched off, so that attempt is over."),
+        CONNECTION("connection", "The connection was lost, so this attempt couldn't be finished."),
+        RECORDING("recording", "RuneLite couldn't read your items, so this attempt couldn't be finished.");
 
-    synchronized String[] overlay() {
-        if (run == null && preparation == null && System.currentTimeMillis() > hideAt) return null;
-        boolean fresh = !addition.isEmpty() && System.currentTimeMillis() < addedUntil;
-        return new String[]{boss, status, detail, fresh ? addition : "", fresh ? String.valueOf(addedId) : "",
-            (run != null || preparation != null) && displayedGp >= 0 ? String.valueOf(displayedGp) : ""};
-    }
-
-    synchronized boolean preparing() { return preparation != null; }
-
-    synchronized void prepare(BudgetPilotTransport.PilotChoice choice) {
-        if (run != null || preparation != null) return;
-        try {
-            Run pending = new Run(new BudgetPilotTransport(api, choice.id), null);
-            preparation = pending;
-            displayedGp = -1;
-            detail = addition = "";
-            boss = choice.killLabel == null ? "Lower the Better" : choice.killLabel;
-            status = "Loading frozen prices…";
-            executor.execute(() -> {
-                try {
-                    BudgetValue value = new BudgetValue(pending.transport.preview());
-                    synchronized (this) {
-                        if (preparation == pending) pending.value = value;
-                    }
-                } catch (Exception ex) {
-                    synchronized (this) {
-                        if (preparation == pending) stop("Preview unavailable");
-                    }
-                }
-            });
-        } catch (RuntimeException ex) { stop("Preview unavailable"); }
-    }
-
-    synchronized void stop(String reason) {
-        if (preparation != null) { preparation = null; status = reason; }
-        displayedGp = -1;
-        if (reason.contains("Logout") || reason.contains("Identity") || reason.contains("aborted")) status = "No attempt running";
-        if (run != null) fail(run, reason);
-        // A replay that was still filming the seconds after the kill goes out with what it has.
-        else if (replay != null) sendReplay();
-        hideAt = reason.startsWith("Bank") || reason.startsWith("Death") ? System.currentTimeMillis() + 5000 : 0;
-        detail = addition = "";
-    }
-
-    private void describe(BudgetValue value) {
-        displayedGp = value.unknown ? -1 : value.total;
-        if (value.unknown) { detail = "Unpriced item · estimate unavailable"; return; }
-        detail = String.format("Worn %,d · Bag %,d", value.equipment, value.inventory);
-        if (value.best >= 0) detail += String.format("\nPB %+,d GP", value.total - value.best);
-        if (value.leader >= 0) detail += String.format("\nLeader %+,d GP", value.total - value.leader);
-        if (value.added > 0) {
-            addedId = value.addedItem;
-            addition = String.format("+%,d GP · ", value.added) + (value.addedItem > 0 ? "Item #" + value.addedItem : "New items");
-            addedUntil = System.currentTimeMillis() + 3000;
+        final String wire, text;
+        End(String wire, String text) {
+            this.wire = wire;
+            this.text = text;
         }
     }
-    private String status = "No attempt running";
+
+    /** One item the player paid for in an attempt. */
+    static final class Charge {
+        final int item, quantity;
+        final String name;
+        final long gp;
+        Charge(int item, String name, long[] paid) {
+            this.item = item;
+            this.name = name;
+            quantity = (int) Math.min(Integer.MAX_VALUE, paid[0]);
+            gp = paid[1];
+        }
+    }
+
+    /** A kill the website accepted. */
+    static final class KillResult {
+        final String event, boss;
+        final long gp;
+        /** The player's cheapest verified kill before this one, or -1. */
+        final long best;
+        /** The cheapest verified kill of the event before this one, or -1 when the standings are hidden. */
+        final long leader;
+        /** False while staff still have to check it. */
+        final boolean verified;
+        /** Everything that was paid for, the most expensive first. */
+        final List<Charge> charges;
+        KillResult(String event, String boss, long gp, long best, long leader, boolean verified, List<Charge> charges) {
+            this.event = event;
+            this.boss = boss;
+            this.gp = gp;
+            this.best = best;
+            this.leader = leader;
+            this.verified = verified;
+            this.charges = List.copyOf(charges);
+        }
+    }
+
+    /** The moments of an attempt, for sounds and popups. Any thread, and never while the controller is locked. */
+    interface Listener {
+        default void started() { }
+        /** Ended without a counted kill. */
+        default void stopped() { }
+        /** Once, when ten minutes are left. */
+        default void timeNearlyUp() { }
+        default void counted(KillResult kill) { }
+    }
+
+    /** What the overlay in the game shows. */
+    static final class View {
+        final String boss, status, detail, addition;
+        /** Animated on its own line; -1 when there is none. */
+        final long gp;
+        final String gpLabel;
+        /** Item in the addition, or 0. */
+        final int addedItem;
+        View(String boss, String status, String gpLabel, long gp, String detail, String addition, int addedItem) {
+            this.boss = boss;
+            this.status = status;
+            this.gpLabel = gpLabel;
+            this.gp = gp;
+            this.detail = detail;
+            this.addition = addition;
+            this.addedItem = addedItem;
+        }
+    }
+
+    private static final int BATCH = 10, BUFFER = 40, RETRY_EVERY = 5, FILM_PAUSE = 3000;
+    /** Ticks before the first hit that belong to the attempt: that hit left the weapon a moment earlier. */
+    private static final int BEFORE_HIT = 5;
+    /** Ticks kept while nothing is recorded, enough to start with a hit that landed while the last kill was sent. */
+    private static final int LEAD = 15;
+    private static final int SETTLE = 3, AWAY = 100, NEARLY_UP = 600;
+    private static final long LOOK_MS = 60_000L, LOOK_IDLE_MS = 120_000L, LOOK_SOONEST_MS = 10_000L, LOOK_LATEST_MS = 600_000L,
+        PRICES_MS = 15 * 60_000L, RESULT_MS = 10_000L;
+
+    private final BingoApiClient api;
+    private final Executor executor;
+    private final BooleanSupplier record, killcam;
+    private volatile Listener listener = new Listener() { };
+
+    // Which events the player can record for.
+    private List<Armed> armed = List.of();
+    /** Events with more than ten minutes left; leaving this set is the moment to say so. */
+    private final Set<Integer> runsLong = new HashSet<>();
+    private boolean looking;
+    private long nextLook, lastLook, lookPause;
+
+    // The game right now.
+    private final ArrayDeque<BudgetItemContainers.Holdings> lead = new ArrayDeque<>();
+    /** When the player first hit each boss that is not being recorded. */
+    private final Map<NPC, Integer> earlier = new WeakHashMap<>();
+    private NPC dying;
+    private int settled, gameTick;
+    private boolean near, unreadable;
+    private BudgetValue setup;
+    private Armed setupFor;
+
+    private Run run;
+    private KillcamRecorder film;
+    private int filmAt;
+    private final List<Film> films = new ArrayList<>();
+    private int changes;
+
+    // The last result, and what an attempt just cost more.
+    private String status = "", addition = "", resultBoss = "";
+    private long resultGp = -1, showUntil, addedUntil;
+    private int addedItem;
+
+    /** An event whose boss the player can fight now, with its prices. */
+    private static final class Armed {
+        final BudgetPilotTransport.PilotChoice choice;
+        final BudgetPilotTransport transport;
+        BudgetValue.Prices prices;
+        long pricedAt;
+        Armed(BudgetPilotTransport.PilotChoice choice, BudgetPilotTransport transport) {
+            this.choice = choice;
+            this.transport = transport;
+        }
+    }
 
     private static final class Run {
-        final BudgetPilotTransport transport;
+        final Armed event;
+        final boolean freeToPlay;
         final BudgetAttemptCapture capture = new BudgetAttemptCapture();
         final ArrayDeque<BudgetAttemptCapture.Sample> pending = new ArrayDeque<>();
         final BudgetKillTracker tracker;
-        int attemptId, number, nextSequence, sentSequence, killTick = -1;
-        boolean inFlight, stopping;
-        long gp;
-        BudgetValue value;
-        Run(BudgetPilotTransport transport, BudgetKillTracker tracker) {
-            this.transport = transport;
-            this.tracker = tracker;
-        }
-    }
-
-    /** The film of the running attempt. It waits for the kill to be accepted and never decides anything. */
-    private static final class Replay {
+        final Set<NPC> hit = Collections.newSetFromMap(new IdentityHashMap<>());
         final KillcamRecorder film;
-        final BudgetPilotTransport transport;
-        int attemptId;
-        Replay(KillcamRecorder film, BudgetPilotTransport transport) {
+        /** A batch the website did not answer yet; sent again exactly as it was. */
+        List<BudgetAttemptCapture.Sample> unanswered;
+        int attemptId, number, nextSequence, killTick = -1, contactAt, retryAt, failingSince = -1;
+        boolean inFlight, stopping, sentFirst;
+        End end = End.CONNECTION;
+        long gp = -1;
+        final BudgetValue value;
+        List<Charge> charges = List.of();
+        Run(Armed event, boolean freeToPlay, BudgetValue value, KillcamRecorder film) {
+            this.event = event;
+            this.freeToPlay = freeToPlay;
+            this.value = value;
             this.film = film;
-            this.transport = transport;
+            tracker = new BudgetKillTracker(event.choice.npcIds, event.choice.killLabel);
         }
     }
 
-    /** Game thread, every client tick. */
-    synchronized void clientTick(Client client) {
-        if (replay == null) return;
-        replay.film.clientTick(client);
-        if (replay.attemptId > 0 && replay.film.finished(client.getGameCycle())) sendReplay();
-    }
-
-    synchronized void hitsplat(net.runelite.api.Actor actor, net.runelite.api.Hitsplat splat, int cycle) {
-        if (replay != null) replay.film.hit(actor, splat, cycle);
-    }
-
-    private void sendReplay() {
-        Replay current = replay;
-        replay = null;
-        KillcamClip clip = current.attemptId > 0 ? current.film.take() : null;
-        if (clip == null) return;
-        try {
-            executor.execute(() -> {
-                // The kill already counts. Without its replay the website only shows no killcam.
-                try { current.transport.replay(current.attemptId, clip); }
-                catch (Exception ignored) { return; }
-                synchronized (this) { if (run == null) detail += " · killcam saved"; }
-            });
-        } catch (RuntimeException ignored) { /* no replay */ }
+    /** The film of a kill that counts; it goes out once the death is filmed too. */
+    private static final class Film {
+        final KillcamRecorder recorder;
+        final BudgetPilotTransport transport;
+        final int attemptId;
+        Film(KillcamRecorder recorder, BudgetPilotTransport transport, int attemptId) {
+            this.recorder = recorder;
+            this.transport = transport;
+            this.attemptId = attemptId;
+        }
     }
 
     BudgetPilotController(BingoApiClient api, Executor executor) {
+        this(api, executor, () -> true, () -> true);
+    }
+
+    /** @param record whether attempts may be recorded, @param killcam whether they are filmed too */
+    BudgetPilotController(BingoApiClient api, Executor executor, BooleanSupplier record, BooleanSupplier killcam) {
         this.api = api;
         this.executor = executor;
+        this.record = record;
+        this.killcam = killcam;
     }
+
+    void listen(Listener listener) { this.listener = listener; }
+
+    private void tell(Consumer<Listener> moment) {
+        try {
+            executor.execute(() -> {
+                try { moment.accept(listener); }
+                catch (RuntimeException ex) { log.warn("A Lower the Better moment could not be shown", ex); }
+            });
+        } catch (RuntimeException ignored) { /* shutting down */ }
+    }
+
+    // What the player sees -------------------------------------------------------------------------------
 
     synchronized boolean active() { return run != null; }
-    synchronized String status() { return status; }
 
-    /** Called only after the sidebar's explicit per-attempt disclosure. */
-    synchronized void start(BudgetPilotTransport.PilotChoice choice, boolean killcam) {
-        if (run != null) return;
+    /** Whether recording is on in the settings. */
+    boolean on() { return record.getAsBoolean(); }
+
+    /** The boss that starts an attempt when hit, or null when there is none now. */
+    synchronized String waitingFor() { return armed.isEmpty() || !on() ? null : armed.get(0).choice.boss; }
+
+    /** The running attempt, or how the last one went; empty when there is nothing to say. */
+    synchronized String status() { return run == null ? status : running(); }
+
+    /** What the current gear and bag would cost, or -1. */
+    synchronized long setupGp() { return run == null && setup != null && setup.refused == 0 ? setup.total : -1; }
+
+    /** Goes up when the website has something new about the player's attempts. */
+    synchronized int changes() { return changes; }
+
+    private String running() {
+        String attempt = run.number > 0 ? "Attempt " + run.number : "Attempt";
+        if (run.stopping) return attempt + " · kill seen, checking it";
+        long cost = run.value != null ? run.value.total : run.gp;
+        return attempt + (cost < 0 ? " · recording" : String.format(" · %,d GP so far", cost));
+    }
+
+    synchronized View overlay() {
+        long now = System.currentTimeMillis();
+        boolean fresh = !addition.isEmpty() && now < addedUntil;
+        if (run != null) {
+            String text = run.stopping ? "Kill seen, checking it" : "Recording" + (run.number > 0 ? " attempt " + run.number : "");
+            return new View(run.event.choice.boss, text, "Cost so far", run.value == null ? run.gp : run.value.total,
+                run.value == null ? "" : compared(run.event, run.value), fresh ? addition : "", fresh ? addedItem : 0);
+        }
+        if (now < showUntil) return new View(resultBoss, status, "Cost", resultGp, "", "", 0);
+        if (near && setup != null && setupFor != null) {
+            if (setup.refused != 0) return new View(setupFor.choice.boss, "Not allowed in this event:", "", -1, "", "Item #" + setup.refused, setup.refused);
+            return new View(setupFor.choice.boss, "Starts with your first hit", "Your setup", setup.total, compared(setupFor, setup), "", 0);
+        }
+        return null;
+    }
+
+    private static String compared(Armed event, BudgetValue value) {
+        String text = String.format("Worn %,d · Bag %,d", value.equipment, value.inventory);
+        if (event.prices.best >= 0) text += String.format("\nYour best %+,d GP", value.total - event.prices.best);
+        if (event.prices.leader >= 0) text += String.format("\nLeader %+,d GP", value.total - event.prices.leader);
+        return text;
+    }
+
+    private void show(Armed event, String text, long gp) {
+        status = text;
+        resultGp = gp;
+        resultBoss = event.choice.boss;
+        showUntil = System.currentTimeMillis() + RESULT_MS;
+        changes++;
+    }
+
+    // Finding the player's events ------------------------------------------------------------------------
+
+    /** Any thread: something changed on the website, such as an event that started. */
+    synchronized void lookSoon() { nextLook = Math.min(nextLook, lastLook + LOOK_SOONEST_MS); }
+
+    private void look() {
+        long now = System.currentTimeMillis();
+        if (looking || run != null || now < nextLook) return;
+        nextLook = now + LOOK_IDLE_MS;
+        BudgetPilotTransport discovery;
+        try { discovery = BudgetPilotTransport.discovery(api); }
+        catch (RuntimeException signedOut) {
+            armed = List.of();
+            nextLook = now + LOOK_SOONEST_MS;
+            return;
+        }
+        lastLook = now;
+        looking = true;
+        List<Armed> known = armed;
+        try { executor.execute(() -> look(discovery, known)); }
+        catch (RuntimeException busy) { looking = false; }
+    }
+
+    private void look(BudgetPilotTransport discovery, List<Armed> known) {
+        List<Armed> found = new ArrayList<>();
+        Exception problem = null;
         try {
-            BudgetKillTracker tracker = choice.verifiable() ? new BudgetKillTracker(choice.npcIds, choice.killLabel) : null;
-            Run current = new Run(new BudgetPilotTransport(api, choice.id), tracker);
-            preparation = null;
-            displayedGp = -1;
-            detail = addition = "";
-            boss = choice.killLabel == null ? "Lower the Better" : choice.killLabel;
-            run = current;
-            replay = killcam && tracker != null ? new Replay(new KillcamRecorder(choice.npcIds), current.transport) : null;
-            status = "Starting attempt…";
-            executor.execute(() -> begin(current));
-        } catch (RuntimeException e) {
-            run = null;
-            status = "Cannot start: sign in first";
+            for (var choice : discovery.discover()) {
+                if (!choice.playable(System.currentTimeMillis() / 1000)) continue;
+                Armed event = new Armed(choice, new BudgetPilotTransport(api, choice.id));
+                Armed before = known.stream().filter(old -> old.choice.id == choice.id && old.transport.sameIdentity()).findFirst().orElse(null);
+                if (before != null) {
+                    event.prices = before.prices;
+                    event.pricedAt = before.pricedAt;
+                }
+                if (event.prices == null || System.currentTimeMillis() - event.pricedAt > PRICES_MS) {
+                    event.prices = new BudgetValue.Prices(event.transport.preview());
+                    event.pricedAt = System.currentTimeMillis();
+                }
+                found.add(event);
+            }
+        } catch (Exception ex) { problem = ex; }
+        synchronized (this) {
+            looking = false;
+            long now = System.currentTimeMillis();
+            if (problem == null) {
+                lookPause = 0;
+                nextLook = now + (found.isEmpty() ? LOOK_IDLE_MS : LOOK_MS);
+            } else {
+                lookPause = Math.min(LOOK_LATEST_MS, Math.max(LOOK_MS, lookPause * 2));
+                nextLook = now + lookPause;
+                log.debug("Lower the Better events could not be read; trying again in {} s", lookPause / 1000, problem);
+                // Without an answer the events we know are still going on.
+                if (BudgetPilotTransport.passing(problem)) return;
+            }
+            if (!discovery.sameIdentity()) return;
+            armed = List.copyOf(found);
         }
     }
 
-    private void begin(Run current) {
-        int attemptId = 0;
+    // The game -------------------------------------------------------------------------------------------
+
+    /** Game thread, every client tick. */
+    synchronized void clientTick(Client client) {
+        int cycle = client.getGameCycle();
+        // One fight that could not be filmed does not end all killcams.
+        if (film != null && film.failed()) {
+            film = null;
+            filmAt = cycle + FILM_PAUSE;
+        }
+        if (film == null && (run == null || run.stopping) && cycle >= filmAt && !armed.isEmpty() && on() && killcam.getAsBoolean())
+            film = new KillcamRecorder(npc -> eventFor(npc.getId()) != null, true);
+        recorders().forEach(recorder -> recorder.clientTick(client));
+        for (Film done : List.copyOf(films)) if (done.recorder.finished(cycle)) send(done);
+    }
+
+    private Set<KillcamRecorder> recorders() {
+        Set<KillcamRecorder> all = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (film != null) all.add(film);
+        if (run != null && run.film != null) all.add(run.film);
+        for (Film ending : films) all.add(ending.recorder);
+        return all;
+    }
+
+    private Armed eventFor(int npcId) {
+        long now = System.currentTimeMillis() / 1000;
+        for (Armed event : armed) if (event.choice.isBoss(npcId) && event.choice.playable(now)) return event;
+        return null;
+    }
+
+    /** Game thread. The player's own first hit on the boss starts an attempt. */
+    synchronized void hitsplat(Client client, Actor actor, Hitsplat splat) {
+        recorders().forEach(recorder -> recorder.hit(actor, splat, client.getGameCycle()));
+        if (!(actor instanceof NPC) || !splat.isMine()) return;
+        NPC npc = (NPC) actor;
+        if (run != null && !run.stopping) {
+            if (!run.event.choice.isBoss(npc.getId())) return;
+            run.hit.add(npc);
+            run.contactAt = gameTick;
+        } else {
+            // A hit can land after the death it belongs to, but never starts a fight with something dead.
+            if (npc.isDead() && dying != npc) return;
+            Integer first = earlier.putIfAbsent(npc, gameTick);
+            Armed event = run == null && on() ? eventFor(npc.getId()) : null;
+            if (event == null || !start(client, event, first == null ? gameTick : first)) return;
+            earlier.remove(npc);
+            run.hit.add(npc);
+        }
+        if (dying == npc) killed(npc, client.getTickCount(), client.getGameCycle());
+    }
+
+    private boolean start(Client client, Armed event, int firstHit) {
+        // Someone who changed gear after the first hit would get a cheaper attempt than the one they fought.
+        boolean midway = firstHit < gameTick && firstHit <= gameTick - lead.size();
+        if (midway || settled < SETTLE || unreadable || !event.transport.sameIdentity()) {
+            if (firstHit >= 0 && (midway || status.isEmpty())) status = "This fight began before recording was ready. The next one is recorded.";
+            return false;
+        }
+        while (lead.size() > gameTick - firstHit + BEFORE_HIT) lead.removeFirst();
+        Run current = new Run(event, freeWorld(client), value(client, event), film);
         try {
-            try { current.value = new BudgetValue(current.transport.preview()); }
-            catch (Exception ignored) { /* Older servers still accept the original capture format. */ }
-            synchronized (this) { if (run != current) return; }
-            current.transport.activate();
-            synchronized (this) {
-                if (run != current) return;
-            }
-            JsonObject response;
-            try {
-                response = current.transport.begin();
-            } catch (BudgetPilotTransport.LostResponse lost) {
-                throw lost;
-            } catch (java.io.IOException refused) {
-                // The server refuses once while it expires an idle attempt left by a crash; ask again.
-                synchronized (this) { if (run != current) return; }
-                response = current.transport.begin();
-            }
-            attemptId = positiveInt(response, "attempt_id");
-            int number = positiveInt(response, "attempt_number");
-            boolean fresh = acknowledges(response, attemptId, number, 0, "capturing");
-            if (!fresh) {
-                // An attempt left open by a crash or lost connection cannot be continued: its frames are
-                // gone. Close it, then start once more so the player is not stuck until it expires.
-                synchronized (this) { if (run != current) return; status = "Closing interrupted attempt…"; }
-                try { current.transport.abort(attemptId); }
-                catch (java.io.IOException closed) { /* the server answers a successful abort with 409 */ }
-                attemptId = 0;
-                synchronized (this) { if (run != current) return; }
-                response = current.transport.begin();
-                attemptId = positiveInt(response, "attempt_id");
-                number = positiveInt(response, "attempt_number");
-                fresh = acknowledges(response, attemptId, number, 0, "capturing");
-            }
-            synchronized (this) {
-                if (run != current) {
-                    if (attemptId > 0) bestEffortAbort(current, attemptId);
-                    return;
-                }
-                current.attemptId = attemptId;
-                current.number = number;
-                if (!fresh || current.number <= 0) {
-                    fail(current, "Existing capture cannot be resumed");
-                    return;
-                }
-                status = "Attempt " + current.number + " · recording";
-            }
-        } catch (Exception e) {
-            synchronized (this) {
-                if (run == current) {
-                    if (current.attemptId == 0 && attemptId > 0) current.attemptId = attemptId;
-                    fail(current, "Could not start challenge");
-                }
-                else if (attemptId > 0) bestEffortAbort(current, attemptId);
-            }
+            for (var held : lead) sample(client, current, held);
+        } catch (RuntimeException ex) {
+            log.warn("Lower the Better attempt could not start: items could not be read", ex);
+            return false;
+        }
+        if (current.value.refused != 0) {
+            show(event, "Not recorded: " + name(client, current.value.refused) + " isn't allowed in this event.", -1);
+            return false;
+        }
+        lead.clear();
+        film = null;
+        run = current;
+        current.contactAt = gameTick;
+        status = addition = "";
+        changes++;
+        execute(current, () -> begin(current));
+        return run == current;
+    }
+
+    private static boolean freeWorld(Client client) {
+        var types = client.getWorldType();
+        return types != null && !types.contains(WorldType.MEMBERS);
+    }
+
+    private static BudgetValue value(Client client, Armed event) {
+        IntPredicate free = freeWorld(client) ? id -> BudgetItemContainers.members(client, id) : id -> false;
+        return new BudgetValue(event.prices, free);
+    }
+
+    private static String name(Client client, int id) {
+        var item = client.getItemDefinition(id);
+        return item == null || item.getName() == null ? "an item" : item.getName();
+    }
+
+    private void sample(Client client, Run current, BudgetItemContainers.Holdings held) {
+        var sample = current.capture.sample(held.tick, held.inventory, held.worn);
+        current.value.update(sample.holdings, sample.worn, true, id -> BudgetItemContainers.name(client, id));
+        current.pending.addLast(sample);
+        current.nextSequence = sample.sequence + 1;
+    }
+
+    /** Game thread, every game tick, also while a new area loads: walking there does not end anything. */
+    synchronized void tick(Client client) {
+        gameTick++;
+        settled++;
+        recorders().forEach(recorder -> recorder.gameTick(client));
+        if (!on()) {
+            if (run != null) end(run, End.SWITCHED_OFF, null);
+            armed = List.of();
+            nextLook = 0;
+            forget();
+        } else {
+            look();
+            if (run != null) record(client, run);
+            else if (!armed.isEmpty()) prepare(client);
+            else forget();
+        }
+        dying = null;
+        remind();
+    }
+
+    /** The website gives the deadline once the player's time runs. */
+    private void remind() {
+        long now = System.currentTimeMillis() / 1000;
+        for (Armed event : armed) {
+            Long deadline = event.choice.deadline;
+            if (deadline == null) continue;
+            if (deadline - now > NEARLY_UP) runsLong.add(event.choice.id);
+            else if (deadline > now && runsLong.remove(event.choice.id)) tell(Listener::timeNearlyUp);
         }
     }
 
-    /** Game thread: an NPC died. Only the server adapter's NPC IDs can end an attempt. */
+    private void forget() {
+        lead.clear();
+        setup = null;
+        setupFor = null;
+        near = false;
+        film = null;
+    }
+
+    private void prepare(Client client) {
+        near = beside(client, null);
+        if (settled < SETTLE) return;
+        BudgetItemContainers.Holdings held;
+        try { held = BudgetItemContainers.read(client); }
+        catch (RuntimeException ex) {
+            if (!unreadable) log.warn("Lower the Better waits: items could not be read", ex);
+            unreadable = true;
+            lead.clear();
+            return;
+        }
+        unreadable = false;
+        if (!lead.isEmpty() && held.tick != lead.getLast().tick + 1) lead.clear();
+        lead.addLast(held);
+        if (lead.size() > LEAD) lead.removeFirst();
+        try {
+            var next = armed.get(0);
+            var value = value(client, next);
+            Map<Integer, Integer> all = new HashMap<>(held.inventory);
+            held.worn.forEach((id, quantity) -> all.merge(id, quantity, Math::addExact));
+            value.update(all, held.worn, false, id -> null);
+            setup = value;
+            setupFor = next;
+        } catch (RuntimeException ex) { setup = null; }
+    }
+
+    /** Whether a boss is around, or with a run: whether the player and its boss are after each other. */
+    private boolean beside(Client client, Run current) {
+        var view = client.getTopLevelWorldView();
+        var me = client.getLocalPlayer();
+        if (view == null || me == null) return false;
+        for (NPC npc : view.npcs()) {
+            if (npc == null) continue;
+            if (current == null ? eventFor(npc.getId()) != null : current.event.choice.isBoss(npc.getId())
+                    && (npc.getInteracting() == me || me.getInteracting() == npc)) return true;
+        }
+        return false;
+    }
+
+    private void record(Client client, Run current) {
+        if (!current.event.transport.sameIdentity()) { end(current, End.SWITCHED_OFF, null); return; }
+        if (current.stopping) {
+            if (current.tracker.expired(client.getTickCount())) end(current, End.NO_KILL_COUNT, null);
+            else {
+                keepLead(client);
+                pump(current);
+            }
+            return;
+        }
+        if (current.film != null) current.film.surroundings(client);
+        if (beside(client, current)) current.contactAt = gameTick;
+        try { sample(client, current, BudgetItemContainers.read(client)); }
+        catch (RuntimeException ex) { end(current, End.RECORDING, ex); return; }
+        if (current.value.added > 0) {
+            addedItem = Math.max(0, current.value.addedItem);
+            addition = String.format("+%,d GP · ", current.value.added) + (addedItem > 0 ? "Item #" + addedItem : "new items");
+            addedUntil = System.currentTimeMillis() + 3000;
+        }
+        if (current.tracker.died()) {
+            // The kill tick is the last scored tick: loot picked up later never counts.
+            current.killTick = client.getTickCount();
+            current.capture.finish();
+            current.stopping = true;
+            List<Charge> charges = new ArrayList<>();
+            current.value.charged.forEach((id, paid) -> charges.add(new Charge(id, name(client, id), paid)));
+            charges.sort(Comparator.comparingLong((Charge charge) -> charge.gp).reversed());
+            current.charges = charges;
+        } else if (gameTick - current.contactAt > AWAY) {
+            end(current, End.LEFT, null);
+            return;
+        } else if (current.pending.size() >= BUFFER) {
+            end(current, End.CONNECTION, null);
+            return;
+        }
+        pump(current);
+    }
+
+    /** The next boss can be hit while this kill is still being sent. */
+    private void keepLead(Client client) {
+        try {
+            var held = BudgetItemContainers.read(client);
+            if (!lead.isEmpty() && held.tick != lead.getLast().tick + 1) lead.clear();
+            lead.addLast(held);
+            if (lead.size() > LEAD) lead.removeFirst();
+        } catch (RuntimeException ex) { lead.clear(); }
+    }
+
+    /** Game thread: an NPC died. Only the event's boss, hit by the player, can end an attempt. */
     synchronized void npcDied(NPC npc, int tick, int cycle) {
-        if (replay != null) replay.film.died(npc, cycle);
-        npcDied(npc.getId(), tick);
+        dying = npc;
+        earlier.remove(npc);
+        if (run != null && !run.stopping && run.hit.contains(npc)) killed(npc, tick, cycle);
     }
 
-    synchronized void npcDied(int npcId, int tick) {
-        Run current = run;
-        if (current != null && current.tracker != null && !current.stopping) current.tracker.npcDied(npcId, tick);
+    private void killed(NPC npc, int tick, int cycle) {
+        if (run.tracker.npcDied(npc.getId(), tick) && run.film != null) run.film.died(npc, cycle);
     }
 
     /** Game thread: a game message, used only to read the boss kill count. */
     synchronized void gameMessage(String message, int tick) {
-        Run current = run;
-        if (current == null || current.tracker == null) return;
-        current.tracker.chat(message, tick);
-        if (current.stopping) pump(current);
+        if (run == null) return;
+        run.tracker.chat(message, tick);
+        if (run.stopping) pump(run);
     }
 
-    synchronized void tick(Client client) {
-        if (replay != null) replay.film.gameTick(client);
-        if (preparation != null) {
-            if (!preparation.transport.sameIdentity()) { stop("Identity changed"); return; }
-            if (preparation.value != null) {
-                try {
-                    BudgetItemContainers.estimate(client, preparation.value);
-                    describe(preparation.value);
-                    status = preparation.value.unknown ? "Preview incomplete" : String.format("Preview · %,d GP", preparation.value.total);
-                } catch (RuntimeException ex) { stop("Preview interrupted"); }
-            }
-            return;
+    // How an attempt ends without a kill -----------------------------------------------------------------
+
+    synchronized void died() { interrupted(End.DEATH); }
+
+    /** Items can change unseen in a bank, so what was held before it says nothing about the next fight. */
+    synchronized void bankOpened() { interrupted(End.BANK); }
+
+    synchronized void loggedOut() { leaveWorld(End.LOGOUT); }
+    synchronized void hopped() { leaveWorld(End.HOP); }
+    synchronized void connectionLost() { leaveWorld(End.CONNECTION); }
+    synchronized void switchedOff() { leaveWorld(End.SWITCHED_OFF); armed = List.of(); nextLook = 0; status = ""; showUntil = 0; }
+
+    private void leaveWorld(End reason) {
+        interrupted(reason);
+        // A film still waiting for the end of the death goes out with what it has.
+        for (Film ending : List.copyOf(films)) send(ending);
+        forget();
+        earlier.clear();
+        settled = filmAt = 0;
+    }
+
+    private void interrupted(End reason) {
+        lead.clear();
+        // A kill that is already on its way still counts.
+        if (run != null && !(run.stopping && run.tracker.confirmed())) end(run, reason, null);
+    }
+
+    private void end(Run current, End reason, Exception cause) {
+        if (run != current) return;
+        String text = reason.text;
+        if (cause instanceof BudgetPilotTransport.Refused) text = refusal((BudgetPilotTransport.Refused) cause);
+        if (cause == null) log.info("Lower the Better attempt {} ended without a counted kill: {}", current.number, reason.wire);
+        else log.warn("Lower the Better attempt {} ended without a counted kill: {}", current.number, reason.wire, cause);
+        current.end = reason;
+        current.capture.invalidate();
+        current.pending.clear();
+        run = null;
+        // The rest of this fight is not a new attempt.
+        for (NPC npc : current.hit) earlier.put(npc, Integer.MIN_VALUE / 2);
+        addition = "";
+        show(current.event, text, -1);
+        nextLook = 0;
+        if (current.attemptId > 0) {
+            close(current, current.attemptId);
+            tell(Listener::stopped);
         }
-        Run current = run;
-        if (current == null || current.attemptId == 0) return;
-        if (current.stopping) {
-            if (current.killTick >= 0 && current.tracker.expired(client.getTickCount())) {
-                fail(current, "Kill count not confirmed; attempt ended");
-            }
-            return;
+    }
+
+    private static String refusal(BudgetPilotTransport.Refused answer) {
+        switch (answer.error) {
+            case "challenge_expired": return "Your time for this event is up.";
+            case "capture_expired": return "Your time is up, or the website didn't hear from RuneLite for too long.";
+            case "item_not_in_pilot_allowlist": return "You used an item that isn't allowed in this event.";
+            case "kill_count_replayed": return "This kill was already counted.";
+            case "capture_disabled": return "Recording is switched off on the website right now.";
+            case "unauthorized": return "You're signed out. Sign in again in the Soulrend sidebar.";
+            case "unavailable": return "You're not on the list of players for this event.";
+            case "challenge_unavailable": return "The website can't take another attempt from you right now.";
+            default: return "The website didn't accept this attempt" + (answer.error.isEmpty() ? "" : " (" + answer.error.replace('_', ' ') + ")") + ".";
         }
-        if (!current.transport.sameIdentity()) {
-            fail(current, "Identity changed; capture invalid");
-            return;
-        }
+    }
+
+    private void close(Run current, int attemptId) {
+        String reason = current.end.wire;
         try {
-            if (current.pending.size() >= BUFFER) {
-                fail(current, "Connection too slow; capture invalid");
-                return;
-            }
-            var sample = BudgetItemContainers.capture(client, current.capture);
-            if (current.value != null) {
-                try {
-                    current.value.update(sample.holdings, sample.worn, true, id -> BudgetItemContainers.name(client, id));
-                    describe(current.value);
-                } catch (RuntimeException ex) { current.value = null; detail = ""; }
-            }
-            current.pending.addLast(sample);
-            current.nextSequence = sample.sequence + 1;
-            if (current.tracker != null && current.tracker.died()) {
-                // The kill tick is the last scored tick: loot picked up later never counts.
-                current.killTick = sample.tick;
-                current.capture.finish();
-                current.stopping = true;
-                status = "Kill detected · confirming";
-            }
-            pump(current);
-        } catch (RuntimeException e) {
-            fail(current, "Capture continuity lost");
-        }
+            executor.execute(() -> {
+                try { current.event.transport.abort(attemptId, reason); }
+                catch (Exception ex) { log.debug("Lower the Better attempt stays open until the website closes it", ex); }
+                synchronized (this) {
+                    changes++;
+                    nextLook = 0;
+                }
+            });
+        } catch (RuntimeException ignored) { /* the website closes an attempt it no longer hears from */ }
     }
 
-    synchronized void seal() {
-        Run current = run;
-        if (current == null) return;
-        if (current.attemptId == 0 || current.nextSequence == 0) {
-            fail(current, "Capture stopped before baseline");
-            return;
-        }
-        if (current.stopping) return;
-        current.capture.finish();
-        current.stopping = true;
-        status = "Ending attempt…";
-        pump(current);
+    // The website ----------------------------------------------------------------------------------------
+
+    private void execute(Run current, Runnable work) {
+        try { executor.execute(work); }
+        catch (RuntimeException ex) { end(current, End.CONNECTION, ex); }
     }
 
-    synchronized void abort() { stop("Attempt aborted"); }
+    private synchronized boolean over(Run current) { return run != current; }
+
+    private void begin(Run current) {
+        var transport = current.event.transport;
+        int attemptId = 0;
+        try {
+            if (current.event.choice.deadline == null) replayOnceIfLost(transport::activate);
+            JsonObject response;
+            try {
+                response = replayOnceIfLost(() -> transport.begin(current.freeToPlay));
+            } catch (BudgetPilotTransport.Refused refused) {
+                if (!"capture_expired".equals(refused.error) || over(current)) throw refused;
+                // The website refuses once while it closes an attempt left by a crash; ask again.
+                response = transport.begin(current.freeToPlay);
+            }
+            attemptId = positiveInt(response, "attempt_id");
+            int number = positiveInt(response, "attempt_number");
+            if (!acknowledges(response, attemptId, number, 0, "capturing")) {
+                // An attempt left open by a crash or lost connection cannot be continued: its frames are
+                // gone. Close it, then start once more so the player is not stuck until it expires.
+                transport.abort(attemptId, End.CONNECTION.wire);
+                attemptId = 0;
+                if (over(current)) return;
+                response = transport.begin(current.freeToPlay);
+                attemptId = positiveInt(response, "attempt_id");
+                number = positiveInt(response, "attempt_number");
+                if (!acknowledges(response, attemptId, number, 0, "capturing"))
+                    throw new IllegalStateException("An older attempt is still open");
+            }
+            synchronized (this) {
+                if (run != current) {
+                    close(current, attemptId);
+                    return;
+                }
+                current.attemptId = attemptId;
+                current.number = number;
+                changes++;
+                log.info("Lower the Better attempt {} started", number);
+                tell(Listener::started);
+                pump(current);
+            }
+        } catch (Exception ex) {
+            synchronized (this) {
+                if (run == current) {
+                    current.attemptId = attemptId;
+                    end(current, End.CONNECTION, ex);
+                } else if (attemptId > 0) close(current, attemptId);
+            }
+        }
+    }
 
     private void pump(Run current) {
-        if (run != current || current.inFlight) return;
-        if (!current.pending.isEmpty()
-                && (current.stopping || current.sentSequence == 0 || current.pending.size() >= BATCH)) {
-            List<BudgetAttemptCapture.Sample> batch = new ArrayList<>();
-            while (!current.pending.isEmpty() && batch.size() < BATCH) batch.add(current.pending.removeFirst());
+        if (run != current || current.attemptId == 0 || current.inFlight || gameTick < current.retryAt) return;
+        if (current.unanswered == null && !current.pending.isEmpty()
+                && (current.stopping || !current.sentFirst || current.pending.size() >= BATCH)) {
+            current.unanswered = new ArrayList<>();
+            while (!current.pending.isEmpty() && current.unanswered.size() < BATCH)
+                current.unanswered.add(current.pending.removeFirst());
+        }
+        if (current.unanswered != null) {
             current.inFlight = true;
-            try {
-                executor.execute(() -> send(current, batch));
-            } catch (RuntimeException e) {
-                fail(current, "Capture worker unavailable");
-            }
-        } else if (current.stopping && current.pending.isEmpty()) {
-            boolean kill = current.killTick >= 0;
-            if (kill && !current.tracker.confirmed()) return;
+            List<BudgetAttemptCapture.Sample> batch = current.unanswered;
+            execute(current, () -> send(current, batch));
+        } else if (current.stopping && current.tracker.confirmed()) {
             current.inFlight = true;
-            try {
-                executor.execute(() -> { if (kill) sendKill(current); else finish(current); });
-            } catch (RuntimeException e) {
-                fail(current, "Capture worker unavailable");
-            }
+            execute(current, () -> sendKill(current));
         }
     }
 
@@ -342,7 +750,6 @@ final class BudgetPilotController {
     /**
      * QA-12: an ambiguous loss (no HTTP response) is replayed exactly once with the same payload,
      * so a write the server already applied is acknowledged instead of abandoning a valid attempt.
-     * A second loss, or any refusal, still fails closed.
      */
     static JsonObject replayOnceIfLost(CaptureCall call) throws IOException {
         try {
@@ -389,98 +796,87 @@ final class BudgetPilotController {
 
     private void send(Run current, List<BudgetAttemptCapture.Sample> batch) {
         try {
-            synchronized (this) { if (run != current) return; }
-            JsonObject response = replayOnceIfLost(() -> current.transport.append(current.attemptId, batch));
+            if (over(current)) return;
+            JsonObject response = replayOnceIfLost(() -> current.event.transport.append(current.attemptId, batch));
             int next = batch.get(batch.size() - 1).sequence + 1;
-            if (!acknowledges(response, current.attemptId, current.number, next, "capturing")) {
-                throw new IllegalStateException("Capture acknowledgement mismatch");
-            }
+            if (!acknowledges(response, current.attemptId, current.number, next, "capturing"))
+                throw new IllegalStateException("The website answered for another moment of the attempt");
             long gp = nonNegativeLong(response, "provisional_gp");
             synchronized (this) {
                 if (run != current) return;
-                current.sentSequence = next;
                 current.gp = gp;
-                current.inFlight = false;
-                if (!current.stopping) status = "Attempt " + current.number + " · " + String.format("%,d", gp) + " GP";
+                current.unanswered = null;
+                current.sentFirst = true;
+                answered(current);
                 pump(current);
             }
-        } catch (Exception e) {
-            synchronized (this) {
-                if (run == current) fail(current, "Capture rejected or connection lost");
-            }
-        }
+        } catch (Exception ex) { failed(current, ex); }
     }
 
-    private void finish(Run current) {
-        try {
-            synchronized (this) { if (run != current) return; }
-            JsonObject response = replayOnceIfLost(() -> current.transport.finish(current.attemptId, current.nextSequence));
-            if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
-                throw new IllegalStateException("Capture not sealed");
-            synchronized (this) {
-                if (run != current) return;
-                status = "Attempt ended without a kill · not scored";
-                run = null;
-                replay = null;
-            }
-        } catch (Exception e) {
-            synchronized (this) {
-                if (run == current) fail(current, "Capture could not be sealed");
-            }
+    private void answered(Run current) {
+        current.inFlight = false;
+        current.failingSince = -1;
+    }
+
+    /** A hiccup is tried again while there is room for more ticks; the website takes an exact repeat only once. */
+    private synchronized void failed(Run current, Exception ex) {
+        if (run != current) return;
+        if (current.failingSince < 0) current.failingSince = gameTick;
+        if (!BudgetPilotTransport.passing(ex) || gameTick - current.failingSince >= BUFFER) {
+            end(current, End.CONNECTION, ex);
+            return;
         }
+        log.debug("Lower the Better attempt {} waits for the website", current.number, ex);
+        current.inFlight = false;
+        current.retryAt = gameTick + RETRY_EVERY;
     }
 
     private void sendKill(Run current) {
+        KillResult result;
         try {
-            synchronized (this) { if (run != current) return; }
+            if (over(current)) return;
             int npc = current.tracker.npc(), count = current.tracker.killCount();
-            JsonObject response = replayOnceIfLost(() -> current.transport.kill(current.attemptId,
+            JsonObject response = replayOnceIfLost(() -> current.event.transport.kill(current.attemptId,
                 current.nextSequence, npc, current.killTick, count));
             if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
-                throw new IllegalStateException("Kill not recorded");
+                throw new IllegalStateException("The website did not record the kill");
             String verification = strictString(response, "verification");
-            if (!"verified".equals(verification) && !"pending".equals(verification))
+            boolean verified = "verified".equals(verification);
+            if (!verified && !"pending".equals(verification))
                 throw new IllegalArgumentException("Unknown kill verification status");
-            long gp = nonNegativeLong(response, "scored_gp");
+            long gp = nonNegativeLong(response, "scored_gp"), best = current.event.prices.best;
+            var wanted = response.get("killcam_wanted");
             synchronized (this) {
                 if (run != current) return;
-                status = String.format("%,d", gp) + " GP · " + ("verified".equals(verification)
-                    ? "verified" : "kill recorded, awaiting staff review");
-                if ("verified".equals(verification) && current.value != null && current.value.best >= 0 && gp < current.value.best)
-                    status = String.format("New PB · %,d GP", gp);
-                detail = "Kill captured · KC " + count;
-                hideAt = System.currentTimeMillis() + 8000;
+                String text = best < 0 || gp < best ? "New best" : "Kill counted";
+                show(current.event, verified ? text : text + ", waiting for a staff check", gp);
+                log.info("Lower the Better attempt {} counted", current.number);
                 run = null;
+                nextLook = 0;
+                current.event.pricedAt = 0; // The best and the leader may have changed.
                 // The website keeps the film of the cheapest kill only, so another one is not sent at all.
-                var wanted = response.get("killcam_wanted");
-                if (wanted == null || !wanted.isJsonPrimitive() || !wanted.getAsBoolean()) replay = null;
-                else if (replay != null) replay.attemptId = current.attemptId;
+                if (current.film != null && wanted != null && wanted.isJsonPrimitive() && wanted.getAsBoolean())
+                    films.add(new Film(current.film, current.event.transport, current.attemptId));
             }
-        } catch (Exception e) {
-            synchronized (this) {
-                if (run == current) fail(current, "Kill could not be recorded");
-            }
+            result = new KillResult(current.event.choice.event, current.event.choice.boss, gp, best,
+                current.event.prices.leader, verified, current.charges);
+        } catch (Exception ex) {
+            failed(current, ex);
+            return;
         }
+        tell(moment -> moment.counted(result));
     }
 
-    private void fail(Run current, String reason) {
-        if (run != current) return;
-        current.capture.invalidate();
-        current.pending.clear();
-        run = null;
-        replay = null;
-        status = reason;
-        detail = addition = "";
-        hideAt = System.currentTimeMillis() + 5000;
-        if (current.attemptId > 0) bestEffortAbort(current, current.attemptId);
-    }
-
-    private void bestEffortAbort(Run current, int attemptId) {
+    private void send(Film done) {
+        films.remove(done);
+        KillcamClip clip = done.recorder.take();
+        if (clip == null) return;
         try {
             executor.execute(() -> {
-                try { current.transport.abort(attemptId); }
-                catch (Exception ignored) { /* server expires incomplete capture */ }
+                // The kill already counts. Without its film the website only shows no killcam.
+                try { done.transport.replay(done.attemptId, clip); }
+                catch (Exception ex) { log.warn("Lower the Better killcam could not be sent", ex); }
             });
-        } catch (RuntimeException ignored) { /* server expires incomplete capture */ }
+        } catch (RuntimeException ignored) { /* no killcam */ }
     }
 }

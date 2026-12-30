@@ -19,12 +19,13 @@ public class ConfigDisclosureTest
 	@Test
 	public void sendingSettingsCarryTheRequiredWarningAndExtrasAreOff() throws Exception
 	{
-		for (String name : new String[]{"automaticEvidence", "twoFrameEvidence", "liveStatPreview", "submitInferredDuplicates", "proofKillcams"})
+		for (String name : new String[]{"automaticEvidence", "twoFrameEvidence", "liveStatPreview", "submitInferredDuplicates", "proofKillcams",
+			"recordAttempts", "attemptKillcams"})
 		{
 			Method setting = SoulrendConfig.class.getMethod(name);
 			assertTrue(name, setting.getAnnotation(ConfigItem.class).warning().startsWith(REQUIRED));
-			// The install warning covers the screenshots; everything on top of them is the player's own choice.
-			assertEquals(name, "automaticEvidence".equals(name), setting.invoke(defaults));
+			// The install warning covers the screenshots and Lower the Better; everything else is the player's own choice.
+			assertEquals(name, java.util.Set.of("automaticEvidence", "recordAttempts", "attemptKillcams").contains(name), setting.invoke(defaults));
 		}
 	}
 

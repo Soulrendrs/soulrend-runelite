@@ -4,10 +4,6 @@ import net.runelite.client.config.*;
 
 @ConfigGroup(SoulrendBuild.CONFIG_GROUP)
 public interface SoulrendConfig extends Config {
-    @ConfigItem(keyName = "budgetOverlay", name = "Lower the Better GP overlay", position = 88,
-        description = "Show frozen-price estimates during explicit preparation and attempts")
-    default boolean budgetOverlay() { return false; }
-
 	@ConfigItem(keyName = "automaticEvidence", name = "Send bingo screenshots", section = bingoSection,
 		description = "Sends a screenshot when a drop or kill counts for your bingo. Off: you upload your proofs on the website yourself.",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to " + SoulrendBuild.SITE_HOST + ". Your chatbox is visible, including private messages in it. Split private messages are hidden.")
@@ -21,6 +17,27 @@ public interface SoulrendConfig extends Config {
 		position = 2
 	)
 	String bingoSection = "bingoSection";
+
+	@ConfigSection(
+		name = "Lower the Better",
+		description = "Killing the boss with the cheapest setup.",
+		position = 3
+	)
+	String budgetSection = "budgetSection";
+
+	@ConfigItem(keyName = "recordAttempts", name = "Record my attempts", section = budgetSection, position = 1,
+		description = "Records an attempt from your first hit on the event's boss until it dies. Off: you don't take part and nothing is sent.",
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. During an event you joined it sends the gear and inventory of each attempt and your kill count to " + SoulrendBuild.SITE_HOST + ".")
+	default boolean recordAttempts() { return true; }
+
+	@ConfigItem(keyName = "attemptKillcams", name = "Killcam", section = budgetSection, position = 2,
+		description = "Adds a 3D replay of your cheapest kill to the event page. You can watch it right away, others when the event is over.",
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a 3D film of your own fight to " + SoulrendBuild.SITE_HOST + ": your character's look and steps around the monster, hits, health, prayers, gear and inventory. Never other players or chat.")
+	default boolean attemptKillcams() { return true; }
+
+	@ConfigItem(keyName = "attemptCostOverlay", name = "Show the cost in game", section = budgetSection, position = 3,
+		description = "Shows what your setup costs when you're near the boss and during an attempt.")
+	default boolean attemptCostOverlay() { return true; }
 
 	// ---- Setup ----
 

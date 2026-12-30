@@ -14,24 +14,26 @@ final class CompanionCatalogResponse {
         final Long started, ended;
         /** The player's own recorded cost; null when unknown or not scored. */
         final Long gp;
-        Attempt(long number, String status, String verification, Long started, Long ended, Long gp) {
-            this.gp = gp;
+        /** Why it ended without a counted kill, in the website's words; empty when there is nothing to say. */
+        final String note;
+        Attempt(long number, String status, String verification, Long started, Long ended, Long gp, String note) {
+            this.gp = gp; this.note = note == null ? "" : note;
             this.number = number; this.status = status; this.verification = verification;
             this.started = started; this.ended = ended;
         }
     }
     enum GameplayState {
-        UNKNOWN("Recording unavailable", "The server did not say whether you can play yet. Check the event on the website."),
-        EVENT_ENDED("Event closed", "This event is no longer accepting attempts."),
-        PARTICIPATION_SUSPENDED("Participation unavailable", "Contact event staff to review your participation."),
-        REGISTRATION_PENDING("Awaiting approval", "Staff must approve your registration."),
-        AWAITING_KICKOFF("Registration confirmed", "The event will start automatically at its scheduled time."),
-        KICKOFF_DELAYED("Kickoff delayed", "The server is waiting for readiness checks. It will retry automatically."),
-        ROSTER_MISSING("Roster unavailable", "Your registration is accepted, but this character has no initialized gameplay roster. Contact event staff."),
-        CAPTURE_DISABLED("Recording unavailable", "You're on the roster, but recording is switched off on the server right now."),
-        /** Offers the start button only. The server still authorizes every attempt itself. */
-        RECORDING_READY("Ready to play", "Start an attempt before you head to the boss. It ends by itself when the boss dies."),
-        ATTEMPTS_FINISHED("Attempts finished", "Your attempts or your time are used up. Check the event page for the standings.");
+        UNKNOWN("Check the website", "The event page shows whether you can play yet."),
+        EVENT_ENDED("Event over", "The standings are on the event page."),
+        PARTICIPATION_SUSPENDED("Not taking part", "The event staff can tell you more."),
+        REGISTRATION_PENDING("Sign-up received", "You can play once staff have accepted it."),
+        AWAITING_KICKOFF("You're in", "The event starts by itself at its start time."),
+        KICKOFF_DELAYED("Starting soon", "The event is almost ready. It starts by itself."),
+        ROSTER_MISSING("Not on the player list", "This character wasn't on the list when the event started. The event staff can help."),
+        CAPTURE_DISABLED("Recording is off for now", "The website isn't taking attempts at the moment."),
+        /** The website still authorizes every attempt itself. */
+        RECORDING_READY("Ready to play", "Just fight the boss. Recording starts with your first hit and stops when it dies."),
+        ATTEMPTS_FINISHED("You're done", "Your attempts or your time are used up. The standings are on the event page.");
 
         final String title, message;
         GameplayState(String title, String message) { this.title = title; this.message = message; }
@@ -189,7 +191,8 @@ final class CompanionCatalogResponse {
                 if (start == null || end != null && end < start) throw new IllegalArgumentException();
                 if (!"sealed".equals(status) && !"none".equals(verification))
                     throw new IllegalArgumentException();
-                attempts.add(new Attempt(n, status, verification, start, end, optionalInteger(a.get("scored_gp"))));
+                attempts.add(new Attempt(n, status, verification, start, end, optionalInteger(a.get("scored_gp")),
+                    optionalString(a.get("note"), 200)));
             }
         }
         // This additive field is explanatory only. A malformed future diagnostic

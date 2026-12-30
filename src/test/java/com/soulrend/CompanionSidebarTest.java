@@ -130,7 +130,7 @@ public class CompanionSidebarTest {
             SwingUtilities.invokeAndWait(() -> {
                 Container panel = fixture.sidebar.getWrappedPanel();
                 clickTooltip(panel, "View Budget fixture");
-                assertTrue(hasText(panel, "Staff must approve your registration."));
+                assertTrue(hasText(panel, "You can play once staff have accepted it."));
                 assertTrue(hasText(panel, "Attempts:"));
                 assertFalse(hasText(panel, "Open bingo board"));
             });
@@ -140,12 +140,12 @@ public class CompanionSidebarTest {
             fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
                 Container panel = fixture.sidebar.getWrappedPanel();
-                assertTrue(hasText(panel, "Kickoff delayed"));
+                assertTrue(hasText(panel, "Starting soon"));
                 assertTrue(hasText(panel, "View event on website"));
                 clickTooltip(panel, "Back to event list");
                 clickTooltip(panel, "View Classic fixture");
                 assertTrue(hasText(panel, "Open bingo board"));
-                assertFalse(hasText(panel, "Kickoff delayed"));
+                assertFalse(hasText(panel, "Starting soon"));
             });
             assertEquals(2, fixture.requests.size());
             assertTrue(fixture.work.isEmpty());
@@ -165,7 +165,7 @@ public class CompanionSidebarTest {
         }
     }
 
-    @Test public void liveCompetitionOffersTheAttemptButtonOnlyWhenTheServerIsReady() throws Exception {
+    @Test public void aLiveCompetitionRecordsByItselfOnceTheServerIsReady() throws Exception {
         try (Fixture fixture = new Fixture()) {
             var plugin = new SoulrendPlugin();
             plugin.budgetPilot = new BudgetPilotController(fixture.api, Runnable::run);
@@ -176,7 +176,7 @@ public class CompanionSidebarTest {
             SwingUtilities.invokeAndWait(() -> {
                 Container panel = fixture.sidebar.getWrappedPanel();
                 clickTooltip(panel, "View Budget fixture");
-                assertTrue(hasText(panel, "Recording unavailable"));
+                assertTrue(hasText(panel, "Recording is off for now"));
                 assertFalse(hasText(panel, "Start attempt"));
                 assertTrue(hasText(panel, "#2 · 388,500 GP"));
                 assertTrue(hasText(panel, "Prize: 50,000,000 GP"));
@@ -188,7 +188,8 @@ public class CompanionSidebarTest {
             SwingUtilities.invokeAndWait(() -> {
                 Container panel = fixture.sidebar.getWrappedPanel();
                 assertTrue(hasText(panel, "Ready to play"));
-                assertTrue(hasText(panel, "Start attempt"));
+                assertFalse("nothing to press", hasText(panel, "Start attempt"));
+                assertTrue(hasText(panel, "Waiting for a staff check"));
                 fixture.sidebar.data.setPlugin(null);
             });
         }

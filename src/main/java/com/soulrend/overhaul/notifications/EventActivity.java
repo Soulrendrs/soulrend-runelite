@@ -77,7 +77,7 @@ public final class EventActivity {
             case UPLOADED: return "Awaiting review";
             case CONFIRMED: return "Confirmed";
             case REJECTED: return "Rejected";
-            default: return "Invalidated";
+            default: return "Didn't count";
         }
     }
 
@@ -87,7 +87,7 @@ public final class EventActivity {
             case UPLOADED: return kind == Kind.PROOF_SUBMITTED ? "Proof uploaded" : "Attempt uploaded";
             case REJECTED: return kind == Kind.REGISTRATION_REJECTED ? "Registration rejected"
                     : kind == Kind.PROOF_REJECTED ? "Proof rejected" : "Attempt rejected";
-            case INVALIDATED: return "Result invalidated";
+            case INVALIDATED: return kind == Kind.ATTEMPT_RECORDED ? message : "Didn't count";
             default: return message;
         }
     }

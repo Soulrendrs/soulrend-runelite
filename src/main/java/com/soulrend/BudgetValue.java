@@ -5,13 +5,14 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Device-local estimate. Only a server acknowledgement determines the recorded GP.
- * The charging rules are the website's own ({@code lower_the_better/pilot.py} and {@code doses.py});
- * change them together.
+ * The charging rules are the website's own ({@code lower_the_better/pilot.py}, {@code valuation.py} and
+ * {@code doses.py}); change them together.
  */
 final class BudgetValue {
     /** Left behind by the last dose. */
@@ -25,20 +26,70 @@ final class BudgetValue {
         Family(String name, int doses) { this.name = name; this.doses = doses; }
     }
 
+    /** The website's price list for one event. Shared by every attempt in it. */
+    static final class Prices {
+        private final Map<Integer, Long> prices = new HashMap<>(), alch = new HashMap<>();
+        /** What an ornamented, charged, locked or noted item is made of. */
+        private final Map<Integer, Map<Integer, Integer>> parts = new HashMap<>();
+        /** Whether staff listed the allowed items. Otherwise an item without any price costs nothing. */
+        private final boolean allowlist;
+        final long best, leader;
+
+        Prices(JsonObject payload) {
+            best = value(payload, "best_gp");
+            leader = value(payload, "leader_gp");
+            JsonObject rates = payload.getAsJsonObject("prices");
+            if (rates == null || rates.size() > LIMIT) throw new IllegalArgumentException("Invalid catalogue");
+            for (String id : rates.keySet()) prices.put(Integer.parseInt(id), value(rates, id));
+            // A website from before these tables refuses every item it has no price for.
+            allowlist = !payload.has("allowlist") || payload.get("allowlist").getAsBoolean();
+            if (payload.has("alch")) {
+                JsonObject values = payload.getAsJsonObject("alch");
+                if (values.size() > LIMIT) throw new IllegalArgumentException("Invalid catalogue");
+                for (String id : values.keySet()) alch.put(Integer.parseInt(id), value(values, id));
+            }
+            if (payload.has("parts")) {
+                JsonObject made = payload.getAsJsonObject("parts");
+                if (made.size() > LIMIT) throw new IllegalArgumentException("Invalid catalogue");
+                for (String id : made.keySet()) {
+                    Map<Integer, Integer> pieces = new HashMap<>();
+                    for (var piece : made.getAsJsonArray(id))
+                        pieces.put(piece.getAsJsonArray().get(0).getAsInt(), piece.getAsJsonArray().get(1).getAsInt());
+                    parts.put(Integer.parseInt(id), pieces);
+                }
+            }
+        }
+
+        private Map<Integer, Integer> inParts(Map<Integer, Integer> items) {
+            Map<Integer, Integer> result = new HashMap<>();
+            items.forEach((id, quantity) -> parts.getOrDefault(id, Map.of(id, 1)).forEach(
+                (part, count) -> result.merge(part, Math.multiplyExact(count, quantity), Math::addExact)));
+            return result;
+        }
+
+        /** GP for one, or null when staff did not allow it in this event. */
+        private Long of(int id) {
+            Long price = prices.get(id);
+            return price != null ? price : allowlist ? null : alch.getOrDefault(id, 0L);
+        }
+    }
+
+    private static final int LIMIT = 20_001;
     private final Map<Integer, Family> families = new HashMap<>();
-    final Map<Integer, Long> prices = new HashMap<>();
-    final long best, leader;
+    private final Prices prices;
+    /** Members items on a free-to-play world, where they cannot be used. */
+    private final IntPredicate free;
+    /** What was paid for so far: item to {quantity, GP}. */
+    final Map<Integer, long[]> charged = new HashMap<>();
     private Map<Integer, Integer> previous;
     long total, equipment, inventory, added;
     int addedItem;
-    boolean unknown;
+    /** An item staff did not allow, or 0. */
+    int refused;
 
-    BudgetValue(JsonObject payload) {
-        best = value(payload, "best_gp");
-        leader = value(payload, "leader_gp");
-        JsonObject rates = payload.getAsJsonObject("prices");
-        if (rates == null || rates.size() > 20001) throw new IllegalArgumentException("Invalid catalogue");
-        for (String id : rates.keySet()) prices.put(Integer.parseInt(id), value(rates, id));
+    BudgetValue(Prices prices, IntPredicate free) {
+        this.prices = prices;
+        this.free = free;
     }
 
     private static long value(JsonObject data, String key) {
@@ -49,31 +100,36 @@ final class BudgetValue {
     }
 
     /** @param names an item's name, or null when it has none to go by */
-    void update(Map<Integer,Integer> items, Map<Integer,Integer> worn, boolean recording, IntFunction<String> names) {
+    void update(Map<Integer,Integer> held, Map<Integer,Integer> equipped, boolean recording, IntFunction<String> names) {
+        Map<Integer, Integer> items = prices.inParts(held), worn = prices.inParts(equipped);
         added = 0;
         addedItem = 0;
         if (!recording) {
             total = 0;
-            unknown = false;
+            refused = 0;
+            charged.clear();
         }
         if (!recording || previous == null) equipment = inventory = 0;
         boolean later = recording && previous != null;
-        Map<Integer, Integer> free = later ? usedUp(previous, items, names) : Map.of();
+        Map<Integer, Integer> used = later ? usedUp(previous, items, names) : Map.of();
         for (var entry : items.entrySet()) {
             int id = entry.getKey(), quantity = entry.getValue();
-            Long unit = prices.get(id);
-            int delta = later ? Math.max(0, quantity - previous.getOrDefault(id, 0) - free.getOrDefault(id, 0)) : quantity;
+            int delta = later ? Math.max(0, quantity - previous.getOrDefault(id, 0) - used.getOrDefault(id, 0)) : quantity;
+            if (delta == 0) continue;
+            Long unit = free.test(id) ? Long.valueOf(0) : prices.of(id);
             if (unit == null) {
-                // A part-used potion was already paid for, even when that dose has no price.
-                if (delta > 0) unknown = true;
+                refused = id;
                 continue;
             }
             long charge = Math.multiplyExact(unit, (long) delta);
             total = Math.addExact(total, charge);
+            long[] paid = charged.computeIfAbsent(id, key -> new long[2]);
+            paid[0] += delta;
+            paid[1] = Math.addExact(paid[1], charge);
             if (!later) {
-                long equipped = Math.multiplyExact(unit, (long) worn.getOrDefault(id, 0));
-                equipment = Math.addExact(equipment, equipped);
-                inventory = Math.addExact(inventory, charge - equipped);
+                long worth = Math.multiplyExact(unit, (long) worn.getOrDefault(id, 0));
+                equipment = Math.addExact(equipment, worth);
+                inventory = Math.addExact(inventory, charge - worth);
             } else if (charge > 0) {
                 addedItem = added == 0 ? id : -1;
                 added = Math.addExact(added, charge);
