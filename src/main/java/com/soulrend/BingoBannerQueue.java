@@ -27,6 +27,8 @@ final class BingoBannerQueue {
         String source = "Soulrend Bingo";
         /** Replaces the usual heading, for cards that aren't about one tile. */
         String heading;
+        /** A second line under the detail, or null. */
+        String note;
         volatile Icon icon;
 
         Card(String key, String objective, String team, String detail, boolean completed,

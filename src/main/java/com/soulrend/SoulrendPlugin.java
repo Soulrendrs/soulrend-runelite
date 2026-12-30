@@ -445,7 +445,7 @@ public class SoulrendPlugin extends Plugin {
 			@Override public void started() { bannerSound.playBingoCue(BannerSoundService.BingoCue.ATTEMPT_START); }
 			@Override public void stopped() { bannerSound.playBingoCue(BannerSoundService.BingoCue.ATTEMPT_STOPPED); }
 			@Override public void timeNearlyUp() { bannerSound.playBingoCue(BannerSoundService.BingoCue.TIME_NEARLY_UP); }
-			@Override public void counted(BudgetPilotController.KillResult kill) { bannerSound.playBingoCue(killSound(kill)); }
+			@Override public void counted(BudgetPilotController.KillResult kill) { clientThread.invokeLater(() -> showReceipt(kill)); }
 		});
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
@@ -1805,6 +1805,17 @@ public class SoulrendPlugin extends Plugin {
                 panel.queueScopedBingoRefresh(token, character);
         });
     }
+
+	/** The boss is dead and the website took the kill, so nothing has to wait for the end of this fight. */
+	private void showReceipt(BudgetPilotController.KillResult kill) {
+		Runnable sound = () -> bannerSound.playBingoCue(killSound(kill));
+		if (!config.killReceipt()) {
+			sound.run();
+			return;
+		}
+		fight.stop();
+		clogBanner.bingoCards.offer(KillReceipt.card(now(), kill, sound));
+	}
 
 	/** Only the best news of a kill is heard. The first kill is a personal best, and a record needs one to beat. */
 	static BannerSoundService.BingoCue killSound(BudgetPilotController.KillResult kill) {
