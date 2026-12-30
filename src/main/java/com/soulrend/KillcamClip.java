@@ -122,6 +122,8 @@ final class KillcamClip {
     private final List<Object[]> worn = new ArrayList<>(), bag = new ArrayList<>(), prayers = new ArrayList<>();
     private final Map<Integer, List<Integer>> byShape = new HashMap<>();
     private int corners;
+    /** The clip starts here; what was filmed before it is left out. */
+    int from;
     int killedAt = -1, end;
 
     /** The number of this pose, or -1 when the clip is full. The same shape is stored once. */
@@ -172,7 +174,7 @@ final class KillcamClip {
     }
 
     byte[] encode(com.google.gson.Gson gson) throws IOException {
-        int start = Math.max(0, end - MAX_CYCLES);
+        int start = Math.max(from, end - MAX_CYCLES);
         // Actors that were gone before the kept part begins have no place in it.
         int[] actorIds = new int[actors.size()];
         List<Map<String, Object>> cast = new ArrayList<>();

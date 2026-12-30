@@ -34,12 +34,13 @@ import net.runelite.api.gameval.VarPlayerID;
  * Films one boss fight for a replay on the website: the player's own character, the boss, whatever attacks
  * the player, their projectiles and hits, and the floor around them. Never another player.
  *
- * <p>Belongs to no event type: give it the NPCs that count and it starts at first contact. Game thread only,
- * until {@link #take()} hands over the clip. The idea comes from HC Kill Cam; this is our own code.
+ * <p>Belongs to no event type: give it the NPCs that count and it films from first contact. The clip runs from
+ * the attack behind the first hit until the monster is gone, its death included. Game thread only, until {@link #take()} hands over the clip. The idea comes from HC Kill Cam; this is our own code.
  */
 final class KillcamRecorder {
-    private static final int AFTER_KILL = 150; // Three seconds, for the death animation.
+    private static final int AFTER_KILL = 300; // Six seconds at most, for a body that stays.
     private static final int LOST_CONTACT = 3000; // A minute away from the boss: the next contact is a new fight.
+    private static final int SWING = 150; // An attack starts at most this long before its hit lands.
     private static final int MOVE_EVERY = 5, RANGE = 14, MAX_ACTORS = 200, MAX_EXTRAS = 8, MAX_SCENE_CORNERS = 90_000;
     private static final int HIDDEN = 12345678; // The game's mark for a floor corner that is not drawn.
 
@@ -52,7 +53,13 @@ final class KillcamRecorder {
     private final Map<Object, KillcamClip.Actor> cast = new IdentityHashMap<>();
     private final Map<String, Integer> poses = new HashMap<>();
     private int sceneCorners;
-    private boolean broken;
+    private boolean broken, gone;
+    private NPC killed;
+    /** When each monster's fight began, and the attacks that no hit followed yet. */
+    private final Map<Actor, Integer> fights = new IdentityHashMap<>();
+    private final Map<Actor, List<Integer>> attacks = new IdentityHashMap<>();
+    private int myAnimation = -1;
+    private final Map<Actor, Integer> theirAnimation = new IdentityHashMap<>();
 
     KillcamRecorder(int[] npcIds) {
         this(npc -> Arrays.stream(npcIds).anyMatch(id -> id == npc.getId()), false);
@@ -71,7 +78,7 @@ final class KillcamRecorder {
     }
 
     private boolean done(int cycle) {
-        return clip != null && clip.killedAt >= 0 && cycle - started > clip.killedAt + AFTER_KILL;
+        return clip != null && clip.killedAt >= 0 && (gone || cycle - started > clip.killedAt + AFTER_KILL);
     }
 
     private void film(Client client) {
@@ -81,7 +88,9 @@ final class KillcamRecorder {
         int cycle = client.getGameCycle();
         NPC target = null;
         List<NPC> attackers = new ArrayList<>();
+        boolean there = false;
         for (NPC npc : view.npcs()) {
+            there |= npc != null && npc == killed;
             if (npc == null || npc.getLocalLocation() == null) continue;
             boolean fighting = npc.getInteracting() == me || me.getInteracting() == npc;
             if (fighting && (target == null || me.getInteracting() == npc) && targets.test(npc)) target = npc;
@@ -92,8 +101,13 @@ final class KillcamRecorder {
             contactAt = cycle;
         }
         if (clip == null) return;
+        if (killed != null && !there) { // The death is over; the last thing filmed is the end.
+            gone = true;
+            return;
+        }
         int time = cycle - started;
         clip.end = time;
+        attack(me, attackers, time);
         follow(client, view, me, "player", 0, 1, null, time);
         int room = MAX_EXTRAS - (int) attackers.stream().filter(cast::containsKey).count();
         for (NPC npc : attackers) {
@@ -108,6 +122,10 @@ final class KillcamRecorder {
         clip = new KillcamClip();
         cast.clear();
         poses.clear();
+        fights.clear();
+        attacks.clear();
+        theirAnimation.clear();
+        myAnimation = -1;
         started = cycle;
         sceneCorners = 0;
         LocalPoint at = target.getLocalLocation();
@@ -116,6 +134,28 @@ final class KillcamRecorder {
         placed = false;
         if (!placeLater) surroundings(client);
         stats(client, 0);
+    }
+
+    /** Notes the start of each attack between the player and a monster. */
+    private void attack(Player me, List<NPC> around, int time) {
+        int mine = me.getAnimation();
+        for (NPC npc : around) {
+            if (fights.containsKey(npc)) continue;
+            int theirs = npc.getAnimation();
+            Integer before = theirAnimation.put(npc, theirs);
+            boolean attacked = mine >= 0 && mine != myAnimation && me.getInteracting() == npc
+                || theirs >= 0 && (before == null || theirs != before) && npc.getInteracting() == me;
+            if (attacked) attacks.computeIfAbsent(npc, key -> new ArrayList<>()).add(time);
+        }
+        myAnimation = mine;
+    }
+
+    /** The first hit between the player and a monster: the fight began with the attack behind it. */
+    private void struck(Actor npc, int time) {
+        if (fights.containsKey(npc)) return;
+        fights.put(npc, attacks.getOrDefault(npc, List.of()).stream().filter(at -> at >= time - SWING)
+            .min(Integer::compare).orElse(time));
+        attacks.remove(npc);
     }
 
     private void follow(Client client, WorldView view, Actor actor, String kind, int npc, int size, String name, int time) {
@@ -197,8 +237,13 @@ final class KillcamRecorder {
     }
 
     void hit(Actor actor, Hitsplat splat, int cycle) {
-        KillcamClip.Actor role = clip == null ? null : cast.get(actor);
-        if (role != null && clip.hits.size() < 3000)
+        KillcamClip.Actor role = clip == null || done(cycle) ? null : cast.get(actor);
+        if (role == null) return;
+        if (actor instanceof Player) {
+            for (Object other : cast.keySet())
+                if (other instanceof NPC && ((NPC) other).getInteracting() == actor) struck((NPC) other, cycle - started);
+        } else if (splat.isMine()) struck(actor, cycle - started);
+        if (clip.hits.size() < 3000)
             clip.hits.add(new int[]{cycle - started, clip.actors.indexOf(role), splat.getAmount(), splat.getHitsplatType()});
     }
 
@@ -208,6 +253,8 @@ final class KillcamRecorder {
         if (role == null || clip.killedAt >= 0 || !targets.test(npc)) return false;
         role.boss = true;
         clip.killedAt = cycle - started;
+        clip.from = Math.min(clip.killedAt, fights.getOrDefault(npc, role.from));
+        killed = npc;
         return true;
     }
 
@@ -244,7 +291,7 @@ final class KillcamRecorder {
     /** Something went wrong and this recorder films nothing more. */
     boolean failed() { return broken; }
 
-    /** The kill and the seconds after it are filmed. */
+    /** The kill and the death are filmed. */
     boolean finished(int cycle) { return clip != null && done(cycle); }
 
     /** What was filmed, or null without a kill. The recorder is done after this. */

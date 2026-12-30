@@ -11,7 +11,7 @@ import java.util.Objects;
 import okhttp3.RequestBody;
 
 /**
- * Explicit attempt transport. Blocking calls MUST run off the game/EDT
+ * Sends one event's attempts. Blocking calls MUST run off the game/EDT
  * threads. Never queues evidence to disk or retries across a changed identity.
  */
 final class BudgetPilotTransport {
@@ -53,7 +53,11 @@ final class BudgetPilotTransport {
     }
 
     JsonObject activate() throws IOException { return request("activate", Map.of()); }
-    JsonObject begin() throws IOException { return request("begin", Map.of()); }
+
+    /** On a free-to-play world members items cannot be used, so the website counts them as 0 GP. */
+    JsonObject begin(boolean freeToPlay) throws IOException {
+        return request("begin", freeToPlay ? Map.of("free_to_play", true) : Map.of());
+    }
 
     List<PilotChoice> discover() throws IOException {
         var choices = new ArrayList<PilotChoice>();
@@ -83,28 +87,48 @@ final class BudgetPilotTransport {
                 killLabel = label == null || label.isJsonNull() ? "" : label.getAsString();
                 if (killLabel.length() > 40) throw new IOException("Invalid boss adapter");
             }
-            choices.add(new PilotChoice(id, name + " · " + boss, npcIds, killLabel));
+            Long deadline = null;
+            if (pilot.has("activated") && pilot.get("activated").getAsBoolean())
+                deadline = java.time.OffsetDateTime.parse(pilot.get("deadline").getAsString()).toEpochSecond();
+            Integer left = null;
+            if (pilot.has("max_attempts") && !pilot.get("max_attempts").isJsonNull())
+                left = pilot.get("max_attempts").getAsInt() - pilot.get("attempts_used").getAsInt();
+            choices.add(new PilotChoice(id, name, boss, npcIds, killLabel, deadline, left));
         }
         return List.copyOf(choices);
     }
 
+    /** One live event this character can record attempts for. */
     static final class PilotChoice {
         final int id;
-        private final String label;
+        final String event, boss;
         /** Server-owned boss adapter; empty when the boss cannot be verified. */
         final int[] npcIds;
         final String killLabel;
+        /** Epoch second at which the player's time is up; null before it started. */
+        final Long deadline;
+        /** Null without a limit. */
+        final Integer attemptsLeft;
 
-        PilotChoice(int id, String label, int[] npcIds, String killLabel) {
+        PilotChoice(int id, String event, String boss, int[] npcIds, String killLabel, Long deadline, Integer attemptsLeft) {
             this.id = id;
-            this.label = label;
+            this.event = event;
+            this.boss = boss;
             this.npcIds = npcIds.clone();
             this.killLabel = killLabel;
+            this.deadline = deadline;
+            this.attemptsLeft = attemptsLeft;
         }
 
-        boolean verifiable() { return npcIds.length > 0 && killLabel != null; }
+        boolean playable(long now) {
+            return npcIds.length > 0 && killLabel != null && (deadline == null || now < deadline)
+                && (attemptsLeft == null || attemptsLeft > 0);
+        }
 
-        @Override public String toString() { return label; }
+        boolean isBoss(int npcId) {
+            for (int id : npcIds) if (id == npcId) return true;
+            return false;
+        }
     }
 
     JsonObject append(int attemptId, List<BudgetAttemptCapture.Sample> samples) throws IOException {
@@ -122,11 +146,6 @@ final class BudgetPilotTransport {
         return request("append", Map.of("attempt_id", attemptId, "frames", frames));
     }
 
-    JsonObject finish(int attemptId, int finalSequence) throws IOException {
-        if (attemptId <= 0 || finalSequence <= 0) throw new IllegalArgumentException("Invalid capture end");
-        return request("finish", Map.of("attempt_id", attemptId, "final_sequence", finalSequence));
-    }
-
     JsonObject kill(int attemptId, int finalSequence, int npcId, int killTick, int killCount) throws IOException {
         if (attemptId <= 0 || finalSequence <= 0 || npcId <= 0 || killTick < 0 || killCount <= 0)
             throw new IllegalArgumentException("Invalid kill evidence");
@@ -139,9 +158,14 @@ final class BudgetPilotTransport {
      * after the local character changes, so the server does not keep an orphaned attempt open (which
      * blocks the next start). It only ever ends capture, and never while the account is paused.
      */
-    JsonObject abort(int attemptId) throws IOException {
+    void abort(int attemptId, String reason) throws IOException {
         if (attemptId <= 0) throw new IllegalArgumentException("Invalid attempt ID");
-        return request("abort", Map.of("attempt_id", attemptId), true);
+        try {
+            request("abort", Map.of("attempt_id", attemptId, "reason", reason), true);
+        } catch (Refused answer) {
+            // A closed attempt is answered with 409.
+            if (answer.code != 409) throw answer;
+        }
     }
 
     /** Off the game thread: sends the film of an accepted kill. */
@@ -171,17 +195,18 @@ final class BudgetPilotTransport {
             return api.execute(api.readClient, request, (response, body) -> {
             answered[0] = true;
             if (closing ? !canClose() : !sameIdentity()) throw new IOException("Capture identity changed");
+            if (!response.isSuccessful()) throw new Refused(response.code(), BingoApiClient.jsonObject(body));
             JsonObject result;
             try {
                 result = api.gson.fromJson(body, JsonObject.class);
             } catch (JsonParseException e) {
                 throw new IOException("Invalid capture response", e);
             }
-            if (!response.isSuccessful() || result == null || !result.has("ranking_enabled")
+            if (result == null || !result.has("ranking_enabled")
                     || !result.get("ranking_enabled").isJsonPrimitive()
                     || !result.get("ranking_enabled").getAsJsonPrimitive().isBoolean()
                     || result.get("ranking_enabled").getAsBoolean()) {
-                throw new IOException("Capture request refused (HTTP " + response.code() + ")");
+                throw new IOException("Unexpected answer from the website");
             }
             return result;
             });
@@ -190,6 +215,36 @@ final class BudgetPilotTransport {
             if (!answered[0] && !(e instanceof LostResponse)) throw new LostResponse(e);
             throw e;
         }
+    }
+
+    /** The website answered no. */
+    static final class Refused extends IOException {
+        final int code;
+        /** The website's short name for the reason, or empty. */
+        final String error;
+
+        Refused(int code, JsonObject body) {
+            this(code, text(body, "error"), text(body, "detail"));
+        }
+
+        private Refused(int code, String error, String detail) {
+            super("Website refused: HTTP " + code + (error.isEmpty() ? "" : ", " + error) + (detail.isEmpty() ? "" : ", " + detail));
+            this.code = code;
+            this.error = error;
+        }
+
+        private static String text(JsonObject body, String key) {
+            var value = body == null ? null : body.get(key);
+            if (value == null || !value.isJsonPrimitive()) return "";
+            String text = value.getAsString();
+            return text.length() > 200 ? text.substring(0, 200) : text;
+        }
+    }
+
+    /** Whether the same request can work in a moment: no answer, a restarting website or too many requests. */
+    static boolean passing(Exception problem) {
+        return problem instanceof LostResponse
+            || problem instanceof Refused && (((Refused) problem).code >= 500 || ((Refused) problem).code == 429);
     }
 
     /**
