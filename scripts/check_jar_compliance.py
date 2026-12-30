@@ -20,7 +20,13 @@ REQUIRED = {
         "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav",
         "soulrend-line-complete.wav", "soulrend-mission-unlocked.wav",
         "soulrend-secret-unlocked.wav", "soulrend-final-unlocked.wav",
-        "soulrend-bingo-start.wav", "soulrend-bingo-end.wav")),
+        "soulrend-bingo-start.wav", "soulrend-bingo-end.wav",
+        "soulrend-attempt-start.wav", "soulrend-attempt-stopped.wav", "soulrend-kill-counted.wav",
+        "soulrend-personal-best.wav", "soulrend-event-record.wav", "soulrend-time-nearly-up.wav",
+        "soulrend-countdown-tick.wav", "soulrend-round-start.wav", "soulrend-found.wav",
+        "soulrend-you-were-found.wav", "soulrend-wrong-guess.wav", "soulrend-last-hider.wav",
+        "soulrend-round-over.wav", "soulrend-welcome-back.wav", "soulrend-cheer.wav",
+        "soulrend-needed-item.wav")),
 }
 # Every shipped non-class entry must be explicitly reviewed, and match source bytes.
 RESOURCES = (REQUIRED - {PACKAGE + "SoulrendPlugin.class"}) | {

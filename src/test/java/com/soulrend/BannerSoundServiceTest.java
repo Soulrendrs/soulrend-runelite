@@ -33,9 +33,32 @@ public class BannerSoundServiceTest
 			@Override public boolean lineCompleteSound() { return false; }
 			@Override public boolean bonusUnlockSound() { return false; }
 			@Override public boolean bingoStartEndSound() { return false; }
+			@Override public boolean lowerTheBetterSounds() { return false; }
+			@Override public boolean huntSounds() { return false; }
+			@Override public boolean extraSounds() { return false; }
 		};
 		for (var cue : BannerSoundService.BingoCue.values())
 			org.junit.Assert.assertEquals(cue.name(), cue.ordinal() < 3, cue.enabled(off));
+	}
+
+	@Test
+	public void theCountdownNeverWaitsBehindAnotherSound() {
+		var sound = new BannerSoundService(new SoulrendConfig() {}, null);
+		sound.executor().shutdown();
+		sound.audioExecutor = new java.util.concurrent.ScheduledThreadPoolExecutor(0) {
+			@Override public java.util.concurrent.ScheduledFuture<?> schedule(Runnable task, long delay, java.util.concurrent.TimeUnit unit) {
+				return null;
+			}
+		};
+		long before = System.nanoTime();
+		sound.playBingoCue(BannerSoundService.BingoCue.EVENT_START);
+		org.junit.Assert.assertEquals(0, sound.cueDelay(BannerSoundService.BingoCue.COUNTDOWN_TICK, false, before));
+		org.junit.Assert.assertEquals(0, sound.cueDelay(BannerSoundService.BingoCue.ROUND_START, false, before));
+		org.junit.Assert.assertTrue(sound.cueDelay(BannerSoundService.BingoCue.FOUND, false, before) > 2_000_000_000L);
+		sound.playBingoCue(BannerSoundService.BingoCue.COUNTDOWN_TICK);
+		org.junit.Assert.assertTrue("a tick does not shorten the wait of others",
+			sound.cueDelay(BannerSoundService.BingoCue.FOUND, false, before) > 2_000_000_000L);
+		sound.shutdown();
 	}
 
 	@Test

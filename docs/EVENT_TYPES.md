@@ -11,6 +11,7 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 | Event identity (`hide_seek:4`) | `overhaul/EventKey.java` |
 | Event list (only events the character is signed up for; sign-up is on the website only), event page, notifications | the companion sidebar: `CompanionSidebarSession`, `overhaul/navigation`, `overhaul/notifications` |
 | "Event has started" popup, chat line and sound | `EventStartAnnouncer`, for every row in the website's `starts` list, once per character and start. The sound is `BannerSoundService.BingoCue.EVENT_START`: change that one line to use another file |
+| Sounds of every event type | `BannerSoundService.BingoCue`, composed by `scripts/make_bingo_sounds.py`. Call `playBingoCue(...)`; it checks the player's switches and volume and plays sounds one after another. Only the round countdown never waits. One switch per group: bingo, Lower the Better, Hide & Seek and Prop Hunt, extras |
 | How fast things update | The live connection (`PushSocket`) tells the plugin within a second or two that something changed. Without it the open sidebar reads the event list every 10 seconds and a board every 15 (`SoulrendSidebarPanel`), and `EventStartAnnouncer` looks again at the exact second an event starts |
 | Screens before there is an event list (not connected, not in the game, website not answering, paused) | `LobbyView` |
 | Who is signed in | `SignedInIdentity` |
