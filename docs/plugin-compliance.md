@@ -335,6 +335,14 @@ Owner decision: connecting asks nothing, and **Send bingo screenshots** (`automa
 
 - RuneLite's wiki page "Information about the Plugin Hub" asks for a warning "either on the plugin, or on the configuration option". Ours is on both: the `warning=` line of the Hub file, shown before installing, and the setting itself. The Hub file must name the screenshots and the visible chatbox.
 - RuneLite's plugin template says that a setting that sends data to a third party is off by default. Plugins on the Hub with screenshots on by default and an install warning exist (ForgeBingo, Sixth Degree), but a reviewer can still ask for off by default. Then change the default in `SoulrendConfig` only.
-- Everything on top of it (second screenshot, live XP/KC preview, likely duplicates, killcam) stays off by default with its own warning. Lower the Better still asks before each attempt.
+- Everything on top of it (second screenshot, live XP/KC preview, likely duplicates, killcam) stays off by default with its own warning. (Changed the same evening for Lower the Better, see below.)
 - `EvidenceConsent` no longer holds an answer. Its marker ties queued screenshots to the connection and to the last time the setting was switched off.
 - Someone who chose **Disable screenshots** on their current connection stays off. Any other saved "off" came from never answering or from signing out, and is switched on once (`migrateSettings`).
+
+## Lower the Better records by itself (2026-12-30)
+
+Owner decision: no start button, no questions before an attempt, and its killcam is on by default.
+
+- During an event the player signed up for, an attempt starts with their own first hit on the event's boss. Without such an event nothing is read or sent; the plugin only asks the website now and then whether there is one.
+- Both settings (`recordAttempts`, `attemptKillcams`) carry the third-party warning, and the `warning=` line of the Hub file must name automatic attempts and their killcams. If a reviewer wants them off by default, change the defaults in `SoulrendConfig` only.
+- The bingo killcam stays off by default.

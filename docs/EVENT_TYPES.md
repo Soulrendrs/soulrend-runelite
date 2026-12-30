@@ -38,15 +38,15 @@ A game implements `HuntGame` and holds only what is special about it:
 5. Add its routes to `BingoApiClient`. The website decides per site which types are open; the plugin has
    no switch of its own and shows only what the website lists.
 6. Fights worth watching: `KillcamRecorder` films one for any type. Give it the boss's NPC IDs, pass on
-   the client ticks, hits and deaths, and send what `take()` returns. The player chooses: per attempt in
-   Lower the Better, and with one setting that is off by default for bingo proofs (`ProofKillcams`, which
-   finds the fight behind a proof).
+   the client ticks, hits and deaths, and send what `take()` returns. The clip runs from the first attack until the
+   monster is gone. The player chooses with a setting: on by default for Lower the Better, off by default
+   for bingo proofs (`ProofKillcams`, which finds the fight behind a proof).
 7. Test it with `./gradlew test` and `./gradlew -PstagingBuild test`.
 
 ## Rules for every type
 
 - Never send a position, another player's gear or who is nearby. (A killcam holds the player's own steps,
-  counted from the boss, and only after they chose it for that attempt.) `HuntRound.placeWarning` checks world
+  counted from the boss, and only with the killcam setting on.) `HuntRound.placeWarning` checks world
   and area on the player's own computer.
 - The website decides rounds, points and permissions. The plugin only reports.
 - Menu options we add are local (`MenuAction.RUNELITE`) and never do anything in the game. Never move or
@@ -58,5 +58,6 @@ A game implements `HuntGame` and holds only what is special about it:
 - **Bingo evidence** (`AutomaticEvidence`, `PendingSubmissionStore`): sends screenshots and keeps them on
   disk until the website has them. Rounds last minutes, so an old report has no use after a restart.
 - **Lower the Better attempts** (`BudgetPilotController`, `BudgetPilotTransport`): an ordered recording of
-  every item change. A lost answer may be repeated once and a changed one must stop the attempt, so it
+  every item change. It starts itself with the player's first hit on the boss. The same batch may be sent
+  again while the website does not answer, a changed one must stop the attempt, so it
   cannot use the "send again later" queue of `HuntClient`. It shares the sign-in check.

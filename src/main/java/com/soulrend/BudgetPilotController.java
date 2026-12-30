@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,18 +70,31 @@ final class BudgetPilotController {
         final long gp;
         /** The player's cheapest verified kill before this one, or -1. */
         final long best;
+        /** The cheapest verified kill of the event before this one, or -1 when the standings are hidden. */
+        final long leader;
         /** False while staff still have to check it. */
         final boolean verified;
         /** Everything that was paid for, the most expensive first. */
         final List<Charge> charges;
-        KillResult(String event, String boss, long gp, long best, boolean verified, List<Charge> charges) {
+        KillResult(String event, String boss, long gp, long best, long leader, boolean verified, List<Charge> charges) {
             this.event = event;
             this.boss = boss;
             this.gp = gp;
             this.best = best;
+            this.leader = leader;
             this.verified = verified;
             this.charges = List.copyOf(charges);
         }
+    }
+
+    /** The moments of an attempt, for sounds and popups. Any thread, and never while the controller is locked. */
+    interface Listener {
+        default void started() { }
+        /** Ended without a counted kill. */
+        default void stopped() { }
+        /** Once, when ten minutes are left. */
+        default void timeNearlyUp() { }
+        default void counted(KillResult kill) { }
     }
 
     /** What the overlay in the game shows. */
@@ -107,17 +121,19 @@ final class BudgetPilotController {
     private static final int BEFORE_HIT = 5;
     /** Ticks kept while nothing is recorded, enough to start with a hit that landed while the last kill was sent. */
     private static final int LEAD = 15;
-    private static final int SETTLE = 3, AWAY = 100;
+    private static final int SETTLE = 3, AWAY = 100, NEARLY_UP = 600;
     private static final long LOOK_MS = 60_000L, LOOK_IDLE_MS = 120_000L, LOOK_SOONEST_MS = 10_000L, LOOK_LATEST_MS = 600_000L,
         PRICES_MS = 15 * 60_000L, RESULT_MS = 10_000L;
 
     private final BingoApiClient api;
     private final Executor executor;
     private final BooleanSupplier record, killcam;
-    private volatile Consumer<KillResult> onKill = result -> { };
+    private volatile Listener listener = new Listener() { };
 
     // Which events the player can record for.
     private List<Armed> armed = List.of();
+    /** Events with more than ten minutes left; leaving this set is the moment to say so. */
+    private final Set<Integer> runsLong = new HashSet<>();
     private boolean looking;
     private long nextLook, lastLook, lookPause;
 
@@ -203,8 +219,16 @@ final class BudgetPilotController {
         this.killcam = killcam;
     }
 
-    /** Called off the game thread after each kill the website accepted. */
-    void onKill(Consumer<KillResult> listener) { onKill = listener; }
+    void listen(Listener listener) { this.listener = listener; }
+
+    private void tell(Consumer<Listener> moment) {
+        try {
+            executor.execute(() -> {
+                try { moment.accept(listener); }
+                catch (RuntimeException ex) { log.warn("A Lower the Better moment could not be shown", ex); }
+            });
+        } catch (RuntimeException ignored) { /* shutting down */ }
+    }
 
     // What the player sees -------------------------------------------------------------------------------
 
@@ -442,6 +466,18 @@ final class BudgetPilotController {
             else forget();
         }
         dying = null;
+        remind();
+    }
+
+    /** The website gives the deadline once the player's time runs. */
+    private void remind() {
+        long now = System.currentTimeMillis() / 1000;
+        for (Armed event : armed) {
+            Long deadline = event.choice.deadline;
+            if (deadline == null) continue;
+            if (deadline - now > NEARLY_UP) runsLong.add(event.choice.id);
+            else if (deadline > now && runsLong.remove(event.choice.id)) tell(Listener::timeNearlyUp);
+        }
     }
 
     private void forget() {
@@ -599,7 +635,10 @@ final class BudgetPilotController {
         addition = "";
         show(current.event, text, -1);
         nextLook = 0;
-        if (current.attemptId > 0) close(current, current.attemptId);
+        if (current.attemptId > 0) {
+            close(current, current.attemptId);
+            tell(Listener::stopped);
+        }
     }
 
     private static String refusal(BudgetPilotTransport.Refused answer) {
@@ -675,6 +714,7 @@ final class BudgetPilotController {
                 current.number = number;
                 changes++;
                 log.info("Lower the Better attempt {} started", number);
+                tell(Listener::started);
                 pump(current);
             }
         } catch (Exception ex) {
@@ -818,13 +858,13 @@ final class BudgetPilotController {
                 if (current.film != null && wanted != null && wanted.isJsonPrimitive() && wanted.getAsBoolean())
                     films.add(new Film(current.film, current.event.transport, current.attemptId));
             }
-            result = new KillResult(current.event.choice.event, current.event.choice.boss, gp, best, verified, current.charges);
+            result = new KillResult(current.event.choice.event, current.event.choice.boss, gp, best,
+                current.event.prices.leader, verified, current.charges);
         } catch (Exception ex) {
             failed(current, ex);
             return;
         }
-        try { onKill.accept(result); }
-        catch (RuntimeException ex) { log.warn("A Lower the Better kill could not be shown", ex); }
+        tell(moment -> moment.counted(result));
     }
 
     private void send(Film done) {

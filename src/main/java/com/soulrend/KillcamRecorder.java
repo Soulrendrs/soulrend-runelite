@@ -244,7 +244,7 @@ final class KillcamRecorder {
                 if (other instanceof NPC && ((NPC) other).getInteracting() == actor) struck((NPC) other, cycle - started);
         } else if (splat.isMine()) struck(actor, cycle - started);
         if (clip.hits.size() < 3000)
-            clip.hits.add(new int[]{cycle - started, clip.actors.indexOf(role), splat.getAmount(), splat.getHitsplatType()});
+            clip.hits.add(new int[]{Math.min(clip.end, cycle - started), clip.actors.indexOf(role), splat.getAmount(), splat.getHitsplatType()});
     }
 
     /** Whether this death is the kill that ends the film. */
@@ -260,7 +260,8 @@ final class KillcamRecorder {
 
     void gameTick(Client client) {
         if (clip == null || broken || done(client.getGameCycle())) return;
-        try { stats(client, client.getGameCycle() - started); }
+        // Never later than the last picture: the website refuses a film with something after its end.
+        try { stats(client, Math.min(clip.end, client.getGameCycle() - started)); }
         catch (RuntimeException ex) { broken = true; clip = null; }
     }
 

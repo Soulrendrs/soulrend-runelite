@@ -46,14 +46,15 @@ public class KillcamTest {
 
     // A small game --------------------------------------------------------------------------------------
     private int cycle = 5000, tick = 10;
-    private Actor myTarget;
+    private Actor myTarget, bossTarget;
+    private int myAnimation = -1;
     private boolean modelsBroken;
     private final List<NPC> npcs = new ArrayList<>();
     private final List<Projectile> shots = new ArrayList<>();
     private WorldView view;
     private final Player me = person(Player.class, "Me", 0, 6400, () -> myTarget);
     private final Player stranger = person(Player.class, "Stranger", 0, 6500, () -> null);
-    private final NPC boss = person(NPC.class, "Boss", BOSS, 6656, () -> null);
+    private final NPC boss = person(NPC.class, "Boss", BOSS, 6656, () -> bossTarget);
     private final Client client = client();
 
     @SuppressWarnings("unchecked")
@@ -81,7 +82,7 @@ public class KillcamTest {
         answers.put("getLocalLocation", () -> new LocalPoint(x, 6400, -1));
         answers.put("getWorldView", () -> view);
         answers.put("getInteracting", target);
-        answers.put("getAnimation", () -> -1);
+        answers.put("getAnimation", () -> type == Player.class ? myAnimation : -1);
         answers.put("getCombatLevel", () -> 100);
         answers.put("getGraphic", () -> -1);
         answers.put("getHealthRatio", () -> -1);
@@ -155,28 +156,61 @@ public class KillcamTest {
     }
 
     // The recorder --------------------------------------------------------------------------------------
+    private static Hitsplat hit(int amount, boolean mine) {
+        return fake(Hitsplat.class, Map.of("getAmount", () -> amount, "getHitsplatType", () -> 16, "isMine", () -> mine));
+    }
+
     @Test
-    public void filmsFromFirstContactUntilThreeSecondsAfterTheKill() throws Exception {
+    public void filmsFromTheFirstAttackUntilTheDeathIsOver() throws Exception {
         var recorder = new KillcamRecorder(new int[]{BOSS});
         npcs.add(boss);
         film(recorder, 500); // Walking around next to it is not a fight.
         assertNull(new KillcamRecorder(new int[]{BOSS}).take());
         myTarget = boss;
-        film(recorder, 300);
-        recorder.hit(boss, fake(Hitsplat.class, Map.of("getAmount", () -> 21, "getHitsplatType", () -> 16)), cycle);
+        film(recorder, 300); // Neither is running up to it,
+        myAnimation = 829;
+        film(recorder, 100); // or eating on the way.
+        myAnimation = -1;
+        film(recorder, 200);
+        myAnimation = 426;
+        film(recorder, 60); // The arrow is in the air.
+        recorder.hit(boss, hit(21, true), cycle);
+        myAnimation = -1;
+        film(recorder, 40);
         recorder.died(boss, cycle);
         film(recorder, 100);
         assertFalse(recorder.finished(cycle));
-        film(recorder, 100);
-        assertTrue(recorder.finished(cycle));
+        npcs.remove(boss);
+        film(recorder, 1);
+        assertTrue("the body is gone", recorder.finished(cycle));
+        film(recorder, 500);
         JsonObject film = header(recorder.take().encode(new Gson()));
-        assertEquals(299, film.get("kill").getAsInt());
-        assertTrue(film.get("length").getAsInt() - 299 >= 150 && film.get("length").getAsInt() - 299 <= 152);
+        assertEquals(99, film.get("kill").getAsInt());
+        assertEquals(199, film.get("length").getAsInt());
         assertEquals(List.of("player", "boss"), kinds(film));
-        assertEquals("[[299,1,21,16]]", film.get("hits").toString());
+        assertEquals("[[59,1,21,16]]", film.get("hits").toString());
         // Places count from the boss's spot, so the film does not say where in the world it was.
         assertEquals(-256, film.getAsJsonArray("actors").get(0).getAsJsonObject().getAsJsonArray("move").get(1).getAsInt());
         assertNull("only once", recorder.take());
+    }
+
+    @Test
+    public void aBossThatHitsFirstStartsTheFightAndABodyThatStaysDoesNotKeepItGoing() throws Exception {
+        var recorder = new KillcamRecorder(new int[]{BOSS});
+        bossTarget = me;
+        npcs.add(boss);
+        film(recorder, 200);
+        recorder.hit(me, hit(5, false), cycle);
+        recorder.hit(boss, hit(9, false), cycle - 100); // Someone else's hit is not our fight.
+        film(recorder, 50);
+        recorder.died(boss, cycle);
+        film(recorder, 299);
+        assertFalse(recorder.finished(cycle));
+        film(recorder, 5);
+        assertTrue(recorder.finished(cycle));
+        JsonObject film = header(recorder.take().encode(new Gson()));
+        assertEquals(50, film.get("kill").getAsInt());
+        assertTrue(film.get("length").getAsInt() <= 351);
     }
 
     private static List<String> kinds(JsonObject film) {
@@ -289,10 +323,12 @@ public class KillcamTest {
         List<String> sent = new ArrayList<>();
         String acknowledged = "{\"attempt_id\":7,\"attempt_number\":1,\"next_sequence\":%d,\"status\":\"%s\",\"provisional_gp\":0,\"ranking_enabled\":false%s}";
         Deque<String> replies = new ArrayDeque<>(Arrays.asList(
-            "{\"ranking_enabled\":false,\"prices\":{},\"equipment_split\":true}", "{\"ranking_enabled\":false}",
-            String.format(acknowledged, 0, "capturing", ""), String.format(acknowledged, 1, "capturing", ""),
-            String.format(acknowledged, 2, "capturing", ""),
-            String.format(acknowledged, 2, "sealed", ",\"verification\":\"pending\",\"scored_gp\":5" + wanted), "{\"saved\":true}"));
+            "{\"ranking_enabled\":false,\"pilots\":[{\"pilot_id\":5,\"name\":\"Test\",\"boss\":\"Cow\",\"character\":\"me\","
+                + "\"boss_adapter\":{\"npc_ids\":[" + BOSS + "],\"kill_count_label\":\"\"}}]}",
+            "{\"ranking_enabled\":false,\"prices\":{},\"allowlist\":false,\"equipment_split\":true}", "{\"ranking_enabled\":false}",
+            String.format(acknowledged, 0, "capturing", ""), String.format(acknowledged, 5, "capturing", ""),
+            String.format(acknowledged, 7, "capturing", ""),
+            String.format(acknowledged, 7, "sealed", ",\"verification\":\"pending\",\"scored_gp\":5" + wanted), "{\"saved\":true}"));
         OkHttpClient website = new OkHttpClient.Builder().addInterceptor(chain -> {
             Buffer body = new Buffer();
             chain.request().body().writeTo(body);
@@ -310,15 +346,16 @@ public class KillcamTest {
             api.configure("token-1");
             api.setCurrentRsn("Me");
             api.setAccountHash(42L);
-            var controller = new BudgetPilotController(api, Runnable::run);
-            controller.start(new BudgetPilotTransport.PilotChoice(5, "Test", new int[]{BOSS}, ""), killcam);
+            var controller = new BudgetPilotController(api, Runnable::run, () -> true, () -> killcam);
             npcs.add(boss);
-            myTarget = boss;
             for (int i = 0; i < 400; i++) {
                 cycle++;
                 controller.clientTick(client);
-                if (i == 20 || i == 50) {
-                    if (i == 50) controller.npcDied(boss, tick, cycle);
+                if (i == 200) myTarget = boss;
+                if (i == 230) controller.hitsplat(client, boss, hit(3, true));
+                if (i == 250) controller.npcDied(boss, tick, cycle);
+                if (i == 280) npcs.remove(boss);
+                if (i % 30 == 0) {
                     controller.tick(client);
                     tick++;
                 }
@@ -332,7 +369,7 @@ public class KillcamTest {
 
     @Test
     public void theKillcamFollowsAnAcceptedKillThatTheWebsiteWants() throws Exception {
-        assertEquals(List.of("preview", "activate", "begin", "append", "append", "kill", "killcam"), attempt(true, ",\"killcam_wanted\":true"));
+        assertEquals(List.of("discover", "preview", "activate", "begin", "append", "append", "kill", "killcam", "discover"), attempt(true, ",\"killcam_wanted\":true"));
     }
 
     @Test
@@ -379,12 +416,17 @@ public class KillcamTest {
 
     @Test
     public void aProofGetsTheFightThatJustEndedOnceTheWebsiteTookIt() {
-        fight(boss);
+        npcs.add(boss);
+        myTarget = boss;
+        play(50, true);
+        proofs.died(client, boss);
         play(120, true);
         proof("a", "drop", "npc");
         proofs.accepted(4, "a", "s");
+        play(1, true);
         assertTrue("still filming the death", sent.isEmpty());
-        play(40, true);
+        npcs.remove(boss);
+        play(1, true);
         assertEquals(List.of("4:a:[player, boss]"), sent);
         proofs.accepted(5, "a", "s"); // The same drop in a second bingo.
         assertEquals("5:a:[player, boss]", sent.get(1));
@@ -400,8 +442,7 @@ public class KillcamTest {
         play(200, true);
         proofs.accepted(4, "a", "s");
         proofs.accepted(4, "b", "s");
-        // The first film still runs for three seconds, so it sees the next monster arrive.
-        assertEquals(List.of("4:a:[player, boss, npc]", "4:b:[player, boss]"), sent);
+        assertEquals(List.of("4:a:[player, boss]", "4:b:[player, boss]"), sent);
     }
 
     @Test
@@ -412,7 +453,7 @@ public class KillcamTest {
         proof("a", "item_pool", "npc");
         play(5, true);
         proofs.died(client, boss);
-        play(200, true);
+        play(310, true);
         proofs.accepted(4, "a", "s");
         assertEquals(1, sent.size());
     }
@@ -446,7 +487,7 @@ public class KillcamTest {
         play(3100, true);
         proofs.died(client, boss);
         proof("a", "npc_kill", "");
-        play(200, true);
+        play(310, true);
         proofs.accepted(4, "a", "s");
         assertEquals(1, sent.size());
     }

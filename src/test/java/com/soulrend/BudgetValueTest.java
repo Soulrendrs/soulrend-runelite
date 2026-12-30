@@ -11,7 +11,7 @@ public class BudgetValueTest {
         prices.addProperty("1", 50);
         prices.addProperty("2", 5);
         payload.add("prices", prices);
-        return new BudgetValue(payload);
+        return new BudgetValue(new BudgetValue.Prices(payload), id -> false);
     }
 
     @Test public void movingAndEatingNeverReduceOrDoubleCharge() {
@@ -24,15 +24,14 @@ public class BudgetValueTest {
         value.update(Map.of(1,1,2,3), Map.of(), true, id -> null);
         assertEquals(5,value.added);
         assertEquals(75,value.total);
-        assertEquals(-1,value.leader);
     }
 
     @Test public void preparationRecalculatesAndRejectsUnknownPrices() {
         BudgetValue value = calculator();
         value.update(Map.of(9,1),Map.of(),false, id -> null);
-        assertTrue(value.unknown);
+        assertEquals(9, value.refused);
         value.update(Map.of(2,2),Map.of(),false, id -> null);
-        assertFalse(value.unknown);
+        assertEquals(0, value.refused);
         assertEquals(10,value.total);
     }
 
@@ -51,7 +50,7 @@ public class BudgetValueTest {
         prices.addProperty("1000", 20);
         prices.addProperty("1001", 10);
         payload.add("prices", prices);
-        BudgetValue value = new BudgetValue(payload);
+        BudgetValue value = new BudgetValue(new BudgetValue.Prices(payload), id -> false);
         for (var items : holdings) value.update(items, Map.of(), true, POTIONS::get);
         return value;
     }
@@ -59,7 +58,7 @@ public class BudgetValueTest {
     @Test public void drinkingIsFreeDownToTheEmptyVial() {
         var value = cost(Map.of(1000, 2), Map.of(1000, 1, 1001, 1), Map.of(1000, 1, 1002, 1),
             Map.of(1000, 1, 1003, 1), Map.of(1000, 1, 229, 1), Map.of(1000, 1, 229, 1));
-        assertFalse(value.unknown);
+        assertEquals(0, value.refused);
         assertEquals(40, value.total);
         assertEquals(0, value.added);
     }
@@ -69,7 +68,29 @@ public class BudgetValueTest {
     }
 
     @Test public void unpricedItemsAreOnlyFreeWhenADoseWasUsed() {
-        assertTrue(cost(Map.of(1002, 1)).unknown);
-        assertTrue(cost(Map.of(1000, 1), Map.of(1000, 1, 229, 1)).unknown);
+        assertEquals(1002, cost(Map.of(1002, 1)).refused);
+        assertEquals(229, cost(Map.of(1000, 1), Map.of(1000, 1, 229, 1)).refused);
+    }
+
+    /** Without a staff list every item has a cost: its price, its parts, its high alchemy value, or nothing. */
+    @Test public void everyItemHasACost() {
+        var prices = new BudgetValue.Prices(new com.google.gson.Gson().fromJson("{\"allowlist\":false,\"prices\":{\"1\":50,\"2\":5,\"7\":900},"
+            + "\"parts\":{\"3\":[[1,1],[2,1]],\"4\":[[2,1000]]},\"alch\":{\"5\":60,\"6\":0}}", JsonObject.class));
+        for (long[] row : new long[][]{{1, 50}, {3, 55}, {4, 5000}, {5, 60}, {6, 0}, {99, 0}}) {
+            var value = new BudgetValue(prices, id -> false);
+            value.update(Map.of((int) row[0], 1), Map.of((int) row[0], 1), true, id -> null);
+            assertEquals("item " + row[0], row[1], value.total);
+            assertEquals(row[1], value.equipment);
+            assertEquals(0, value.refused);
+        }
+        var free = new BudgetValue(prices, id -> id == 7);
+        free.update(Map.of(7, 1, 1, 1), Map.of(), true, id -> null);
+        assertEquals("members items cost nothing on a free world", 50, free.total);
+        // Taking an ornament kit off, or putting one on, is not a new item.
+        var kit = new BudgetValue(prices, id -> false);
+        kit.update(Map.of(3, 1), Map.of(), true, id -> null);
+        kit.update(Map.of(1, 1, 2, 1), Map.of(), true, id -> null);
+        assertEquals(55, kit.total);
+        assertEquals(50, kit.charged.get(1)[1]);
     }
 }

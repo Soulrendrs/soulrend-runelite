@@ -59,7 +59,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
     private boolean companionPreferencesPending;
     /** The one bingo the companion opened a board page for, or 0 to choose from the event list. */
     private int boardEvent;
-    private boolean choosingPilot;
     final Timer budgetPilotTimer = new Timer(1000, e -> refreshBudgetPilot());
 	long nextNotificationCountAt;
 
@@ -206,87 +205,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
         return api.needsSignIn() ? null : data.fromPlugin(p -> p.hunts, null);
     }
 
-    String budgetPilotLabel(BudgetPilotController pilot) {
-        return pilot.active() ? "Current attempt" : pilot.preparing() ? "Preview options" : "Start attempt";
-    }
-
     /** This panel is off screen while the companion is mounted; dialogs belong to what is showing. */
     private JComponent dialogParent() {
         return companionSession == null ? this : companionSession.component();
-    }
-
-    void budgetPilotAction() {
-        BudgetPilotController pilot = budgetPilot();
-        if (pilot == null) return;
-        if (pilot.preparing()) {
-            pilot.stop("Preview ended");
-            if (JOptionPane.showConfirmDialog(dialogParent(), "Choose an event to record now?", "Preview ended",
-                    JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) chooseBudgetPilot(pilot);
-        } else if (pilot.active()) {
-            Object[] choices = {"End without kill", "Abandon attempt", "Keep going"};
-            int selection = JOptionPane.showOptionDialog(dialogParent(),
-                "The attempt ends automatically when the boss dies. Ending it now records no result and still uses one attempt.",
-                "Lower the Better", JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE, null, choices, choices[2]);
-            if (selection == 0) pilot.seal();
-            else if (selection == 1) pilot.abort();
-        } else {
-            chooseBudgetPilot(pilot);
-        }
-        refreshBudgetPilot();
-    }
-
-    private void chooseBudgetPilot(BudgetPilotController pilot) {
-        if (choosingPilot) return;
-        try {
-            var discovery = BudgetPilotTransport.discovery(api);
-            choosingPilot = true;
-            api.interactiveExecutor().execute(() -> {
-                List<BudgetPilotTransport.PilotChoice> choices;
-                try {
-                    choices = discovery.discover();
-                } catch (Exception e) {
-                    invokeLater(() -> {
-                        choosingPilot = false;
-                        if (discovery.sameIdentity() && dialogParent().isShowing()) {
-                            JOptionPane.showMessageDialog(dialogParent(), "Could not load your competitions. Check your connection.");
-                        }
-                    });
-                    return;
-                }
-                invokeLater(() -> {
-                    choosingPilot = false;
-                    if (!discovery.sameIdentity() || !dialogParent().isShowing()) return;
-                    if (choices.isEmpty()) {
-                        JOptionPane.showMessageDialog(dialogParent(), "No live competitions for this character and device.");
-                        return;
-                    }
-                    var choice = (BudgetPilotTransport.PilotChoice) JOptionPane.showInputDialog(dialogParent(),
-                        "Starting an attempt sends your inventory and worn equipment (item IDs and quantities), game ticks, boss kill and kill count, character name and your IP address to Soulrend until the boss dies or the attempt ends. No screenshots or other chat are sent. Banking, death, logging out or hopping ends the attempt.",
-                        "Start a Lower the Better attempt", JOptionPane.PLAIN_MESSAGE, null,
-                        choices.toArray(), choices.get(0));
-                    if (choice != null && discovery.sameIdentity()
-                            && data.fromPlugin(p -> p.budgetPilot, null) == pilot) {
-                        Object[] actions = {"Preview locally", "Start with killcam", "Start without killcam", "Cancel"};
-                        int selection = JOptionPane.showOptionDialog(dialogParent(),
-                            "Preview reads worn items and inventory locally using frozen prices. It uses no attempt. "
-                            + "Recording sends the starting worn breakdown and combined holdings until the attempt ends.\n\n"
-                            + "A killcam also films the boss fight in 3D and sends it after the kill: your character's look, movement, "
-                            + "animations, hitpoints, prayers, special attack, gear and inventory, the boss and its attacks, and the "
-                            + "surroundings. Other players are never in it. The website keeps only your "
-                            + "cheapest kill, which you can watch there right away and others once the event has ended.",
-                            "Lower the Better", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, actions, actions[3]);
-                        if (!discovery.sameIdentity() || data.fromPlugin(p -> p.budgetPilot, null) != pilot) return;
-                        if (selection == 0) pilot.prepare(choice);
-                        if (selection == 1 || selection == 2) pilot.start(choice, selection == 1);
-                    }
-                    refreshBudgetPilot();
-                });
-            });
-        } catch (RuntimeException e) {
-            choosingPilot = false;
-            JOptionPane.showMessageDialog(dialogParent(), "Sign in on a linked character and try again.");
-        }
     }
 
 	// ---- Device sign-in (DeviceSignIn) ------------------------------------------------------

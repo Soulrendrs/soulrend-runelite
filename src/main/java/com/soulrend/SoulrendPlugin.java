@@ -424,7 +424,8 @@ public class SoulrendPlugin extends Plugin {
 	/** Identity has been stamped for the current login; reset on logout or credential changes. */
 	volatile boolean identityStamped;
 	protected void startUp() {
-		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor());
+		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor(),
+			() -> config.recordAttempts(), () -> config.attemptKillcams());
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
 		ChatPatterns.loadDefaults(gson);
 		OffThread.bindClientThread(client::isClientThread);
@@ -581,7 +582,7 @@ public class SoulrendPlugin extends Plugin {
 		stopHunts();
 		var pilot = budgetPilot;
 		budgetPilot = null;
-		if (pilot != null) pilot.abort();
+		if (pilot != null) pilot.switchedOff();
 		bingoCompletions.clear();
 		automaticEvidence.clear();
 		filmProofs = false;
@@ -770,7 +771,7 @@ public class SoulrendPlugin extends Plugin {
 		var key = event.getKey();
 		if ("playerToken".equals(key)) {
 			var pilot = budgetPilot;
-			if (pilot != null) pilot.abort();
+			if (pilot != null) pilot.switchedOff();
 		}
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
@@ -852,7 +853,7 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onWorldChanged(WorldChanged event) {
 		var pilot = budgetPilot;
-		if (pilot != null) pilot.stop("World changed");
+		if (pilot != null) pilot.hopped();
 		// Hopping between the main game and a separate save swaps the whole stat table: baseline
 		// again, or one character's levels would read as the other's level-ups.
 		var realm = EnumSet.noneOf(WorldType.class);
@@ -919,7 +920,7 @@ public class SoulrendPlugin extends Plugin {
 		if (event.getActor() instanceof NPC) proofKillcams.died(client, (NPC) event.getActor());
 		var pilot = budgetPilot;
 		if (pilot == null) return;
-		if (event.getActor() == client.getLocalPlayer()) pilot.stop("Death · attempt ended");
+		if (event.getActor() == client.getLocalPlayer()) pilot.died();
 		else if (event.getActor() instanceof NPC) pilot.npcDied((NPC) event.getActor(), client.getTickCount(), client.getGameCycle());
 	}
 
@@ -927,13 +928,14 @@ public class SoulrendPlugin extends Plugin {
 	void onHitsplatApplied(HitsplatApplied event) {
 		var pilot = budgetPilot;
 		proofKillcams.hit(event.getActor(), event.getHitsplat(), client.getGameCycle());
-		if (pilot != null) pilot.hitsplat(event.getActor(), event.getHitsplat(), client.getGameCycle());
+		if (pilot != null) pilot.hitsplat(client, event.getActor(), event.getHitsplat());
 	}
 
 	@Subscribe
 	void onGameTick(GameTick event) {
 		var pilot = budgetPilot;
-		if (pilot != null && loggedIn()) pilot.tick(client);
+		// Walking into a new area shows "Loading" for a moment; the attempt goes on.
+		if (pilot != null && (loggedIn() || client.getGameState() == GameState.LOADING)) pilot.tick(client);
 		filmProofs = loggedIn() && automaticEvidence.wantsKillcams();
 		proofKillcams.gameTick(client);
 		var round = hunts;
@@ -982,7 +984,11 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onGameStateChanged(GameStateChanged event) {
 		var pilot = budgetPilot;
-		if (pilot != null && event.getGameState() != GameState.LOGGED_IN) pilot.stop("Logout or world change");
+		if (pilot != null) {
+			if (event.getGameState() == GameState.LOGIN_SCREEN) pilot.loggedOut();
+			else if (event.getGameState() == GameState.HOPPING) pilot.hopped();
+			else if (event.getGameState() == GameState.CONNECTION_LOST) pilot.connectionLost();
+		}
 		// Game-value counters: a loading zone pauses reads (same account, values persist); leaving the
 		// session forgets the baselines — the next account's balances are not this one's.
 		var gs = event.getGameState();
@@ -1478,7 +1484,7 @@ public class SoulrendPlugin extends Plugin {
 	void onItemContainerChanged(ItemContainerChanged event) {
 		// Opening the bank ends a Lower the Better attempt: supplies could change unseen.
 		var ltb = budgetPilot;
-		if (ltb != null && event.getContainerId() == InventoryID.BANK && ltb.active()) ltb.stop("Bank opened · attempt ended");
+		if (ltb != null && event.getContainerId() == InventoryID.BANK) ltb.bankOpened();
 		// Flag inventory OR worn changes; the actual diff runs once on the next onGameTick, after
 		// both containers have settled. Equipping/unequipping touches both in the same tick, so
 		// diffing here per-container would read the unequip's inventory bump as a phantom gain.
@@ -1740,6 +1746,8 @@ public class SoulrendPlugin extends Plugin {
 	/** An event of this character just opened: whatever shows events looks again now. Worker thread. */
 	void eventStarted(String token, String character) {
 		requestSidebarProgressRefresh(token, character);
+		var pilot = budgetPilot;
+		if (pilot != null) pilot.lookSoon();
 	}
 
 	void onPush(JsonObject m) {
