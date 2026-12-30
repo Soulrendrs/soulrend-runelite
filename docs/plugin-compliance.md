@@ -346,6 +346,7 @@ Owner decision: no start button, no questions before an attempt, and its killcam
 - During an event the player signed up for, an attempt starts with their own first hit on the event's boss. Without such an event nothing is read or sent; the plugin only asks the website now and then whether there is one.
 - Both settings (`recordAttempts`, `attemptKillcams`) carry the third-party warning, and the `warning=` line of the Hub file must name automatic attempts and their killcams. If a reviewer wants them off by default, change the defaults in `SoulrendConfig` only.
 - The bingo killcam stays off by default.
+- A film also holds effects that the game draws on the ground within 14 tiles (falling rocks, pools). They belong to nobody and no player is named or drawn, but in a group fight one can land where another player stands.
 
 ## Ten ideas for the best plugin (2026-12-30)
 
