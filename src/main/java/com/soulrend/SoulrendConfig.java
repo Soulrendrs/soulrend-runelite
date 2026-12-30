@@ -202,6 +202,21 @@ public interface SoulrendConfig extends Config {
 		position = 15, section = "bingoSection")
 	default boolean bingoStartEndSound() { return true; }
 
+	@ConfigItem(keyName = "lowerTheBetterSounds", name = "Lower the Better sounds",
+		description = "Play a sound when an attempt starts or stops, a kill counts, you set a new best or record, and time is nearly up.",
+		position = 15, section = "bingoSection")
+	default boolean lowerTheBetterSounds() { return true; }
+
+	@ConfigItem(keyName = "huntSounds", name = "Hide & Seek and Prop Hunt sounds",
+		description = "Play a sound for the countdown, the start and end of a round, finds, wrong guesses and the last hider.",
+		position = 15, section = "bingoSection")
+	default boolean huntSounds() { return true; }
+
+	@ConfigItem(keyName = "extraSounds", name = "Welcome back, cheer and needed drop sounds",
+		description = "Play a sound for the welcome back popup, a cheer from a teammate and a drop your team still needs.",
+		position = 15, section = "bingoSection")
+	default boolean extraSounds() { return true; }
+
 	@ConfigItem(keyName = "bingoPopupAnimations", name = "Bingo popup animations",
 		description = "Animate popup entrances, progress bars and completion sparkles.", position = 14, section = "bingoSection")
 	default boolean bingoPopupAnimations() { return true; }
