@@ -119,6 +119,8 @@ public class SoulrendPlugin extends Plugin {
 	final BingoCompletionMonitor bingoCompletions = new BingoCompletionMonitor(this);
 	final BingoStartReminder bingoStartReminder = new BingoStartReminder();
 	final AutomaticEvidence automaticEvidence = new AutomaticEvidence(this);
+	final ProofKillcams proofKillcams = new ProofKillcams(automaticEvidence::sendKillcam, this::submit);
+	private boolean filmProofs; // Checked once per game tick.
 	final NpcKillEvidenceSignals npcKillEvidenceSignals = new NpcKillEvidenceSignals();
 	final NpcItemEvidenceSignals npcItemEvidenceSignals = new NpcItemEvidenceSignals();
 	final InstallationIdentity installationIdentity = new InstallationIdentity();
@@ -580,6 +582,8 @@ public class SoulrendPlugin extends Plugin {
 		if (pilot != null) pilot.abort();
 		bingoCompletions.clear();
 		automaticEvidence.clear();
+		filmProofs = false;
+		proofKillcams.stop();
 		npcKillEvidenceSignals.clear();
 		npcItemEvidenceSignals.clear();
 		sessionGains.reset();
@@ -896,6 +900,7 @@ public class SoulrendPlugin extends Plugin {
 		if (current != null) current.clientTick();
 		var pilot = budgetPilot;
 		if (pilot != null && loggedIn()) pilot.clientTick(client);
+		if (loggedIn()) proofKillcams.clientTick(client, filmProofs);
 	}
 
 	@Subscribe
@@ -906,6 +911,7 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onActorDeath(ActorDeath event) {
+		if (event.getActor() instanceof NPC) proofKillcams.died(client, (NPC) event.getActor());
 		var pilot = budgetPilot;
 		if (pilot == null) return;
 		if (event.getActor() == client.getLocalPlayer()) pilot.stop("Death · attempt ended");
@@ -915,6 +921,7 @@ public class SoulrendPlugin extends Plugin {
 	@Subscribe
 	void onHitsplatApplied(HitsplatApplied event) {
 		var pilot = budgetPilot;
+		proofKillcams.hit(event.getActor(), event.getHitsplat(), client.getGameCycle());
 		if (pilot != null) pilot.hitsplat(event.getActor(), event.getHitsplat(), client.getGameCycle());
 	}
 
@@ -922,6 +929,8 @@ public class SoulrendPlugin extends Plugin {
 	void onGameTick(GameTick event) {
 		var pilot = budgetPilot;
 		if (pilot != null && loggedIn()) pilot.tick(client);
+		filmProofs = loggedIn() && automaticEvidence.wantsKillcams();
+		proofKillcams.gameTick(client);
 		var round = hunts;
 		if (round != null && loggedIn()) round.tick(client.getWorld(), client.getLocalPlayer().getWorldLocation());
 		automaticEvidence.finishCombatTick(client.getTickCount());
@@ -974,6 +983,7 @@ public class SoulrendPlugin extends Plugin {
 		var gs = event.getGameState();
 		boolean on = gs == GameState.LOGGED_IN, off = gs == GameState.LOGIN_SCREEN, hop = gs == GameState.HOPPING;
 		if (!on) automaticEvidence.clearCombatObservations();
+		if (off || hop) proofKillcams.stop();
 		if (off && hunts != null) hunts.end();
 		if (off) {
 			if (pushSocket != null) pushSocket.scope(null);

@@ -6,7 +6,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Predicate;
 import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.DecorativeObject;
@@ -43,7 +43,10 @@ final class KillcamRecorder {
     private static final int MOVE_EVERY = 5, RANGE = 14, MAX_ACTORS = 200, MAX_EXTRAS = 8, MAX_SCENE_CORNERS = 90_000;
     private static final int HIDDEN = 12345678; // The game's mark for a floor corner that is not drawn.
 
-    private final Set<Integer> targets;
+    private final Predicate<NPC> targets;
+    /** Whether the place is filmed only once the film is wanted, see {@link #surroundings(Client)}. */
+    private final boolean placeLater;
+    private boolean placed;
     private KillcamClip clip;
     private int started, contactAt, originX, originY;
     private final Map<Object, KillcamClip.Actor> cast = new IdentityHashMap<>();
@@ -52,8 +55,12 @@ final class KillcamRecorder {
     private boolean broken;
 
     KillcamRecorder(int[] npcIds) {
-        targets = new java.util.HashSet<>();
-        for (int id : npcIds) targets.add(id);
+        this(npc -> Arrays.stream(npcIds).anyMatch(id -> id == npc.getId()), false);
+    }
+
+    KillcamRecorder(Predicate<NPC> targets, boolean placeLater) {
+        this.targets = targets;
+        this.placeLater = placeLater;
     }
 
     /** Every client tick. Trouble here may never reach the attempt itself: the replay just stops. */
@@ -77,7 +84,7 @@ final class KillcamRecorder {
         for (NPC npc : view.npcs()) {
             if (npc == null || npc.getLocalLocation() == null) continue;
             boolean fighting = npc.getInteracting() == me || me.getInteracting() == npc;
-            if (targets.contains(npc.getId()) && fighting) target = npc;
+            if (fighting && (target == null || me.getInteracting() == npc) && targets.test(npc)) target = npc;
             if (fighting || cast.containsKey(npc)) attackers.add(npc);
         }
         if (target != null) {
@@ -88,9 +95,9 @@ final class KillcamRecorder {
         int time = cycle - started;
         clip.end = time;
         follow(client, view, me, "player", 0, 1, null, time);
-        int extras = 0;
+        int room = MAX_EXTRAS - (int) attackers.stream().filter(cast::containsKey).count();
         for (NPC npc : attackers) {
-            if (!targets.contains(npc.getId()) && ++extras > MAX_EXTRAS) continue;
+            if (npc != target && !cast.containsKey(npc) && --room < 0) continue;
             var shape = npc.getTransformedComposition();
             follow(client, view, npc, "npc", npc.getId(), shape == null ? 1 : shape.getSize(), npc.getName(), time);
         }
@@ -106,7 +113,8 @@ final class KillcamRecorder {
         LocalPoint at = target.getLocalLocation();
         originX = view.getBaseX() * 128 + at.getX();
         originY = view.getBaseY() * 128 + at.getY();
-        surroundings(client, view, at);
+        placed = false;
+        if (!placeLater) surroundings(client);
         stats(client, 0);
     }
 
@@ -181,11 +189,13 @@ final class KillcamRecorder {
             clip.hits.add(new int[]{cycle - started, clip.actors.indexOf(role), splat.getAmount(), splat.getHitsplatType()});
     }
 
-    void died(NPC npc, int cycle) {
+    /** Whether this death is the kill that ends the film. */
+    boolean died(NPC npc, int cycle) {
         KillcamClip.Actor role = clip == null ? null : cast.get(npc);
-        if (role == null || clip.killedAt >= 0 || !targets.contains(npc.getId())) return;
+        if (role == null || clip.killedAt >= 0 || !targets.test(npc)) return false;
         role.boss = true;
         clip.killedAt = cycle - started;
+        return true;
     }
 
     void gameTick(Client client) {
@@ -291,6 +301,16 @@ final class KillcamRecorder {
     private static int color(Client client, int texture, int hsl) {
         if (texture < 0 || client.getTextureProvider() == null) return hsl & 0xFFFF;
         return client.getTextureProvider().getDefaultColor(texture) & 0xFF80 | Math.max(0, Math.min(127, hsl));
+    }
+
+    /** Game thread: the floor and scenery where the fight began, once, if the player is still around. */
+    void surroundings(Client client) {
+        WorldView view = client.getTopLevelWorldView();
+        if (clip == null || placed || view == null) return;
+        var at = new LocalPoint(originX - view.getBaseX() * 128, originY - view.getBaseY() * 128, view.getId());
+        placed = true;
+        try { surroundings(client, view, at); }
+        catch (RuntimeException ex) { clip.scene.clear(); } // A fight on an empty stage is still a fight.
     }
 
     private void surroundings(Client client, WorldView view, LocalPoint at) {

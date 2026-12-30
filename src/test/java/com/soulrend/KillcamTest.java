@@ -82,6 +82,7 @@ public class KillcamTest {
         answers.put("getWorldView", () -> view);
         answers.put("getInteracting", target);
         answers.put("getAnimation", () -> -1);
+        answers.put("getCombatLevel", () -> 100);
         answers.put("getGraphic", () -> -1);
         answers.put("getHealthRatio", () -> -1);
         answers.put("getModel", () -> {
@@ -321,5 +322,104 @@ public class KillcamTest {
     public void aDearerKillIsNotSent() throws Exception {
         assertFalse(attempt(true, ",\"killcam_wanted\":false").contains("killcam"));
         assertFalse(attempt(true, "").contains("killcam"));
+    }
+
+    // Bingo proofs --------------------------------------------------------------------------------------
+    private final List<String> sent = new ArrayList<>();
+    private final ProofKillcams proofs = new ProofKillcams((event, capture, session, clip) -> {
+        try { sent.add(event + ":" + capture + ":" + kinds(header(clip.encode(new Gson())))); }
+        catch (Exception e) { throw new AssertionError(e); }
+    }, Runnable::run);
+
+    private void play(int cycles, boolean on) {
+        for (int i = 0; i < cycles; i++) {
+            cycle++;
+            proofs.clientTick(client, on);
+        }
+    }
+
+    private void proof(String capture, String kind, String source) {
+        var proof = new PendingSubmissionStore.PendingSubmission();
+        proof.runeliteCaptureId = capture;
+        proof.evidenceKind = kind;
+        proof.evidenceSource = source;
+        proofs.captured(client, List.of(proof));
+    }
+
+    private void fight(NPC npc) {
+        npcs.add(npc);
+        myTarget = npc;
+        play(50, true);
+        proofs.died(client, npc);
+        npcs.remove(npc);
+        myTarget = null;
+    }
+
+    @Test
+    public void aProofGetsTheFightThatJustEndedOnceTheWebsiteTookIt() {
+        fight(boss);
+        play(120, true);
+        proof("a", "drop", "npc");
+        proofs.accepted(4, "a", "s");
+        assertTrue("still filming the death", sent.isEmpty());
+        play(40, true);
+        assertEquals(List.of("4:a:[player, boss]"), sent);
+        proofs.accepted(5, "a", "s"); // The same drop in a second bingo.
+        assertEquals("5:a:[player, boss]", sent.get(1));
+    }
+
+    @Test
+    public void theNextFightDoesNotReplaceTheOneOfTheProof() {
+        fight(boss);
+        proof("a", "npc_kill", "");
+        NPC next = person(NPC.class, "Next", OTHER_NPC, 6500, () -> me);
+        fight(next);
+        proof("b", "npc_kill", "");
+        play(200, true);
+        proofs.accepted(4, "a", "s");
+        proofs.accepted(4, "b", "s");
+        // The first film still runs for three seconds, so it sees the next monster arrive.
+        assertEquals(List.of("4:a:[player, boss, npc]", "4:b:[player, boss]"), sent);
+    }
+
+    @Test
+    public void lootThatArrivesJustBeforeTheDeathStillFindsItsFight() {
+        npcs.add(boss);
+        myTarget = boss;
+        play(50, true);
+        proof("a", "item_pool", "npc");
+        play(5, true);
+        proofs.died(client, boss);
+        play(200, true);
+        proofs.accepted(4, "a", "s");
+        assertEquals(1, sent.size());
+    }
+
+    @Test
+    public void nothingIsSentForAProofWithoutAFightOrWithTheSettingOff() {
+        fight(boss);
+        proof("a", "drop", "pickpocket");
+        proof("b", "gain", "Fishing");
+        play(600, true);
+        proof("c", "drop", "npc"); // Long after the fight.
+        for (String capture : new String[]{"a", "b", "c"}) proofs.accepted(4, capture, "s");
+        play(4000, false);
+        npcs.add(boss);
+        myTarget = boss;
+        play(50, false);
+        proofs.died(client, boss);
+        proof("d", "npc_kill", "");
+        proofs.accepted(4, "d", "s");
+        play(700, false);
+        assertTrue(sent.toString(), sent.isEmpty());
+    }
+
+    @Test
+    public void aWonFightIsStillSentAfterLoggingOut() {
+        fight(boss);
+        proof("a", "clog", "");
+        proofs.stop();
+        proofs.accepted(4, "a", "s");
+        assertEquals(1, sent.size());
     }
 }
