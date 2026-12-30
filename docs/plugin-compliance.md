@@ -347,6 +347,8 @@ Owner decision: no start button, no questions before an attempt, and its killcam
 - Both settings (`recordAttempts`, `attemptKillcams`) carry the third-party warning, and the `warning=` line of the Hub file must name automatic attempts and their killcams. If a reviewer wants them off by default, change the defaults in `SoulrendConfig` only.
 - The bingo killcam stays off by default.
 - A film also holds effects that the game draws on the ground within 14 tiles (falling rocks, pools). They belong to nobody and no player is named or drawn, but in a group fight one can land where another player stands.
+- Help from others: the plugin sends only how much damage other players did to the boss. Never a name, gear or place: RuneLite rejects plugins that "crowdsource" data about other players.
+- Prepot: "Eat" and "Drink" clicks on the player's own items are only read, never changed. They stay in memory for at most 20 minutes and are sent only when an attempt starts.
 
 ## Ten ideas for the best plugin (2026-12-30)
 

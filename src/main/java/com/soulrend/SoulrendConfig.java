@@ -27,7 +27,7 @@ public interface SoulrendConfig extends Config {
 
 	@ConfigItem(keyName = "recordAttempts", name = "Record my attempts", section = budgetSection, position = 1,
 		description = "Records an attempt from your first hit on the event's boss until it dies. Off: you don't take part and nothing is sent.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. During an event you joined it sends the gear and inventory of each attempt and your kill count to " + SoulrendBuild.SITE_HOST + ".")
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. During an event you joined it sends the gear and inventory of each attempt, what you ate or drank before it and your kill count to " + SoulrendBuild.SITE_HOST + ".")
 	default boolean recordAttempts() { return true; }
 
 	@ConfigItem(keyName = "attemptKillcams", name = "Killcam", section = budgetSection, position = 2,
