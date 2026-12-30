@@ -442,9 +442,15 @@ public class SoulrendPlugin extends Plugin {
 		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor(),
 			() -> config.recordAttempts(), () -> config.attemptKillcams());
 		budgetPilot.listen(new BudgetPilotController.Listener() {
-			@Override public void started() { bannerSound.playBingoCue(BannerSoundService.BingoCue.ATTEMPT_START); }
-			@Override public void stopped() { bannerSound.playBingoCue(BannerSoundService.BingoCue.ATTEMPT_STOPPED); }
-			@Override public void timeNearlyUp() { bannerSound.playBingoCue(BannerSoundService.BingoCue.TIME_NEARLY_UP); }
+			@Override public void started() {
+				announce(BannerSoundService.BingoCue.ATTEMPT_START, "Your attempt has started. Everything you use is counted.");
+			}
+			@Override public void stopped() {
+				announce(BannerSoundService.BingoCue.ATTEMPT_STOPPED, "Your attempt has stopped without a counted kill.");
+			}
+			@Override public void timeNearlyUp() {
+				announce(BannerSoundService.BingoCue.TIME_NEARLY_UP, "10 minutes left for your Lower the Better attempts.");
+			}
 			@Override public void counted(BudgetPilotController.KillResult kill) { clientThread.invokeLater(() -> showReceipt(kill)); }
 		});
 		// Every chat parser reads its line shape from here — before anything can see a chat line.
@@ -907,11 +913,12 @@ public class SoulrendPlugin extends Plugin {
 	/** Everything about the bingo that is drawn inside the game, besides the popups. */
 	private void startScreen() {
 		clogBanner.quiet = fight;
+		clogBanner.bingoCards.chatbox = line -> sendChatMessage(ChatPalette.Tone.DONE, line);
 		boardOverlay = new BoardOverlay(client, config, teamScreen, tileIcons, tooltipManager);
 		celebration = new CelebrationOverlay(client, config, fight,
 			() -> bannerSound.playBingoCue(BannerSoundService.BingoCue.CHEER));
 		neededItems = new NeededItems(client, config, itemManager, teamScreen::needed,
-			() -> bannerSound.playBingoCue(BannerSoundService.BingoCue.NEEDED_ITEM));
+			item -> announce(BannerSoundService.BingoCue.NEEDED_ITEM, "Needed for your bingo: " + item + "."));
 		for (var overlay : List.of(boardOverlay, celebration, neededItems.onGround, neededItems.inBag)) overlayManager.add(overlay);
 	}
 
@@ -940,14 +947,20 @@ public class SoulrendPlugin extends Plugin {
 			new PropHuntGame(this.client, client, clientThread::invokeLater)));
 		huntOverlay = new HuntOverlay(client);
 		overlayManager.add(huntOverlay);
-		huntMoments = new HuntMomentOverlay(client, this::huntSound);
+		huntMoments = new HuntMomentOverlay(client, this::huntNews);
 		overlayManager.add(huntMoments);
 		hooks.registerRenderableDrawListener(huntDraw);
 		hunts = client;
 	}
 
 	/** Every kind of news has the sound of the same name. */
-	private void huntSound(HuntNews.Kind kind) { bannerSound.playBingoCue(BannerSoundService.BingoCue.valueOf(kind.name())); }
+	private void huntNews(HuntNews news) { announce(BannerSoundService.BingoCue.valueOf(news.kind.name()), news.chat()); }
+
+	/** A sound with the chat line that says what it means. The switch of the sound turns off both. */
+	private void announce(BannerSoundService.BingoCue cue, String line) {
+		bannerSound.playBingoCue(cue);
+		if (line != null && cue.enabled(config)) sendChatMessage(ChatPalette.Tone.DONE, line);
+	}
 
 	private void stopHunts() {
 		var current = hunts;
@@ -1458,6 +1471,9 @@ public class SoulrendPlugin extends Plugin {
 
 	@Subscribe
 	void onChatMessage(ChatMessage event) {
+		// Our own lines name kills, drops and tiles: never read them as something the game said.
+		if (event.getType() == GAMEMESSAGE && event.getMessage() != null
+			&& stripChatTags(event.getMessage()).startsWith("[Soulrend] ")) return;
 		var ltb = budgetPilot;
 		if (ltb != null && event.getType() == ChatMessageType.GAMEMESSAGE) {
 			ltb.gameMessage(net.runelite.client.util.Text.removeTags(event.getMessage()), client.getTickCount());
@@ -1809,13 +1825,13 @@ public class SoulrendPlugin extends Plugin {
 	/** The boss is dead and the website took the kill, so nothing has to wait for the end of this fight. */
 	private void showReceipt(BudgetPilotController.KillResult kill) {
 		if (!kill.improves()) return; // The same or a higher cost is no news: it is in the sidebar.
-		Runnable sound = () -> bannerSound.playBingoCue(killSound(kill));
+		Runnable news = () -> announce(killSound(kill), KillReceipt.chat(kill));
 		if (!config.killReceipt()) {
-			sound.run();
+			news.run();
 			return;
 		}
 		fight.stop();
-		clogBanner.bingoCards.offer(KillReceipt.card(now(), kill, sound));
+		clogBanner.bingoCards.offer(KillReceipt.card(now(), kill, news));
 	}
 
 	/** Only the best news of a kill is heard. The first kill is a personal best. */

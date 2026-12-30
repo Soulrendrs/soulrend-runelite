@@ -39,6 +39,8 @@ public class QuietPopupsTest {
 
 	@Test public void whatWaitedComesTogetherInOneCard() {
 		var queue = new BingoBannerQueue();
+		var said = new ArrayList<String>();
+		queue.chatbox = said::add;
 		var sounds = new AtomicInteger();
 		var other = new AtomicInteger();
 		queue.offer(card("1:1", "Whip", true, sounds::incrementAndGet));
@@ -52,6 +54,7 @@ public class QuietPopupsTest {
 		assertEquals(1, sounds.get());
 		assertEquals("only the most important one plays", 0, other.get());
 		assertNull(queue.current(40_000, false));
+		assertEquals("once, with the sound", List.of("While you were fighting: 2 tiles finished, 1 tile closer."), said);
 	}
 
 	@Test public void oneWaitingCardStaysItselfAndTheWholeBoardKeepsItsOwn() {
@@ -105,6 +108,7 @@ public class QuietPopupsTest {
 		assertEquals("Welcome back!", BingoCompletionCard.heading(card));
 		assertEquals("Your team finished 2 tiles", card.objective);
 		assertEquals("Closest: Fangs, 4 / 5", card.detail);
+		assertEquals("Welcome back! Your team finished 2 tiles. Closest: Fangs, 4 / 5.", card.chat);
 	}
 
 	@Test public void bigMomentsGetMoreFireworks() {

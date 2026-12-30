@@ -20,6 +20,13 @@ final class KillReceipt {
 		return card;
 	}
 
+	/** The same news for the chatbox. */
+	static String chat(BudgetPilotController.KillResult kill) {
+		var card = card(0, kill, () -> { });
+		return card.heading + (card.heading.endsWith("!") ? " " : ": ") + card.objective + "."
+			+ (card.note.isEmpty() ? "" : " " + card.note);
+	}
+
 	private static String gp(long amount) { return number(amount) + " gp"; }
 
 	private static String number(long amount) { return String.format(Locale.ROOT, "%,d", amount); }

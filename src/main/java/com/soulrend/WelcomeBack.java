@@ -71,6 +71,7 @@ final class WelcomeBack {
 			+ (news.size() == 1 ? first.name : news.size() + " tiles"), team, detail, false, onShown,
 			first.item_id, first.icon_path, first.skill);
 		card.heading = "Welcome back!";
+		card.chat = "Welcome back! " + card.objective + ". " + detail + ".";
 		return card;
 	}
 }

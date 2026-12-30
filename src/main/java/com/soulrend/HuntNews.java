@@ -19,6 +19,17 @@ final class HuntNews {
 		this.line = line;
 	}
 
+	/** The same news for the chatbox, or null for the last two seconds of a countdown. */
+	String chat() {
+		switch (kind) {
+			case COUNTDOWN_TICK: return "3".equals(title) ? "3 seconds left. " + line + "." : null;
+			case ROUND_START: return "The round has started. " + line + ".";
+			case WRONG_GUESS: return "Wrong guess, that wasn't a hider.";
+			case LAST_HIDER: return title + " " + line + ". Only the last hider remains.";
+			default: return title + " " + line + ".";
+		}
+	}
+
 	static HuntNews wrongGuess(HuntRound round) { return new HuntNews(Kind.WRONG_GUESS, round.round.id, null, null); }
 
 	/** What is new between two reads of the same round, or null. Only what the website already tells this player. */
