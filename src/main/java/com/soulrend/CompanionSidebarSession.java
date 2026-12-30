@@ -69,7 +69,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                 if (!valid()) throw new IllegalStateException("Identity changed");
                 owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, key.key, value);
             }
-        }, () -> { if (valid()) { owner.chooseEvidenceConsent(); refresh(true); } }, () -> refresh(true), theme);
+        }, () -> refresh(true), theme);
         panel = new CompanionPanel(this, new EventRendererRegistry(
             Arrays.stream(EventType.values()).map(type -> factory(type.wire)).collect(Collectors.toList())),
             activity, profileView(), () -> refresh(true),
@@ -268,9 +268,8 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             List.of(), current.events.stream().filter(e -> e.allows(EventDescriptor.Capability.VIEW_BOARD)
                 || e.registration() == EventDescriptor.Registration.ACCEPTED).map(EventDescriptor::name)
                 .collect(java.util.stream.Collectors.toList()), List.of(), List.of(), List.of()) : null;
-        PlayerExperience.Consent consent = !owner.evidenceConsentReviewed() ? PlayerExperience.Consent.NOT_REVIEWED
-            : "true".equals(owner.configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence"))
-                ? PlayerExperience.Consent.ENABLED : PlayerExperience.Consent.DECLINED;
+        PlayerExperience.Screenshots screenshots = "true".equals(owner.configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "automaticEvidence"))
+            ? PlayerExperience.Screenshots.ON : PlayerExperience.Screenshots.OFF;
         PlayerExperience.Connection connection = verified ? PlayerExperience.Connection.CONNECTED
             : current.state == CompanionCatalogResponse.State.EXPIRED ? PlayerExperience.Connection.REVOKED
             : current.state == CompanionCatalogResponse.State.PAUSED ? PlayerExperience.Connection.PAUSED
@@ -278,7 +277,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             : PlayerExperience.Connection.UNKNOWN;
         PlayerExperience.Capture capture = owner.data.fromPlugin(p -> p.budgetPilot != null && p.budgetPilot.active(), false)
             ? PlayerExperience.Capture.COMPETITION_ACTIVE : PlayerExperience.Capture.UNKNOWN;
-        profile.publish(generation, data, consent, capture, new PlayerExperience.Diagnostics(
+        profile.publish(generation, data, screenshots, capture, new PlayerExperience.Diagnostics(
             BingoApiClient.PLUGIN_VERSION, SoulrendBuild.STAGING_ONLY ? PlayerExperience.Environment.STAGING : PlayerExperience.Environment.PRODUCTION, connection,
             owner.data.liveBingoUpdates() ? PlayerExperience.Transport.ACTIVE : PlayerExperience.Transport.UNKNOWN,
             verified ? PlayerExperience.Transport.ACTIVE : PlayerExperience.Transport.UNKNOWN,

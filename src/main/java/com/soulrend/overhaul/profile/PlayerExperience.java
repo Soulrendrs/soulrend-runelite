@@ -23,7 +23,7 @@ public final class PlayerExperience {
     private final com.soulrend.overhaul.visual.VisualTheme theme;
     public enum Verification { UNKNOWN, VERIFIED, PAUSED, OTHER_ACCOUNT, SIGNED_OUT }
     public enum Capture { UNKNOWN, INACTIVE, CLASSIC_ACTIVE, COMPETITION_ACTIVE }
-    public enum Consent { UNKNOWN, NOT_REVIEWED, DECLINED, ENABLED }
+    public enum Screenshots { UNKNOWN, OFF, ON }
     public enum Environment { UNKNOWN, STAGING, PRODUCTION }
     public enum Connection { UNKNOWN, CONNECTED, OFFLINE, REVOKED, PAUSED }
     public enum Transport { UNKNOWN, ACTIVE, INACTIVE, UNAVAILABLE }
@@ -123,21 +123,20 @@ public final class PlayerExperience {
     private final JPanel profile = column(), awards = column(), settings = column(),
         privacy = column(), diagnostics = column();
     private final Settings store;
-    private final Runnable reviewConsent, refreshConnection;
+    private final Runnable refreshConnection;
     private final JTextArea saveStatus = text("");
     private long generation;
     private boolean awaiting, disposed;
 
-    public PlayerExperience(Settings store, Runnable reviewConsent, Runnable refreshConnection) {
-        this(store, reviewConsent, refreshConnection, com.soulrend.overhaul.visual.VisualTheme.OBSIDIAN);
+    public PlayerExperience(Settings store, Runnable refreshConnection) {
+        this(store, refreshConnection, com.soulrend.overhaul.visual.VisualTheme.OBSIDIAN);
     }
 
-    public PlayerExperience(Settings store, Runnable reviewConsent, Runnable refreshConnection,
+    public PlayerExperience(Settings store, Runnable refreshConnection,
                             com.soulrend.overhaul.visual.VisualTheme theme) {
         edt();
         this.theme = Objects.requireNonNull(theme);
         this.store = Objects.requireNonNull(store);
-        this.reviewConsent = reviewConsent;
         this.refreshConnection = refreshConnection;
         invalidate();
         refreshSettings();
@@ -155,25 +154,25 @@ public final class PlayerExperience {
         if (disposed) throw new IllegalStateException("Disposed");
         awaiting = true;
         generation++;
-        render(null, Consent.UNKNOWN, Capture.UNKNOWN, null, null);
+        render(null, Screenshots.UNKNOWN, Capture.UNKNOWN, null, null);
         return generation;
     }
 
     /** Accept exactly one response for current generation; stale identities are never rendered. */
-    public boolean publish(long scope, Profile value, Consent consent, Capture capture, Diagnostics state) {
-        return publish(scope, value, consent, capture, state, null);
+    public boolean publish(long scope, Profile value, Screenshots screenshots, Capture capture, Diagnostics state) {
+        return publish(scope, value, screenshots, capture, state, null);
     }
 
     /** captureEvent is a current, authorized event display name, never a hidden event. */
-    public boolean publish(long scope, Profile value, Consent consent, Capture capture, Diagnostics state, String captureEvent) {
+    public boolean publish(long scope, Profile value, Screenshots screenshots, Capture capture, Diagnostics state, String captureEvent) {
         edt();
         if (disposed || !awaiting || scope != generation) return false;
-        Objects.requireNonNull(consent); Objects.requireNonNull(capture);
+        Objects.requireNonNull(screenshots); Objects.requireNonNull(capture);
         awaiting = false;
         // An unknown or unverified identity never reveals personal history or awards.
         Profile allowed = state != null && state.verification == Verification.VERIFIED
             && state.connection == Connection.CONNECTED ? value : null;
-        render(allowed, consent, capture, state, allowed == null ? null : captureEvent);
+        render(allowed, screenshots, capture, state, allowed == null ? null : captureEvent);
         return true;
     }
 
@@ -188,7 +187,7 @@ public final class PlayerExperience {
         }
     }
 
-    private void render(Profile value, Consent consent, Capture capture, Diagnostics state, String captureEvent) {
+    private void render(Profile value, Screenshots screenshots, Capture capture, Diagnostics state, String captureEvent) {
         reset(profile, "Player profile");
         reset(awards, "Achievements & awards");
         reset(privacy, "Privacy centre");
@@ -221,11 +220,11 @@ public final class PlayerExperience {
         add(privacy, "Current character: " + (value == null ? "Unknown" : known(value.character)));
         heading(privacy, capture == Capture.CLASSIC_ACTIVE || capture == Capture.COMPETITION_ACTIVE
             ? "RECORDING ACTIVE" : capture == Capture.INACTIVE ? "Recording inactive" : "Recording state unknown");
-        add(privacy, "Capture type: " + label(capture) + "\nScreenshot consent: " + label(consent));
+        add(privacy, "Capture type: " + label(capture) + "\nBingo screenshots: " + label(screenshots));
         if (capture == Capture.CLASSIC_ACTIVE || capture == Capture.COMPETITION_ACTIVE)
             add(privacy, "Recording event: " + known(captureEvent));
-        add(privacy, "Classic Bingo: matching event activity and proof screenshots may be sent when authorized. "
-            + "Existing screenshot redaction and consent apply. Live previews are separately controlled.");
+        add(privacy, "Bingo: a drop or kill that counts is sent with a screenshot, with your chatbox visible in it. "
+            + "Turn this off with Send bingo screenshots in the plugin settings. Live previews are a separate setting.");
         add(privacy, "Competition attempts: an explicitly started, authorized attempt may collect inventory, worn "
             + "items, ticks and kill evidence until it ends or is aborted. Opening an event does not start capture.");
         add(privacy, "Hide & Seek and Prop Hunt: the hiders you find, your wrong guesses and your disguise are sent "
@@ -233,9 +232,7 @@ public final class PlayerExperience {
         add(privacy, "The configured Soulrend service receives authorized data and your IP address. "
             + "Destination: " + (state == null ? "Unknown" : label(state.environment)) + ".");
         add(privacy, "Pending evidence: " + (state == null || state.pending == null ? "Unknown" : state.pending)
-            + ". Existing consent, queue and identity rules govern retries; this panel does not upload or delete evidence.");
-        action(privacy, "Review screenshot consent", reviewConsent, state != null
-            && state.connection == Connection.CONNECTED && state.verification == Verification.VERIFIED);
+            + ". This panel does not upload or delete evidence.");
         if (state == null) add(diagnostics, "Connection information unavailable.");
         else {
             if (state.connection == Connection.REVOKED) add(diagnostics, "Reconnect using the existing account menu.");
@@ -255,7 +252,7 @@ public final class PlayerExperience {
         }
     }
 
-    /** Re-read on view entry or external config change. No polling, duplicate persistence or consent edits. */
+    /** Re-read on view entry or external config change. No polling or duplicate persistence. */
     public void refreshSettings() {
         edt();
         if (disposed) return;
@@ -265,7 +262,7 @@ public final class PlayerExperience {
         heading(settings, "Sounds"); controls(Preference.SOUND, Preference.VOLUME, Preference.OWN_SOUND,
             Preference.TEAM_SOUND, Preference.COMPLETION_SOUND, Preference.VICTORY_SOUND);
         heading(settings, "Pinned tiles"); controls(Preference.ONE_PANEL);
-        add(settings, "Screenshot consent is under Profile, Privacy.");
+        add(settings, "Bingo screenshots are switched on or off in the plugin settings.");
         saveStatus.setText("");
         settings.add(saveStatus);
         applyTheme(settings);

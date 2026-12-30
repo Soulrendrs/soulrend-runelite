@@ -1,5 +1,6 @@
 package com.soulrend;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -16,13 +17,14 @@ public class ConfigDisclosureTest
 	private final SoulrendConfig defaults = new SoulrendConfig() {};
 
 	@Test
-	public void sendingSettingsAreOffAndCarryTheRequiredWarning() throws Exception
+	public void sendingSettingsCarryTheRequiredWarningAndExtrasAreOff() throws Exception
 	{
 		for (String name : new String[]{"automaticEvidence", "twoFrameEvidence", "liveStatPreview", "submitInferredDuplicates", "proofKillcams"})
 		{
 			Method setting = SoulrendConfig.class.getMethod(name);
 			assertTrue(name, setting.getAnnotation(ConfigItem.class).warning().startsWith(REQUIRED));
-			assertFalse(name, (Boolean) setting.invoke(defaults));
+			// The install warning covers the screenshots; everything on top of them is the player's own choice.
+			assertEquals(name, "automaticEvidence".equals(name), setting.invoke(defaults));
 		}
 	}
 

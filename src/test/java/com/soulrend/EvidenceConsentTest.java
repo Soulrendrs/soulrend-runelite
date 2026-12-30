@@ -4,13 +4,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class EvidenceConsentTest {
-    @Test public void defaultsAndExistingSettingsFailClosedWithoutConsent() {
-        assertFalse(new SoulrendConfig() {}.automaticEvidence());
+    @Test public void screenshotsAreOnByDefaultButNeedAConnection() {
+        assertTrue(new SoulrendConfig() {}.automaticEvidence());
         assertFalse(EvidenceConsent.enabled(true, "old-token", null));
         assertFalse(EvidenceConsent.enabled(true, "old-token", ""));
     }
 
-    @Test public void explicitChoiceIsScopedAndRevocable() {
+    @Test public void theMarkerIsScopedToOneConnection() {
         String marker = EvidenceConsent.marker("token-a");
         assertTrue(EvidenceConsent.reviewed("token-a", marker));
         assertTrue(EvidenceConsent.enabled(true, "token-a", marker));

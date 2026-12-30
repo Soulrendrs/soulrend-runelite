@@ -45,6 +45,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.*;
 import java.util.regex.*;
+import java.util.stream.Stream;
 
 @Slf4j
 @PluginDescriptor(
@@ -751,7 +752,7 @@ public class SoulrendPlugin extends Plugin {
 		return delegate;
 	}
 
-	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES);
+	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES, "screenshotsOnByDefault");
 	// Per-RSN state keys are stored as "<prefix>:<rsn>".
 	static final List<String> INTERNAL_STATE_PREFIXES = List.of(
 			"vestigeRolls:", "pbSyncState:", "pbImportedFromRuneLite:");
@@ -771,6 +772,7 @@ public class SoulrendPlugin extends Plugin {
 		// The plugin's own bookkeeping (recap counters, sync state, nudges) is persisted from the
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
+		if ("playerToken".equals(key)) bindEvidenceToSession();
         if (Set.of("companionTheme", "companionMotion", "companionReducedMotion").contains(key)) {
             if (sidebarPanel != null) invokeLater(sidebarPanel::companionPreferencesChanged);
             return;
@@ -1647,6 +1649,23 @@ public class SoulrendPlugin extends Plugin {
 			}
 			configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, "server");
 		}
+		// Screenshots used to be off until a popup was answered, and signing out switched them off again.
+		// Whoever answered "Disable screenshots" on this connection stays off; every other saved "off" was no choice.
+		if (cfgGet("screenshotsOnByDefault") == null) {
+			boolean answered = Stream.of(EvidenceConsent.KEY, "evidenceConsentV2", "evidenceConsentV1")
+				.anyMatch(answer -> EvidenceConsent.reviewed(cfgGet("playerToken"), cfgGet(answer)));
+			if (!answered && "false".equals(cfgGet("automaticEvidence")))
+				cfgSet("automaticEvidence", "true");
+			cfgSet("screenshotsOnByDefault", "true");
+		}
+		bindEvidenceToSession();
+	}
+
+	/** Screenshots queued from here on belong to this connection. Nothing is asked: the setting decides. */
+	private void bindEvidenceToSession() {
+		String token = cfgGet("playerToken");
+		if (token == null || token.isBlank() || EvidenceConsent.reviewed(token, cfgGet(EvidenceConsent.KEY))) return;
+		cfgSet(EvidenceConsent.KEY, EvidenceConsent.freshMarker(token));
 	}
 
 	void configureApiClient() {

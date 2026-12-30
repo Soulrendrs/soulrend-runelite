@@ -1,8 +1,10 @@
 package com.soulrend;
 
-/** Consent is versioned and scoped to the authenticated Soulrend device session. */
+/**
+ * Ties queued screenshots to the device session and to the moment "Send bingo screenshots" was last switched off.
+ * The choice itself is that setting; the marker only keeps old screenshots from being sent after a change.
+ */
 final class EvidenceConsent {
-    // V3: the chatbox, including private messages shown in it, is visible in screenshots.
     static final String KEY = "evidenceConsentV3";
 
     private EvidenceConsent() {}
@@ -11,7 +13,7 @@ final class EvidenceConsent {
         return DiskFiles.fingerprint(token);
     }
 
-    /** A new review/withdrawal creates a distinct durable authorization for queued evidence. */
+    /** Every connection or withdrawal creates a distinct durable authorization for queued evidence. */
     static String freshMarker(String token) {
         String scope = marker(token);
         return scope.isEmpty() ? "" : scope + ":" + java.util.UUID.randomUUID();

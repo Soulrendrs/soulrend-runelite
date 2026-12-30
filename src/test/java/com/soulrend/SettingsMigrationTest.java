@@ -1,7 +1,9 @@
 package com.soulrend;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import com.google.gson.Gson;
 import java.io.File;
@@ -55,6 +57,41 @@ public class SettingsMigrationTest
 		SoulrendPlugin plugin = plugin(GROUP + ".server=PRODUCTION\n" + GROUP + ".playerToken=tok\n");
 		plugin.migrateSettings();
 		assertEquals("tok", plugin.cfgGet("playerToken"));
+	}
+
+	@Test
+	public void whoeverDisabledScreenshotsStaysOff() throws Exception
+	{
+		for (String key : new String[]{EvidenceConsent.KEY, "evidenceConsentV2"})
+		{
+			SoulrendPlugin plugin = plugin(GROUP + ".playerToken=tok\n" + GROUP + ".automaticEvidence=false\n"
+				+ GROUP + "." + key + "=" + EvidenceConsent.marker("tok") + "\n");
+			plugin.migrateSettings();
+			assertEquals("false", plugin.cfgGet("automaticEvidence"));
+		}
+	}
+
+	@Test
+	public void aSavedOffThatNobodyChoseFollowsTheNewDefaultOnce() throws Exception
+	{
+		SoulrendPlugin plugin = plugin(GROUP + ".automaticEvidence=false\n");
+		plugin.migrateSettings();
+		assertEquals("true", plugin.cfgGet("automaticEvidence"));
+		plugin.cfgSet("automaticEvidence", "false");
+		plugin.migrateSettings();
+		assertEquals("a later choice is kept", "false", plugin.cfgGet("automaticEvidence"));
+	}
+
+	@Test
+	public void aConnectionNeedsNoAnswerBeforeScreenshotsWork() throws Exception
+	{
+		SoulrendPlugin plugin = plugin(GROUP + ".playerToken=tok\n");
+		plugin.migrateSettings();
+		String marker = plugin.cfgGet(EvidenceConsent.KEY);
+		assertTrue(EvidenceConsent.enabled(true, "tok", marker));
+		assertFalse(EvidenceConsent.enabled(false, "tok", marker));
+		plugin.migrateSettings();
+		assertEquals("queued screenshots survive a restart", marker, plugin.cfgGet(EvidenceConsent.KEY));
 	}
 
 	/** A real config store over a temporary file; the player's own RuneLite profile is never opened. */

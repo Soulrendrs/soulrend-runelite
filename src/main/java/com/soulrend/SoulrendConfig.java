@@ -8,10 +8,10 @@ public interface SoulrendConfig extends Config {
         description = "Show frozen-price estimates during explicit preparation and attempts")
     default boolean budgetOverlay() { return false; }
 
-	@ConfigItem(keyName = "automaticEvidence", name = "Automatic bingo evidence", section = bingoSection,
-		description = "Automatically submit bingo proof.",
+	@ConfigItem(keyName = "automaticEvidence", name = "Send bingo screenshots", section = bingoSection,
+		description = "Sends a screenshot when a drop or kill counts for your bingo. Off: you upload your proofs on the website yourself.",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends bingo screenshots and activity to " + SoulrendBuild.SITE_HOST + ". Your chatbox is visible, including private messages in it. Split private messages are hidden.")
-	default boolean automaticEvidence() { return false; }
+	default boolean automaticEvidence() { return true; }
 
 	// ---- Sections (collapsible groups, top to bottom) ----
 
@@ -85,13 +85,13 @@ public interface SoulrendConfig extends Config {
     default boolean saveUncertainEvidence() { return false; }
 
     @ConfigItem(keyName = "liveStatPreview", name = "Live XP/KC preview",
-        description = "Show temporary estimated XP and boss KC objective progress to your team before Wise Old Man confirms it. Requires automatic evidence consent.",
+        description = "Show temporary estimated XP and boss KC objective progress to your team before Wise Old Man confirms it. Needs Send bingo screenshots.",
         warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends relevant character XP and boss KC totals to " + SoulrendBuild.SITE_HOST + ". Estimates expire after five minutes and do not award points.",
         position = 22, section = "bingoSection")
     default boolean liveStatPreview() { return false; }
 
     @ConfigItem(keyName = "proofKillcams", name = "Killcam with bingo proofs",
-        description = "Film the fight behind a kill or drop that counts, to watch in 3D next to its screenshot. Requires automatic bingo evidence.",
+        description = "Film the fight behind a kill or drop that counts, to watch in 3D next to its screenshot. Needs Send bingo screenshots.",
         warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a 3D film of your own fight to " + SoulrendBuild.SITE_HOST + ": your character's look and steps around the monster, hits, health, prayers, gear and inventory. Never other players or chat. Whoever may open the screenshot can watch it.",
         position = 24, section = "bingoSection")
     default boolean proofKillcams() { return false; }
