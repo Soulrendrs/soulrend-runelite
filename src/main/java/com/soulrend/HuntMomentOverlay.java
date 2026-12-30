@@ -17,13 +17,13 @@ final class HuntMomentOverlay extends Overlay {
 	private static final Color GOLD = new Color(0xf0ca79), PARCHMENT = new Color(0xfff7e9);
 
 	private final HuntClient hunts;
-	private final Consumer<HuntNews.Kind> sound;
+	private final Consumer<HuntNews> tell;
 	private HuntNews shown, last;
 	private long shownAt, startedRound, ticking = -1;
 
-	HuntMomentOverlay(HuntClient hunts, Consumer<HuntNews.Kind> sound) {
+	HuntMomentOverlay(HuntClient hunts, Consumer<HuntNews> tell) {
 		this.hunts = hunts;
-		this.sound = sound;
+		this.tell = tell;
 		setPosition(OverlayPosition.TOP_CENTER);
 	}
 
@@ -60,7 +60,7 @@ final class HuntMomentOverlay extends Overlay {
 	}
 
 	private void show(HuntNews news, long now) {
-		sound.accept(news.kind);
+		tell.accept(news);
 		if (news.title == null) return;
 		shown = news;
 		shownAt = now;

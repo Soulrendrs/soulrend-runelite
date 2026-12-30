@@ -37,6 +37,19 @@ public class HuntNewsTest {
 		assertEquals("1 hider was never found", HuntNews.between(two, over).line);
 	}
 
+	@Test public void theChatboxSaysWhatEachSoundMeans() throws Exception {
+		var start = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false");
+		var one = round("seeking", 1, "1,seeker,false", "2,hider,true", "3,hider,false");
+		assertEquals("Found! P2, 1 hider left. Only the last hider remains.", HuntNews.between(start, one).chat());
+		assertEquals("Round over! 1 hider was never found.",
+			HuntNews.between(one, round("finished", 1, "1,seeker,false", "2,hider,true", "3,hider,false")).chat());
+		assertEquals("The round has started. Find them all.",
+			HuntNews.between(round("hiding", 1, "1,seeker,false", "2,hider,false", "3,hider,false"), start).chat());
+		assertEquals("Wrong guess, that wasn't a hider.", HuntNews.wrongGuess(start).chat());
+		assertEquals("3 seconds left. Get ready.", new HuntNews(HuntNews.Kind.COUNTDOWN_TICK, 9, "3", "Get ready").chat());
+		assertNull("one line per countdown", new HuntNews(HuntNews.Kind.COUNTDOWN_TICK, 9, "2", "Get ready").chat());
+	}
+
 	@Test public void everyMomentHasItsSound() {
 		for (var kind : HuntNews.Kind.values()) assertNotNull(BannerSoundService.BingoCue.valueOf(kind.name()));
 	}
@@ -49,7 +62,7 @@ public class HuntNewsTest {
 
 	@Test public void countsDownOnceAndStartsOnce() throws Exception {
 		var heard = new ArrayList<HuntNews.Kind>();
-		var overlay = new HuntMomentOverlay(null, heard::add);
+		var overlay = new HuntMomentOverlay(null, news -> heard.add(news.kind));
 		var hiding = round("hiding", 1, "1,seeker,false", "2,hider,false");
 		for (long now = 0; now <= 6000; now += 100) overlay.follow(hiding, null, now);
 		var tick = HuntNews.Kind.COUNTDOWN_TICK;
@@ -65,7 +78,7 @@ public class HuntNewsTest {
 
 	@Test public void joiningDuringTheLastSecondsDoesNotSayGo() throws Exception {
 		var heard = new ArrayList<HuntNews.Kind>();
-		new HuntMomentOverlay(null, heard::add).follow(round("hiding", 1, "1,seeker,false"), null, 9000);
+		new HuntMomentOverlay(null, news -> heard.add(news.kind)).follow(round("hiding", 1, "1,seeker,false"), null, 9000);
 		assertTrue(heard.isEmpty());
 	}
 }

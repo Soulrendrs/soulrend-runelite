@@ -415,9 +415,11 @@ final class BingoCompletionMonitor {
 
     private void showWelcome(EventSummary event, List<ConfirmedTile> away) {
         if (!plugin.config.welcomeBack()) return;
-        plugin.clogBanner.bingoCards.offer(WelcomeBack.card(event.id, event.team, away,
-            plugin.teamScreen.board(event.id),
-            () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.WELCOME_BACK)));
+        var cue = BannerSoundService.BingoCue.WELCOME_BACK;
+        var card = WelcomeBack.card(event.id, event.team, away, plugin.teamScreen.board(event.id),
+            () -> plugin.bannerSound.playBingoCue(cue));
+        if (!cue.enabled(plugin.config)) card.chat = null;
+        plugin.clogBanner.bingoCards.offer(card);
     }
 
     private void showCheer(String from) {
@@ -458,6 +460,15 @@ final class BingoCompletionMonitor {
         }
     }
 
+    static String unlockWords(int stage) {
+        switch (stage) {
+            case UnlockedTile.SECRET: return "Secret tile unlocked: ";
+            case UnlockedTile.FINAL: return "Final tile unlocked: ";
+            case UnlockedTile.MISSION: return "New mission: ";
+            default: return "Unlocked: ";
+        }
+    }
+
     private void showUnlockGroup(EventSummary event, List<UnlockedTile> unlocked, int stage) {
         var first = unlocked.get(0);
         var cue = unlockCue(stage);
@@ -472,7 +483,7 @@ final class BingoCompletionMonitor {
         plugin.clogBanner.bingoCards.offer(card);
         var names = new ArrayList<String>();
         for (var tile : unlocked) names.add(tile.name);
-        plugin.sendChatMessage(ChatPalette.Tone.DONE, "Unlocked: " + String.join(", ", names));
+        plugin.sendChatMessage(ChatPalette.Tone.DONE, unlockWords(stage) + String.join(", ", names));
     }
 
     private void showLines(EventSummary event, List<String> lines) {
@@ -528,9 +539,12 @@ final class BingoCompletionMonitor {
         if ("solo".equals(tile.scope)) contributor += "  ·  Best solo";
         var cue = tile.self ? BannerSoundService.BingoCue.SELF_PROGRESS
             : BannerSoundService.BingoCue.TEAM_PROGRESS;
-        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":" + tile.id,
+        var card = new BingoBannerQueue.Card(event.id + ":" + tile.id,
             tile.name, event.team, progress + " · " + contributor, false,
             () -> plugin.bannerSound.playBingoCue(cue), tile.item_id, tile.icon_path, null,
-            false, tile.self, tile.value, tile.target, tile.quantity, tile.contributor, tile.scope, tile.unit));
+            false, tile.self, tile.value, tile.target, tile.quantity, tile.contributor, tile.scope, tile.unit);
+        if (cue.enabled(plugin.config)) card.chat = "Progress on " + tile.name + ": " + progress
+            + (tile.contributor == null || tile.contributor.isBlank() ? "" : " · " + tile.contributor);
+        plugin.clogBanner.bingoCards.offer(card);
     }
 }

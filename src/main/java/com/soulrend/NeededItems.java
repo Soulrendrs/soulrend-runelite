@@ -7,6 +7,7 @@ import java.awt.Graphics2D;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.runelite.api.Client;
 import net.runelite.api.Perspective;
@@ -37,19 +38,20 @@ final class NeededItems {
 	private final SoulrendConfig config;
 	private final ItemManager items;
 	private final Supplier<Map<Integer, String>> needed;
-	private final Runnable sound;
+	/** Gets the name of the item. */
+	private final Consumer<String> dropped;
 	private long soundAt;
 	/** Everything on the ground that this player may take, by its ordinary (not noted) item id. */
 	private final Map<TileItem, Tile> ground = new HashMap<>();
 	final Overlay onGround = new OnGround();
 	final WidgetItemOverlay inBag = new InBag();
 
-	NeededItems(Client client, SoulrendConfig config, ItemManager items, Supplier<Map<Integer, String>> needed, Runnable sound) {
+	NeededItems(Client client, SoulrendConfig config, ItemManager items, Supplier<Map<Integer, String>> needed, Consumer<String> dropped) {
 		this.client = client;
 		this.config = config;
 		this.items = items;
 		this.needed = needed;
-		this.sound = sound;
+		this.dropped = dropped;
 	}
 
 	void spawned(Tile tile, TileItem item) {
@@ -60,7 +62,7 @@ final class NeededItems {
 		long now = System.currentTimeMillis();
 		if (now - soundAt < SOUND_GAP_MS) return;
 		soundAt = now;
-		sound.run();
+		dropped.accept(items.getItemComposition(item.getId()).getName());
 	}
 
 	void despawned(TileItem item) { ground.remove(item); }
