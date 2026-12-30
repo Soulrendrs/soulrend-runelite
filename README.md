@@ -37,6 +37,7 @@ The plugin sends who you found, how many wrong guesses you made and the disguise
 - **Glow on needed items**: items an open tile still needs glow on the ground and in your inventory. Never in the Wilderness or on PvP worlds.
 - **Quiet during fights**: popups wait until you've been out of combat for 10 seconds, then come together in one card.
 - **Welcome back card**: what teammates finished since you last logged in, and the closest tile.
+- **Kill receipt**: after a Lower the Better kill that counted, what it cost, what cost most and the difference with your best.
 - **Fireworks** around your own character, for you only.
 - **Say gz** next to a teammate's finished tile in the sidebar shows "gz" above their character. It is sent only when you click.
 - **Popups and sounds**: Calm, Normal or Party for all of it at once. Each part also has its own setting.

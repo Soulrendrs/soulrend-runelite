@@ -35,6 +35,10 @@ public interface SoulrendConfig extends Config {
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a 3D film of your own fight to " + SoulrendBuild.SITE_HOST + ": your character's look and steps around the monster, hits, health, prayers, gear and inventory. Never other players or chat.")
 	default boolean attemptKillcams() { return true; }
 
+	@ConfigItem(keyName = "killReceipt", name = "Kill receipt", section = budgetSection, position = 4,
+		description = "After a kill that counted: what it cost, what cost most and the difference with your best.")
+	default boolean killReceipt() { return true; }
+
 	@ConfigItem(keyName = "attemptCostOverlay", name = "Show the cost in game", section = budgetSection, position = 3,
 		description = "Shows what your setup costs when you're near the boss and during an attempt.")
 	default boolean attemptCostOverlay() { return true; }

@@ -130,7 +130,8 @@ final class BingoCompletionCard {
                     line(g, "By: " + card.contributor, 15, 96, WIDTH - 31, LAVENDER);
             } else {
                 line(g, card.detail, 15, 72, WIDTH - 31, card.completed || card.milestone() ? MINT : LAVENDER);
-                if ((card.evidence || card.teamFinished()) && card.team != null)
+                if (card.note != null) line(g, card.note, 15, 91, WIDTH - 31, LAVENDER);
+                else if ((card.evidence || card.teamFinished()) && card.team != null)
                     line(g, card.team, 15, 91, WIDTH - 31, LAVENDER);
             }
         } finally {
