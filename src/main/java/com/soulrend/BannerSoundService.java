@@ -24,7 +24,7 @@ public class BannerSoundService {
 		SECRET_UNLOCKED("sounds/soulrend-secret-unlocked.wav"),
 		FINAL_UNLOCKED("sounds/soulrend-final-unlocked.wav", 3000),
 		TEAM_BINGO_COMPLETE("sounds/soulrend-team-bingo-complete.wav", 3000),
-		BINGO_START("sounds/soulrend-bingo-start.wav", 3000),
+		EVENT_START("sounds/soulrend-bingo-start.wav", 3000),
 		BINGO_END("sounds/soulrend-bingo-end.wav", 3000);
 
 		final String resource;
@@ -48,7 +48,7 @@ public class BannerSoundService {
 				case MISSION_UNLOCKED:
 				case SECRET_UNLOCKED:
 				case FINAL_UNLOCKED: return settings.bonusUnlockSound();
-				case BINGO_START:
+				case EVENT_START:
 				case BINGO_END: return settings.bingoStartEndSound();
 				default: return false;
 			}

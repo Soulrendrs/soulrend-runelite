@@ -15,7 +15,7 @@ public class NativeSoundControlsTest {
                 new SoulrendSidebarDataSource(null), null, null, null, null, null, null);
             JPanel controls = panel.buildBingoSoundControls();
             for (String cue : new String[]{"My progress", "Teammate progress", "BINGOOOOO!", "Team bingo complete",
-                "Line complete", "Mission unlocked", "Secret tile unlocked", "Final tile unlocked", "Bingo start", "Bingo end"})
+                "Line complete", "Mission unlocked", "Secret tile unlocked", "Final tile unlocked", "Event start", "Bingo end"})
                 assertTrue(cue, hasButton(controls, "Preview: " + cue));
         });
     }

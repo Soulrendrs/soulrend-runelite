@@ -47,9 +47,9 @@ public class CompanionSidebarTest {
 
     @Test public void malformedExpiredAndOfflineResponsesDoNotOpenLegacyBoard() throws Exception {
         try (Fixture fixture = new Fixture()) {
-            fixture.assertCompanionFailure(200, "Invalid event response");
-            fixture.assertCompanionFailure(401, "Session expired");
-            fixture.assertCompanionFailure(503, "Server unavailable");
+            fixture.assertCompanionFailure(200, "Something went wrong");
+            fixture.assertCompanionFailure(401, "Please connect again");
+            fixture.assertCompanionFailure(503, "Can't reach Soulrend");
             assertEquals(3, fixture.requests.size());
             for (Request request : fixture.requests) {
                 assertEquals("1", request.url().queryParameter("companion_schema"));
@@ -84,10 +84,11 @@ public class CompanionSidebarTest {
                 assertTrue(fixture.work.isEmpty());
                 fixture.scopedRefresh("fixture-token", "Fixture Player");
                 assertEquals(1, fixture.work.size());
+                assertEquals("a push can be about a new message", 1, fixture.countReads);
             });
             fixture.completeRead();
             assertEquals(2, fixture.requests.size());
-            fixture.assertCompanionFailure(503, "Server unavailable");
+            fixture.assertCompanionFailure(503, "Can't reach Soulrend");
             SwingUtilities.invokeAndWait(() -> fixture.scopedRefresh("fixture-token", "Fixture Player"));
             assertTrue(fixture.work.isEmpty());
             assertEquals(3, fixture.requests.size());
@@ -262,9 +263,15 @@ public class CompanionSidebarTest {
             SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(fixture.sidebar.companionSession.lobby);
-                assertTrue(hasText(panel, "Enter the game to see events"));
+                assertTrue(hasText(panel, "Log in to the game to see your events."));
+                assertTrue("who is connected stays in sight", visibleText(panel, "Not in the game"));
+                assertEquals("no box inside the box", 0, scrollPanesWithBorder(panel));
                 assertFalse("no account or tabs yet", visibleText(panel, "Activity"));
-                assertTrue(fixture.work.isEmpty());
+                assertEquals("only the connection is checked", 1, fixture.work.size());
+            });
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue("the account is named once it is known", hasText(panel, "Soulrend: Fixture account"));
                 fixture.api.setCurrentRsn("Fixture Player");
                 fixture.sidebar.refresh(false);
                 assertFalse(fixture.sidebar.companionSession.lobby);
@@ -279,9 +286,26 @@ public class CompanionSidebarTest {
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(fixture.sidebar.companionSession.lobby);
                 assertTrue(visibleText(panel, "Connect to Soulrend"));
-                assertTrue(hasText(panel, "New here?"));
+                assertFalse("no account to manage", visibleText(panel, "Account"));
             });
-            assertEquals(1, fixture.requests.size());
+            assertEquals(2, fixture.requests.size());
+        }
+    }
+
+    @Test public void aWebsiteThatDoesNotAnswerSaysSoAndOffersToTryAgain() throws Exception {
+        try (Fixture fixture = new Fixture()) {
+            fixture.api.setCurrentRsn(null);
+            fixture.meStatus = 503;
+            Container panel = fixture.sidebar.getWrappedPanel();
+            SwingUtilities.invokeAndWait(() -> fixture.sidebar.refresh(true));
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(visibleText(panel, "Can't reach Soulrend"));
+                fixture.meStatus = 200;
+                clickText(panel, "Try again");
+            });
+            fixture.completeRead();
+            SwingUtilities.invokeAndWait(() -> assertTrue(visibleText(panel, "You're connected")));
         }
     }
 
@@ -366,6 +390,13 @@ public class CompanionSidebarTest {
         }
     }
 
+    private static int scrollPanesWithBorder(Component component) {
+        int count = component instanceof javax.swing.JScrollPane && ((javax.swing.JScrollPane) component).getBorder() != null
+            && !(((javax.swing.JScrollPane) component).getBorder() instanceof javax.swing.border.EmptyBorder) ? 1 : 0;
+        if (component instanceof Container) for (Component child : ((Container) component).getComponents()) count += scrollPanesWithBorder(child);
+        return count;
+    }
+
     /** Like hasText, but ignores anything inside a hidden container. */
     private static boolean visibleText(Component component, String text) {
         if (!component.isVisible()) return false;
@@ -399,7 +430,7 @@ public class CompanionSidebarTest {
         private final BingoApiClient api;
         private SoulrendSidebarPanel sidebar;
         private String companionBody, legacyBody = LEGACY;
-        private int status = 200;
+        private int status = 200, meStatus = 200, countReads;
 
         private Fixture() throws Exception {
             var gson = new Gson();
@@ -409,6 +440,9 @@ public class CompanionSidebarTest {
                 assertEquals(SoulrendBuild.SITE_HOST, request.url().host());
                 assertEquals("GET", request.method());
                 assertEquals("Bearer fixture-token", request.header("Authorization"));
+                if (request.url().encodedPath().endsWith("/me"))
+                    return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(meStatus).message("Fixture response")
+                        .body(ResponseBody.create(MediaType.parse("application/json"), "{\"username\":\"Fixture account\"}")).build();
                 boolean inbox = request.url().encodedPath().contains("notifications");
                 if (!inbox) assertEquals("Fixture Player", request.url().queryParameter("character"));
                 boolean negotiated = request.url().queryParameter("companion_schema") != null;
@@ -434,6 +468,8 @@ public class CompanionSidebarTest {
                 SwingUtilities.invokeAndWait(() -> {
                     sidebar = new SoulrendSidebarPanel(data, api, config, null, null, null, null) {
                         @Override Executor interactive() { return work::add; }
+                        // Counted, not read: these tests follow the event list and board reads.
+                        @Override void refreshNotificationCountIfDue() { if (nextNotificationCountAt == 0) countReads++; }
                     };
                     sidebar.onScreen = true;
                 });

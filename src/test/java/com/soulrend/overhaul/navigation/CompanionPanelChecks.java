@@ -78,8 +78,8 @@ public final class CompanionPanelChecks {
             check(contains(p, "Future format details") && contains(p, "Starts:") && contains(p, "Ends:"),
                 "Generic event details missing");
             p.clearIdentity(); check(!contains(p, "Example Iron") && !contains(p, "Future event"), "Identity leak");
-            p.showSnapshot(CompanionPanel.State.OFFLINE, rows); check(contains(p, "Server unavailable") && !contains(p, "Trial by Bingo"), "Failure represented as data");
-            p.showSnapshot(CompanionPanel.State.READY, List.of(rows.get(0), rows.get(0))); check(contains(p, "Invalid event response"), "Duplicate typed keys accepted");
+            p.showSnapshot(CompanionPanel.State.OFFLINE, rows); check(contains(p, "Can't reach Soulrend") && !contains(p, "Trial by Bingo"), "Failure represented as data");
+            p.showSnapshot(CompanionPanel.State.READY, List.of(rows.get(0), rows.get(0))); check(contains(p, "Something went wrong"), "Duplicate typed keys accepted");
             int[] opened = {0}; p.stateAction(CompanionPanel.State.READY, "Open Soulrend website", () -> opened[0]++);
             p.showSnapshot(CompanionPanel.State.READY, List.of()); check(contains(p, "Sign up on the Soulrend website"), "Empty state missing");
             click(p, "Open Soulrend website"); check(opened[0] == 1, "Empty state does not lead to the website");

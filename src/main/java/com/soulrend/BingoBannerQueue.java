@@ -23,6 +23,8 @@ final class BingoBannerQueue {
         final String iconPath, skill;
         /** What an unlock card is about: UnlockedTile.SECRET, FINAL, MISSION or 0. Set before offering. */
         int stage;
+        /** The small line above the heading. */
+        String source = "Soulrend Bingo";
         volatile Icon icon;
 
         Card(String key, String objective, String team, String detail, boolean completed,
