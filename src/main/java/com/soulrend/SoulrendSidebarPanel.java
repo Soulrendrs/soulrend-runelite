@@ -31,8 +31,13 @@ import java.util.function.*;
 @Slf4j
 @Singleton
 public class SoulrendSidebarPanel extends PluginPanel {
-	/** Auto-refresh cadence while the panel is open. Mirrors the plugin's other polls. */
+	/** How often the open panel looks whether a read is due. Each read keeps its own interval below. */
+	static final int TICK_MS = 5_000;
+	/** The open bingo board without the live connection. */
 	static final int POLL_INTERVAL_MS = 15_000;
+	/** The event list without the live connection: smaller than a board, so it can be read more often. */
+	static final int LIST_READ_INTERVAL_MS = 10_000;
+	/** Either one while the live connection tells us about changes. */
     static final int LIVE_READ_INTERVAL_MS = 30_000;
     static final int INVALIDATION_COALESCE_MS = 250;
 
@@ -49,16 +54,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final SoulrendNotificationPanel notificationPanel;
 	final ItemManager items;
 	final SkillIconManager skills;
-	final JButton refreshButton = new JButton("Refresh");
     /** The event companion frame. It holds this panel's board, inbox and sign-in as pages. */
     CompanionSidebarSession companionSession;
     private boolean companionPreferencesPending;
     /** The one bingo the companion opened a board page for, or 0 to choose from the event list. */
     private int boardEvent;
-    private JPanel header, titleRow;
     private boolean choosingPilot;
     final Timer budgetPilotTimer = new Timer(1000, e -> refreshBudgetPilot());
-	final JButton inboxButton = new JButton(new GlyphIcon(BELL, 15));
 	long nextNotificationCountAt;
 
 	// Device sign-in (home-native, DeviceSignIn): shown whenever there is no Account Token yet — the
@@ -67,15 +69,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	final ConfigManager configManager;
 	/** RuneLite's shared client-lifetime scheduler — paces the sign-in flow's approval polls. */
 	final ScheduledExecutorService executor;
-	final JButton signInButton = new JButton("Connect to Soulrend");
-	final JButton signInCancel = new JButton("Cancel");
-	final JLabel signInExpiry = small("", MUTED);
 	final Timer signInTimer = new Timer(1000, e -> updateSignInCountdown());
-	final JLabel signInStatus = small("", MUTED);
-	final JPanel signInRow = new JPanel(new BorderLayout(0, 2));
-	final JLabel signInCode = new JLabel("", SwingConstants.CENTER);
-	/** Opens the account menu: Sign out. */
-	final JLabel accountMenuLink = new JLabel(new GlyphIcon(ELLIPSIS, 14));
+	/** The code to type on the website, or "" while there is none. */
+	private String signInCode = "";
+	/** Why the last sign-in stopped, or how to go on; "" when there is nothing to say. */
+	private String signInNote = "", lastSignInLine = "";
+	/** The last session check got no answer from the website. */
+	private boolean siteUnreachable;
 	/**
 	 * Between {@link #onActivate} and {@link #onDeactivate}. Off screen, a refresh is skipped outright:
 	 * XP bumps, config changes and logins all ask for one, and drawing a panel nobody can see is EDT
@@ -89,17 +89,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	long nextSessionProbeAt;
 	boolean probingSession;
 
-	// The logged-in character's row (SoulrendSidebarDataSource.AccountRow) — one quiet line, because almost
-	// everyone reading it is the owner: "Tracking X · Not you? ×", "Not tracking X here · Track again",
-	// or "X is someone else's · It's mine?". The way out for a sibling or a visitor; × hides the
-	// tracking line for that character for good.
-	final JLabel accountLabel = small("", MUTED);
-	/** The plain tracked account name. */
-	final JPanel accountLine = new JPanel();
-	JLabel accountName;
-	final JLabel accountLink = small("", GOLD);
-	final JLabel accountStatus = small("", MUTED);
-	final JPanel accountRowPanel = new JPanel(new BorderLayout(4, 2));
+	// The logged-in character: being tracked, or paused on this computer. The account menu offers the way
+	// out for a sibling or a visitor, and the paused card the way back.
 	AccountRow shownAccountRow;
 	boolean accountActionInFlight;
 
@@ -135,10 +126,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		setBorder(createEmptyBorder(BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET));
 		setBackground(BACKGROUND);
 
-		header = buildHeader();
-		add(header, NORTH);
 		SlimScrollBarUI.applyTo(getWrappedPanel());
 		getWrappedPanel().setBackground(BACKGROUND);
+		getScrollPane().setBorder(createEmptyBorder());
 		getScrollPane().getViewport().setBackground(BACKGROUND);
 		if (getScrollPane().getViewport().getView() != null) getScrollPane().getViewport().getView().setBackground(BACKGROUND);
 
@@ -146,7 +136,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		tabBody.add(content, NORTH);
 		add(tabBody, CENTER);
 
-		autoRefresh = new Timer(POLL_INTERVAL_MS, e -> {
+		autoRefresh = new Timer(TICK_MS, e -> {
 			refreshNotificationCountIfDue();
 			refreshDeviceSessionIfDue();
 			refresh();
@@ -157,102 +147,11 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		renderLoading();
 	}
 
-	JPanel buildHeader() {
-		var header = new JPanel(new BorderLayout(0, 8));
-		header.setBackground(BACKGROUND);
-		header.setBorder(createEmptyBorder(0, 0, 8, 0));
-
-		var title = label("Soulrend", BOLD, GOLD);
-
-		styleFlatButton(refreshButton, TEXT);
-		refreshButton.addActionListener(e -> refresh(true));
-		// As wide as "Refreshing…" from the start, so the header doesn't shift while it works.
-		refreshing(true);
-		refreshButton.setPreferredSize(refreshButton.getPreferredSize());
-		refreshing(false);
-
-		titleRow = left(new JPanel(new BorderLayout(6, 0)));
-		titleRow.setBackground(BACKGROUND);
-		titleRow.add(title, CENTER);
-		styleFlatButton(inboxButton, TEXT);
-		inboxButton.setToolTipText("Notifications");
-		inboxButton.addActionListener(e -> selectTab(tab == NOTIFICATIONS ? CLAN : NOTIFICATIONS));
-		var headerActions = new JPanel(new BorderLayout(4, 0));
-		headerActions.setBackground(BACKGROUND);
-		headerActions.add(inboxButton, WEST);
-		headerActions.add(refreshButton, EAST);
-		titleRow.add(headerActions, EAST);
-		capH(titleRow);
-
-		// Sign-in affordance — visible whenever there is no token (see refreshSignInRow).
-		styleFlatButton(signInButton, TEXT);
-		signInButton.addActionListener(e -> {
-			if (signInInFlight) {
-				var flow = signIn;
-				if (flow != null && !flow.reopen() && flow.remainingMillis() > 0)
-					setSignInStatus("Open " + SetupNudge.SITE_HOST + DeviceSignIn.LINK_PATH + " and enter the code.");
-			} else if (configManager != null && api.needsSignIn()) startSignIn();
-		});
-		styleFlatButton(signInCancel, TEXT);
-		signInCancel.addActionListener(e -> cancelSignIn());
-		signInCancel.setVisible(false);
-		signInExpiry.setVisible(false);
-		signInStatus.setVisible(false);
-		signInRow.setBackground(BACKGROUND);
-		signInRow.add(signInButton, NORTH);
-		signInCode.setFont(new Font(Font.MONOSPACED, Font.BOLD, 22));
-		signInCode.setForeground(TEXT);
-		signInCode.setBackground(SURFACE);
-		signInCode.setOpaque(true);
-		signInCode.setBorder(createEmptyBorder(8, 6, 8, 6));
-		signInCode.putClientProperty("html.disable", Boolean.TRUE);
-		signInCode.setVisible(false);
-		signInRow.add(signInCode, CENTER);
-		var signInFooter = new JPanel(new BorderLayout(4, 2));
-		signInFooter.setBackground(BACKGROUND);
-		var signInActions = new JPanel(new BorderLayout(4, 0));
-		signInActions.setBackground(BACKGROUND);
-		signInActions.add(signInExpiry, WEST);
-		signInActions.add(signInCancel, EAST);
-		signInFooter.add(signInStatus, NORTH);
-		signInFooter.add(signInActions, SOUTH);
-		signInRow.add(signInFooter, SOUTH);
-		left(capH(signInRow)).setVisible(false);
-
-		onClick(accountLink, this::onAccountButton);
-		accountStatus.setVisible(false);
-		styleLink(accountMenuLink, "Account: Sign out", () -> showAccountMenu(accountMenuLink));
-		// One strip for who you are here: the character being tracked on the left, and everything
-		// about the sign-in itself behind the ⋯ menu on the right. BorderLayout, not FlowLayout: every
-		// label is centred on the same line, where FlowLayout sat the link on its own baseline.
-		var accountActions = new JPanel(new BorderLayout(8, 0));
-		accountActions.setBackground(SURFACE);
-		accountActions.add(accountLink, CENTER);
-		accountActions.add(accountMenuLink, EAST);
-		accountRowPanel.setBackground(SURFACE);
-		accountRowPanel.setBorder(createEmptyBorder(6, 8, 6, 8));
-		accountLine.setLayout(new BoxLayout(accountLine, BoxLayout.X_AXIS));
-		accountLine.setOpaque(false);
-		accountLine.add(accountLabel);
-		accountRowPanel.add(accountLine, CENTER);
-		accountRowPanel.add(accountActions, EAST);
-		accountRowPanel.add(accountStatus, SOUTH);
-		left(accountRowPanel).setVisible(false);
-
-        var top = column();
-        addAll(top, titleRow, gap(12), signInRow, accountRowPanel);
-		header.add(top, NORTH);
-
-		return header;
-	}
-
 	void selectTab(Tab next) {
 		tab = next;
 		tabBody.removeAll();
 		tabBody.add(next == NOTIFICATIONS ? notificationPanel : content, NORTH);
 		if (next == NOTIFICATIONS) {
-			// An inbox page of the companion already has its own way back.
-			notificationPanel.showBack(companionSession == null || companionSession.lobby);
 			notificationPanel.refresh(true);
 		}
 		redraw(tabBody);
@@ -392,20 +291,40 @@ public class SoulrendSidebarPanel extends PluginPanel {
 
 	// ---- Device sign-in (DeviceSignIn) ------------------------------------------------------
 
-	/**
-	 * Show the Sign-in button whenever there is no Account Token — and say where it will connect.
-	 *
-	 * The destination is stated BEFORE the click: nothing is sent to it until then, and pressing the
-	 * button is the member explicitly choosing to connect.
-	 */
-	void refreshSignInRow() {
-		inboxButton.setEnabled(!api.needsSignIn());
-		if (signInInFlight) return;
-		var signedOut = api.needsSignIn();
-		signInButton.setText("Connect to Soulrend");
-		signInRow.setVisible(signedOut);
-		if (signedOut && !signInStatus.isVisible()) setSignInStatus("Connects to " + SetupNudge.SITE_HOST + ".");
-		redraw(signInRow);
+	/** What the player needs first, before there is an event list to show. */
+	private LobbyView.State lobbyState() {
+		if (signInInFlight) return signInCode.isEmpty() ? LobbyView.State.STARTING : LobbyView.State.CODE;
+		if (api.needsSignIn()) return LobbyView.State.SIGNED_OUT;
+		if (siteUnreachable) return LobbyView.State.UNREACHABLE;
+		if (data.myRsn() == null)
+			return data.fromPlugin(SoulrendPlugin::inGame, false) ? LobbyView.State.FINDING : LobbyView.State.LOGGED_OUT;
+		return api.isAccountPaused() ? LobbyView.State.PAUSED : LobbyView.State.FINDING;
+	}
+
+	void refreshLobby() {
+		var session = companionSession;
+		if (session == null || !session.lobby) return;
+		shownAccountRow = data.accountRow();
+		session.renderLobby(lobbyState(), signInNote, signInCode);
+		updateSignInCountdown();
+	}
+
+	void openWebsite() { LinkBrowser.browse(BingoApiClient.site() + "/"); }
+
+	/** The website ended this connection: forget it here and start a new one. */
+	void reconnect() {
+		connectedWebsiteUser = null;
+		connectedDeviceName = null;
+		setToken("");
+		refresh();
+		startSignIn();
+	}
+
+	void reopenSignIn() {
+		var flow = signIn;
+		if (flow == null || flow.reopen() || flow.remainingMillis() <= 0) return;
+		signInNote = "Go to " + SetupNudge.SITE_HOST + DeviceSignIn.LINK_PATH + " in your browser.";
+		refreshLobby();
 	}
 
 	/** Stop polling on cancel or shutdown. Ignore callbacks already queued by the old flow. */
@@ -415,31 +334,25 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		flow.cancel();
 		Runnable reset = () -> {
 			if (signIn != flow) return;
-			resetSignInControls();
-			setSignInStatus("");
-			refreshSignInRow();
+			forgetSignIn();
+			signInNote = "";
+			refreshLobby();
 		};
 		if (SwingUtilities.isEventDispatchThread()) reset.run();
 		else invokeLater(reset);
 	}
 
-	private void resetSignInControls() {
+	private void forgetSignIn() {
 		signIn = null;
 		signInInFlight = false;
 		signInTimer.stop();
-		signInButton.setEnabled(true);
-		signInCancel.setVisible(false);
-		signInExpiry.setVisible(false);
-		showSignInCode("");
+		signInCode = "";
 	}
 
 	private void updateSignInCountdown() {
 		var flow = signIn;
-		if (!signInInFlight || flow == null || !signInCode.isVisible()) return;
-		long seconds = (flow.remainingMillis() + 999) / 1000;
-		signInButton.setEnabled(seconds > 0);
-		signInExpiry.setText(String.format(Locale.ROOT, "Expires in %02d:%02d", seconds / 60, seconds % 60));
-		signInExpiry.setVisible(true);
+		if (!signInInFlight || flow == null || signInCode.isEmpty() || companionSession == null) return;
+		companionSession.signInExpiresIn((flow.remainingMillis() + 999) / 1000);
 	}
 
 	/** Detect true remote revocation without treating temporary network failures as logout.
@@ -456,13 +369,18 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			invokeLater(() -> {
 				probingSession = false;
 				if (!Objects.equals(token, api.playerToken) || !onScreen) return;
+				if (siteUnreachable != (probe == null)) {
+					siteUnreachable = probe == null;
+					refreshLobby();
+				}
+				// Nothing else on this page asks the website, so look again soon.
+				if (probe == null) nextSessionProbeAt = Math.min(nextSessionProbeAt, System.currentTimeMillis() + 15_000L);
 				if (probe != null && !probe.authorized) {
 					connectedWebsiteUser = null;
 					connectedDeviceName = null;
 					setToken("");
-					setSignInStatus("Session expired or revoked. Connect again.");
-					refreshSignInRow();
-					refreshAccountRow();
+					signInNote = "Your connection has ended. Connect again to go on.";
+					refreshLobby();
 				} else if (probe != null && probe.identity != null &&
 					probe.identity.username != null) {
 					String user = probe.identity.username;
@@ -471,7 +389,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 						!Objects.equals(connectedDeviceName, name)) {
 						connectedWebsiteUser = user;
 						connectedDeviceName = name;
-						refreshAccountRow();
+						refreshLobby();
 					}
 				}
 			});
@@ -492,37 +410,33 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	}
 
 	void notificationCountChanged(int unread) {
-		var badge = unread > 99 ? "99+" : String.valueOf(unread);
-		var tip = unread > 0 ? "Notifications: " + badge + " unread" : "Notifications";
-		inboxButton.setToolTipText(tip);
         if (companionSession != null) companionSession.notificationCount(unread);
 	}
 
 	/** Run the device sign-in (async, every step on the shared executor); on success store the token —
 	 * onConfigChanged does the rest. Callbacks arrive off the EDT, so they marshal via invokeLater. */
 	void startSignIn() {
-		if (signInInFlight) return;
+		if (signInInFlight || configManager == null || !api.needsSignIn()) return;
 		signInInFlight = true;
-		signInButton.setEnabled(false);
-		signInCancel.setVisible(true);
-		setSignInStatus("Starting…");
+		signInCode = signInNote = "";
+		refreshLobby();
 
 		var flow = new DeviceSignIn(api, executor);
 		signIn = flow;
 		flow.run(
 			line -> invokeLater(() -> {
-				if (signIn == flow && !flow.cancelled) setSignInStatus(line);
+				// Only the last line of a stopped sign-in is shown; until then the card says what to do.
+				if (signIn == flow && !flow.cancelled) lastSignInLine = line;
 			}),
 			code -> invokeLater(() -> {
 				if (signIn != flow || flow.cancelled) return;
-				showSignInCode(code);
-				signInButton.setText("Reopen login page");
-				updateSignInCountdown();
+				signInCode = code;
+				refreshLobby();
 				if (onScreen) signInTimer.start();
 			}),
 			result -> invokeLater(() -> {
 				if (signIn != flow || flow.cancelled) return;
-				resetSignInControls();
+				forgetSignIn();
 				if (result.outcome == DeviceSignIn.Outcome.SIGNED_IN) {
 					// Storing the token fires the plugin's onConfigChanged → client reconfigure,
 					// identity stamp + greet, and a sidebar refresh.
@@ -536,9 +450,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
 					var stored = configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken");
 					if (!Objects.equals(result.token, stored)) {
 						log.warn("Token did not persist");
-						setSignInStatus("Connected, but RuneLite did not save your session. Reconnect or check RuneLite profile settings.");
+						signInNote = "RuneLite didn't save your connection. Try again, or check your RuneLite profile.";
 					} else {
-						setSignInStatus("");
+						signInNote = "";
 						// Verify the connected website user without putting credentials in the UI.
 						interactive().execute(() -> {
 							var identity = api.identityForToken(result.token);
@@ -547,23 +461,16 @@ public class SoulrendSidebarPanel extends PluginPanel {
 									if (result.token.equals(configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "playerToken"))) {
 										connectedWebsiteUser = identity.username;
 										connectedDeviceName = identity.device != null ? identity.device.name : null;
-										refreshAccountRow();
+										refreshLobby();
 									}
 								});
 						});
 					}
 				}
-				refreshSignInRow();
+				else signInNote = lastSignInLine;
+				refreshLobby();
 				refresh();
 			}));
-	}
-
-	/** A small orange link that runs {@code action}. */
-	static JLabel styleLink(JLabel link, String tooltip, Runnable action) {
-		link.setFont(SMALL);
-		link.setForeground(GOLD);
-		link.setToolTipText(tooltip);
-		return onClick(link, action);
 	}
 
 	void setToken(String token) {
@@ -600,75 +507,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		// The screenshot setting stays as the player left it; the marker ends with the session.
 		configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY);
 		setToken("");
-		refreshSignInRow();
+		signInNote = "";
 		refresh();
 	}
 
-	private void showSignInCode(String code) {
-		signInCode.setText(code);
-		signInCode.setVisible(!code.isEmpty());
-		capH(signInRow).revalidate();
-	}
+	// ---- The logged-in character's account ----------------------------------------------------------
 
-	/** Instructions and errors shown below the approval code. */
-	void setSignInStatus(String text) {
-		var show = setStatus(signInStatus, text, signInRow);
-		signInStatus.setToolTipText(show ? text : null);
-		signInRow.repaint();
-	}
-
-	// ---- The logged-in character's account row -----------------------------------------------------
-
-	void refreshAccountRow() {
-		var row = data.accountRow();
-		var changed = shownAccountRow == null || row == null
-			|| shownAccountRow.state != row.state || !shownAccountRow.rsn.equals(row.rsn);
-		shownAccountRow = row;
-		// Shown whenever this computer is signed in — it is also where Sign out lives.
-		accountRowPanel.setVisible(!api.needsSignIn());
-		if (BingoApiClient.knownSite() &&
-			(row == null || row.state == AccountRow.State.TRACKING)) {
-			String website = connectedWebsiteUser == null ? "Soulrend account connected"
-				: "Soulrend account: <b>" + esc(connectedWebsiteUser) + "</b>";
-			String device = connectedDeviceName == null ? "RuneLite device" : connectedDeviceName;
-			setAccountLabel(website, device + " is authorized to use your Soulrend website account.", false);
-			accountLink.setVisible(false);
-			if (changed && !accountActionInFlight) setAccountStatus("");
-			redraw(capH(accountRowPanel));
-			return;
-		}
-		if (row == null) {
-			setAccountLabel(connectedWebsiteUser == null ? "Completing Soulrend connection…" :
-				"Connected as <b>" + esc(connectedWebsiteUser) + "</b>" +
-				(connectedDeviceName == null ? "" : " · " + esc(connectedDeviceName)),
-				"Connected to Soulrend. Event tracking is not available yet.", false);
-			accountLink.setVisible(false);
-			setAccountStatus("");
-			accountRowPanel.repaint();
-			return;
-		}
-		if (changed && !accountActionInFlight) setAccountStatus("");
-		var name = esc(row.rsn);
-		// Everyday state (TRACKING): nothing to decide, so the action lives in the Account menu.
-		String link = null;
-		switch (row.state) {
-			case PAUSED:
-				setAccountLabel("Not tracking <b>" + name + "</b> on this computer", row.rsn + " is marked Not my account here — nothing is sent for it.", true);
-				link = "Track again";
-				break;
-			case OTHER:
-				setAccountLabel("<b>" + name + "</b> is linked to another Soulrend account", row.rsn + " is linked to another Soulrend account, so nothing is tracked for you.", true);
-				link = "It's mine?";
-				break;
-			default:
-				setAccountLabel("Tracking&nbsp;", "Tracking " + row.rsn + " for your Soulrend account.", false);
-				showAccountName(row.rsn);
-		}
-		if (link != null) accountLink.setText(link);
-		accountLink.setVisible(link != null);
-		accountLink.setEnabled(!accountActionInFlight);
-		redraw(capH(accountRowPanel));
-	}
+	void refreshAccountRow() { shownAccountRow = data.accountRow(); }
 
 	void onAccountButton() {
 		var row = shownAccountRow;
@@ -695,64 +540,13 @@ public class SoulrendSidebarPanel extends PluginPanel {
 			return;
 		}
 		accountActionInFlight = true;
-		accountLink.setEnabled(false);
-		setAccountStatus("Working…");
 		data.accountAction(action, outcome -> invokeLater(() -> {
 			accountActionInFlight = false;
 			refreshAccountRow();
-			setAccountStatus(outcome);
 			refresh();
 			if (companionSession != null) companionSession.accountNotice(outcome);
 		}));
 	}
-
-	/** Render the tracked account name without cosmetic tiers or icons. */
-	void showAccountName(String rsn) {
-		var l = new JLabel(rsn);
-		l.setFont(accountLabel.getFont().deriveFont(Font.BOLD));
-		l.setForeground(TEXT);
-		l.setToolTipText(accountLabel.getToolTipText());
-		accountName = l;
-		accountLine.add(l);
-		accountLine.revalidate();
-	}
-
-	/** Room the label leaves for the link (and ⋯) to its right. */
-	static final int ACCOUNT_LINK_ROOM_PX = 72;
-
-	/**
-	 * The everyday "Tracking X" stays one quiet line (a long name is clipped; the tooltip has it all).
-	 * The rare states that ask for a decision wrap instead, so they're read in full.
-	 */
-	void setAccountLabel(String html, String tooltip, boolean wrap) {
-		if (accountName != null) {
-			accountLine.remove(accountName);
-			accountName = null;
-		}
-		accountLabel.setText(wrap
-			? wrapHtml(html, STATUS_WRAP_PX - ACCOUNT_LINK_ROOM_PX)
-			: "<html><nobr>" + html + "</nobr></html>");
-		accountLabel.setToolTipText(tooltip);
-	}
-
-	void setAccountStatus(String text) {
-		setStatus(accountStatus, text, accountRowPanel);
-	}
-
-	/**
-	 * A status line under a control, wrapped as HTML so a long line breaks instead of being clipped at
-	 * the edge of a narrow sidebar, and hidden while empty. The row holding it is re-capped on every
-	 * change: capped once at construction, while the line was hidden, it could never grow to fit it.
-	 */
-	static boolean setStatus(JLabel status, String text, JPanel row) {
-		var plain = text == null ? "" : text;
-		var show = !plain.isEmpty();
-		status.setText(show ? wrapHtml(esc(plain), STATUS_WRAP_PX) : "");
-		status.setVisible(show);
-		capH(row).revalidate();
-		return show;
-	}
-
 
 	// ---- Refresh flow -----------------------------------------------------------------------------
 
@@ -770,8 +564,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         forgetBoardRead();
         cancelScopedRefresh();
 		if (tab != CLAN) selectTab(CLAN);
-		setSignInStatus("");
-		refreshSignInRow();
+		if (!signInInFlight) signInNote = "";
 		renderLoading();
 	}
 
@@ -874,14 +667,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
             }
             renderLoading();
         }
-        refreshSignInRow();
         refreshAccountRow();
-        if (api.needsSignIn()) { setContent(firstRunCard()); return; }
-        if (character == null) {
-            setContent(boardText("Enter the game to see events for your RuneScape character."));
-            return;
-        }
-        if (api.isAccountPaused()) { setContent(boardText("Paused for this character")); return; }
+        // Without a player to read for, the companion shows LobbyView instead of a board.
+        if (api.needsSignIn() || character == null || api.isAccountPaused()) return;
         int only = boardEvent;
         if (only > 0) selectedEvent = only;
         if (reading || (!manual && System.currentTimeMillis() < nextRead)) return;
@@ -951,7 +739,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 }
                 else {
                     connectedWebsiteUser = list.username;
-                    refreshAccountRow();
                     sessionStatsLabel = left(small("", MUTED));
                     sessionStatsLabel.setToolTipText("Local session observations only; not bingo score.");
                     rows.add(sessionStatsLabel);
@@ -1589,6 +1376,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (!matchesRefreshScope(token, character)) return;
         refreshToken = token;
         refreshCharacter = character;
+        nextNotificationCountAt = 0; // a new message is one of the things a push can be about
         if (!scopedRefreshTimer.isRunning()) scopedRefreshTimer.start();
     }
 
@@ -1605,6 +1393,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
         if (!matchesRefreshScope(token, character)) return;
         // An authenticated receipt/push invalidates the authorized catalog, not just
         // the legacy board. Local pin changes still use the ordinary polling path.
+        refreshNotificationCountIfDue();
         if (boardShown()) liveBingoRefresh();
         else companionSession.liveInvalidated();
     }
@@ -1631,9 +1420,9 @@ public class SoulrendSidebarPanel extends PluginPanel {
         return configManager != null && BingoApiClient.knownSite();
     }
 
-    /** Whether this panel's own board, or its sign-in help, is what the player is looking at. */
+    /** Whether this panel's own board is what the player is looking at. */
     private boolean boardShown() {
-        return companionSession == null || companionSession.boardShown();
+        return companionSession == null || !companionSession.lobby && companionSession.boardShown();
     }
 
     void companionPreferencesChanged() {
@@ -1654,9 +1443,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
         cancelScopedRefresh();
         companionSession = new CompanionSidebarSession(this, token, character);
         setBorder(createEmptyBorder());
-        titleRow.setVisible(false);
         showInWrapper(companionSession.component());
-        if (companionSession.lobby) companionSession.showLobby(getScrollPane());
+        refreshLobby();
     }
 
     private void closeCompanion() {
@@ -1666,8 +1454,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         old.close();
         boardEvent = 0;
         forgetBoardRead();
-        header.setVisible(true);
-        titleRow.setVisible(true);
         setBorder(createEmptyBorder(BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET));
         if (tab != CLAN) selectTab(CLAN);
         showInWrapper(getScrollPane());
@@ -1693,7 +1479,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
     JComponent companionPage(boolean inbox, int eventId) {
         boardEvent = eventId;
         forgetBoardRead();
-        header.setVisible(false);
         if (!inbox) renderLoading();
         selectTab(inbox ? NOTIFICATIONS : CLAN);
         return getScrollPane();
@@ -1717,11 +1502,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         companionSession.refresh(manual);
 	}
 
-	void refreshing(boolean on) {
-		refreshButton.setEnabled(!on);
-		refreshButton.setText(on ? "Refreshing…" : "Refresh");
-	}
-
 	void boardChanged() { invokeLater(this::liveBingoRefresh); }
 
 
@@ -1736,23 +1516,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		setContent(loading);
 	}
 
-
-	/** Connection card for a new installation. */
-	JPanel firstRunCard() {
-		// A column that opens with a small gold section label (the panel's header style) and the gap under it.
-		var card = column();
-		addAll(card, small("New here?", GOLD), gap(6));
-		card.setBorder(createEmptyBorder(8, 0, 0, 0));
-		card.add(note("Connect your Soulrend account to see your events, progress and notifications in RuneLite."));
-		var site = styleLink(new ClipLabel(BingoApiClient.site().replaceFirst("^https?://", "")), "Open Soulrend in your browser",
-			() -> LinkBrowser.browse(BingoApiClient.site()));
-		site.setIcon(new GlyphIcon(EXTERNAL, 11));
-		site.setHorizontalTextPosition(SwingConstants.LEADING);
-		site.setBorder(createEmptyBorder(6, 0, 0, 0));
-		card.add(site);
-
-		return card;
-	}
 
 	/** A wrapped grey paragraph at the panel's width — long copy clips rather than wraps without it. */
 	static JLabel note(String text) {
@@ -1812,7 +1575,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		addSoundPreview(panel, "Secret tile unlocked", BannerSoundService.BingoCue.SECRET_UNLOCKED);
 		addSoundPreview(panel, "Final tile unlocked", BannerSoundService.BingoCue.FINAL_UNLOCKED);
 		addSoundPreview(panel, "Team bingo complete", BannerSoundService.BingoCue.TEAM_BINGO_COMPLETE);
-		addSoundPreview(panel, "Bingo start", BannerSoundService.BingoCue.BINGO_START);
+		addSoundPreview(panel, "Event start", BannerSoundService.BingoCue.EVENT_START);
 		addSoundPreview(panel, "Bingo end", BannerSoundService.BingoCue.BINGO_END);
 		return capH(panel);
 	}

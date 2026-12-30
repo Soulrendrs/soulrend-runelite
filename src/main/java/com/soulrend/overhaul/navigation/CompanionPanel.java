@@ -15,16 +15,16 @@ import javax.swing.border.EmptyBorder;
 /** EDT-only presentation shell. The coordinator owns identity, transport and legacy actions. */
 public final class CompanionPanel extends JPanel {
     public enum State {
-        LOADING("Loading events", "One moment…"),
-        READY("No events yet", "This character isn't signed up for any event. Sign up on the Soulrend website, then refresh."),
-        UNLINKED("Character not linked", "Add this character to your profile on the Soulrend website, then refresh."),
-        INELIGIBLE("No eligible character", "Check your character and event requirements."),
-        OFFLINE("Server unavailable", "Refresh when your connection returns."),
-        MALFORMED("Invalid event response", "Refresh to request a valid catalog."),
-        RATE_LIMITED("Refresh temporarily limited", "Wait before requesting another refresh."),
-        EXPIRED("Session expired", "Press Account, sign out and connect again."),
-        PAUSED("Character paused", "Check your account controls."),
-        INCOMPATIBLE("Event list unavailable", "This plugin version and the website can't share the event list. Your bingo board still works.");
+        LOADING("Loading your events", "One moment…"),
+        READY("No events yet", "This character isn't signed up for an event. Sign up on the Soulrend website and it shows up here by itself."),
+        UNLINKED("Character not linked", "Add this character to your profile on the Soulrend website. It then shows up here by itself."),
+        INELIGIBLE("No events for this character", "Try another character, or check the event on the website."),
+        OFFLINE("Can't reach Soulrend", "The website isn't answering right now. We'll keep trying."),
+        MALFORMED("Something went wrong", "The event list didn't come through. Try again in a moment."),
+        RATE_LIMITED("Just a moment", "That was a lot of refreshes. Your events come back by themselves."),
+        EXPIRED("Please connect again", "Your connection to Soulrend has ended."),
+        PAUSED("This character is paused", "Press Account to track it again."),
+        INCOMPATIBLE("Event list unavailable", "This plugin version can't show the event list. Your bingo board still works.");
         final String title, message;
         State(String title, String message) { this.title = title; this.message = message; }
         /** Short text for the connection line. */
@@ -57,7 +57,8 @@ public final class CompanionPanel extends JPanel {
     /** A coordinator-owned view shown in place of the tab body, such as a board or the inbox. */
     private JComponent page;
     private Runnable pageClosed;
-    private boolean lobby;
+    /** Shown instead of the events while nobody is playing on a connected account, or null. */
+    private JComponent lobby;
     private final Map<State, Map.Entry<String, Runnable>> stateActions = new EnumMap<>(State.class);
 
     public CompanionPanel(EventActions actions, EventRendererRegistry registry, JComponent activity,
@@ -180,29 +181,33 @@ public final class CompanionPanel extends JPanel {
     public void stateAction(State when, String label, Runnable action) { stateActions.put(when, Map.entry(label, action)); }
     /** Show a view under the same header until the player goes back or picks a tab. Snapshots leave it alone. */
     public void showPage(JComponent next, Runnable onClosed) {
-        edt(); if (disposed || lobby) return;
+        edt(); if (disposed) return;
         saveScroll(); page = Objects.requireNonNull(next); pageClosed = Objects.requireNonNull(onClosed);
         JPanel back = new JPanel(new BorderLayout()); back.setOpaque(false); back.setBorder(new EmptyBorder(0, 0, 6, 0));
-        back.add(button("‹ Back", "Back to " + tab.toLowerCase(Locale.ROOT), this::closePage), BorderLayout.WEST);
+        back.add(button("‹ Back", lobby == null ? "Back to " + tab.toLowerCase(Locale.ROOT) : "Back", this::closePage), BorderLayout.WEST);
         body.removeAll(); body.add(back, BorderLayout.NORTH); body.add(page, BorderLayout.CENTER);
         render(); body.revalidate(); body.repaint();
     }
     public void closePage() {
-        edt(); if (disposed || page == null || lobby) return;
+        edt(); if (disposed || page == null) return;
         Runnable closed = pageClosed;
         page = null; pageClosed = null;
         render(); closed.run();
     }
-    /** Before anyone is signed in there are no events or account to show, only the way in. */
-    public void showLobby(JComponent signIn) {
+    /** There are no events to show yet, only the way to them, in the same frame. */
+    public void showLobby(JComponent view) {
         edt(); if (disposed) return;
-        lobby = true; page = Objects.requireNonNull(signIn); pageClosed = null;
-        account.setVisible(false); tabs.setVisible(false);
-        body.removeAll(); body.add(page, BorderLayout.CENTER);
-        render(); body.revalidate(); body.repaint();
+        lobby = Objects.requireNonNull(view);
+        tabs.setVisible(false);
+        render();
+    }
+    /** Without a Soulrend account there is no account line, inbox or anything to refresh. */
+    public void lobbyAccount(boolean signedIn) {
+        edt(); if (disposed) return;
+        account.setVisible(signedIn); inbox.setEnabled(signedIn); refresh.setEnabled(signedIn);
     }
     private void navigate(String next) {
-        if (disposed || lobby || page == null && next.equals(tab)) return;
+        if (disposed || lobby != null || page == null && next.equals(tab)) return;
         saveScroll(); tab = next;
         if (page != null) closePage(); else render();
     }
@@ -213,7 +218,7 @@ public final class CompanionPanel extends JPanel {
     }
     private void render() {
         long generation = ++viewGeneration;
-        refresh.setEnabled(state != State.LOADING || page != null);
+        if (lobby == null) refresh.setEnabled(state != State.LOADING || page != null);
         for (Component component : tabs.getComponents()) if (component instanceof JButton) {
             JButton b = (JButton) component; b.setSelected(b.getText().equals(tab));
         }
@@ -221,7 +226,8 @@ public final class CompanionPanel extends JPanel {
         EventDescriptor detail = state == State.READY && "Events".equals(tab) ? rows.get(selected) : null;
         if (renderer != null && (detail == null || !detail.key().equals(renderedDescriptor.key()) || !registry.find(detail).isPresent())) releaseRenderer();
         body.removeAll(); list.removeAll();
-        if (!"Events".equals(tab)) body.add("Activity".equals(tab) ? activity : profile);
+        if (lobby != null) { list.add(lobby); body.add(scroll); }
+        else if (!"Events".equals(tab)) body.add("Activity".equals(tab) ? activity : profile);
         else {
             body.add(scroll);
             if (state != State.READY || rows.isEmpty()) addState(state);

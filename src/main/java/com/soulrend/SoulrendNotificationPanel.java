@@ -21,7 +21,6 @@ final class SoulrendNotificationPanel extends JPanel {
     private final JButton older = new JButton("Show older");
     private final JButton readAll = new JButton("Mark all read");
     private final Map<String, JButton> filters = new LinkedHashMap<>();
-    private final JButton back;
     private String selectedTab = "all";
     private String nextCursor;
     private long generation;
@@ -35,13 +34,10 @@ final class SoulrendNotificationPanel extends JPanel {
 
         var top = new JPanel(new BorderLayout(0, 8));
         top.setBackground(BACKGROUND);
-        back = SoulrendSidebarPanel.flatButton("Back", "Back to bingo overview", TEXT,
-            () -> owner.selectTab(SoulrendSidebarPanel.Tab.CLAN));
         heading.setForeground(GOLD);
         heading.setFont(Ui.BOLD);
         var headingRow = Ui.row(4);
         headingRow.add(heading, BorderLayout.CENTER);
-        headingRow.add(back, BorderLayout.EAST);
         top.add(headingRow, BorderLayout.NORTH);
 
         // Spare width is shared, so the longest name still fits beside a scrollbar.
@@ -97,8 +93,6 @@ final class SoulrendNotificationPanel extends JPanel {
         add(list, BorderLayout.CENTER);
         styleTabs();
     }
-
-    void showBack(boolean visible) { back.setVisible(visible); }
 
     private void styleTabs() {
         filters.forEach((name, button) -> {

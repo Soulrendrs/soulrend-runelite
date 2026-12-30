@@ -102,7 +102,7 @@ public final class DeviceSignIn {
 		if (cancelled || finished) return;
 		if (start == null || start.device_code == null || start.device_code.isEmpty()
 			|| start.user_code == null || start.user_code.isBlank()) {
-			fail(status, done, "Couldn't reach " + SetupNudge.SITE_HOST + " — check your connection and try again.", Outcome.UNAVAILABLE);
+			fail(status, done, "Couldn't reach " + SetupNudge.SITE_HOST + ". Check your connection and try again.", Outcome.UNAVAILABLE);
 			return;
 		}
 
@@ -113,7 +113,7 @@ public final class DeviceSignIn {
 		if (!isConfiguredHomeUrl(BingoApiClient.site(), url)) {
 			// A response steering the browser anywhere but the member's own configured site is hostile.
 			log.warn("Off-site sign-in URL: {}", url);
-			fail(status, done, "Sign-in blocked — the site returned a suspicious login page.", Outcome.UNAVAILABLE);
+			fail(status, done, "The website sent an unexpected login page, so it was not opened. Try again later.", Outcome.UNAVAILABLE);
 			return;
 		}
 		var intervalMs = Math.max(1, start.interval > 0 ? start.interval : DEFAULT_INTERVAL_S) * 1000L;
@@ -130,12 +130,12 @@ public final class DeviceSignIn {
 	 * until a terminal status or the deadline. */
 	void poll(Consumer<String> status, Consumer<Result> done, String deviceCode, long intervalMs, long deadline) {
 		if (System.currentTimeMillis() >= deadline) {
-			fail(status, done, "The code expired — try again.", Outcome.EXPIRED);
+			fail(status, done, "That code has run out. Connect again for a new one.", Outcome.EXPIRED);
 			return;
 		}
 		schedule(() -> {
 			if (System.currentTimeMillis() >= deadline) {
-				fail(status, done, "The code expired — try again.", Outcome.EXPIRED);
+				fail(status, done, "That code has run out. Connect again for a new one.", Outcome.EXPIRED);
 				return;
 			}
 			var nextIntervalMs = intervalMs;
@@ -146,13 +146,13 @@ public final class DeviceSignIn {
 					case "complete":
 						if (poll.token != null && !poll.token.isEmpty()) {
 							finish(status, done, "Authorization approved. Completing connection…", new Result(Outcome.SIGNED_IN, poll.token));
-						} else fail(status, done, "Sign-in did not return a session. Try again.", Outcome.UNAVAILABLE);
+						} else fail(status, done, "Something went wrong while connecting. Try again.", Outcome.UNAVAILABLE);
 						return;
 					case "denied":
-						fail(status, done, "Sign-in denied on the site.", Outcome.DENIED);
+						fail(status, done, "You chose not to connect on the website. Try again if that was a mistake.", Outcome.DENIED);
 						return;
 					case "expired":
-						fail(status, done, "The code expired — try again.", Outcome.EXPIRED);
+						fail(status, done, "That code has run out. Connect again for a new one.", Outcome.EXPIRED);
 						return;
 					case "slow_down":
 						nextIntervalMs = Math.max(intervalMs, Math.max(1, poll.interval) * 1000L);

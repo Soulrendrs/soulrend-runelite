@@ -261,7 +261,18 @@ public class BingoApiClient {
         List<EventSummary> events;
         /** Boards that ended in the last few minutes; absent on older servers. */
         List<EventSummary> recently_ended;
+        /** Every event of this character, of any type, that just started or starts soon; null on older servers. */
+        List<EventStart> starts;
         boolean rename_check_available;
+    }
+    static final class EventStart {
+        String type, name;
+        int id;
+        long start_at_epoch;
+        boolean started;
+        boolean valid() {
+            return type != null && type.matches("[a-z0-9_]{1,40}") && id > 0 && name != null && !name.isBlank();
+        }
     }
     static final class EventSummary {
         int id;
