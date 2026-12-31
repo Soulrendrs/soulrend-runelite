@@ -270,7 +270,8 @@ final class AutomaticEvidence {
                 continue;
             }
             try {
-                var upload = plugin.apiClient.uploadEvidence(proof, token, screenshot);
+                var upload = plugin.apiClient.uploadEvidence(proof, token, screenshot,
+                    plugin.proofKillcams != null && plugin.config.proofKillcams() && plugin.proofKillcams.filmed(proof.runeliteCaptureId));
                 int status = upload.httpStatus;
                 if (status >= 200 && status < 300 && sameConsent(session, character, consent, generation)) {
                     if (upload.killcamWanted && plugin.proofKillcams != null)

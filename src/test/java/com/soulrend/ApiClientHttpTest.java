@@ -70,7 +70,7 @@ public class ApiClientHttpTest
         proof.evidenceId = 995;
         proof.amount = 5;
         reply = "{\"proof_id\":1,\"status\":\"approved\"}";
-        var accepted = client.uploadEvidence(proof, "token", new byte[]{1});
+        var accepted = client.uploadEvidence(proof, "token", new byte[]{1}, false);
         assertEquals(200, accepted.httpStatus);
         assertEquals("approved", accepted.proofStatus);
         assertEquals("/api/runelite/v1/events/12/evidence", seen.get(0).url().encodedPath());
@@ -78,13 +78,13 @@ public class ApiClientHttpTest
 
         code = 429;
         reply = "{\"status\":\"approved\"}";
-        var limited = client.uploadEvidence(proof, "token", new byte[]{1});
+        var limited = client.uploadEvidence(proof, "token", new byte[]{1}, false);
         assertEquals(429, limited.httpStatus);
         assertNull(limited.proofStatus);
 
         code = 200;
         reply = "not JSON";
-        var unknown = client.uploadEvidence(proof, "token", new byte[]{1});
+        var unknown = client.uploadEvidence(proof, "token", new byte[]{1}, false);
         assertEquals(200, unknown.httpStatus);
         assertNull(unknown.proofStatus);
     }
