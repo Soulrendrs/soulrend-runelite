@@ -26,7 +26,7 @@ final class BingoBannerQueue {
     }
 
     static final class Badge {
-        enum Kind { POINTS, FIRST_TEAM, TIME, LAST_HOURS }
+        enum Kind { POINTS, FIRST_TEAM, TIME, LAST_HOURS, CHEAPER }
         final Kind kind;
         final String text;
 

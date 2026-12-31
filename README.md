@@ -39,7 +39,7 @@ The plugin sends who you found, how many wrong guesses you made and the disguise
 - **Glow on needed items**: items an open tile still needs glow in your inventory, and on the ground while **Send bingo screenshots** is off. When your own kill drops one, a chat line says so. Never in the Wilderness or on PvP worlds.
 - **Popups** come right away, also in a fight, so you know at once when a teammate finished what you're hunting. They show the item, who finished it and what your team found.
 - **Welcome back and gz**: what teammates finished since you last logged in, and "gz" above your character when a teammate congratulates you.
-- **Lower the Better kill cost**: what your setup costs near a Lower the Better boss and during an attempt. After your first kill and each cheaper one, a receipt says what it cost, what cost most and the difference with your best.
+- **Lower the Better kill cost**: what your setup costs near a Lower the Better boss and during an attempt. After your first kill and each cheaper one, a receipt shows the boss, what it cost and how much cheaper it was than your best.
 - **Fireworks** around your own character, for you only.
 - **Say gz** next to a teammate's finished tile in the sidebar shows "gz" above their character. It is sent only when you click.
 - **Popup style**: Calm, Normal or Party for all popups at once.
