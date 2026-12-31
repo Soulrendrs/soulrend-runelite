@@ -14,7 +14,7 @@ Connecting to soulrend.events sends your IP address, installation metadata and l
 
 ## Lower the Better
 
-Kill the chosen boss with the cheapest setup. Just fight it: during an event you joined, an attempt records itself from your first hit on the boss until it dies. From then on your time counts down while you are logged in to the game, and pauses when you log out. Banking, death, hopping, logging out or a minute away from the boss ends the attempt.
+Kill the chosen boss with the cheapest setup. Just fight it: during an event you joined, an attempt records itself from your first hit on the boss until it dies. From then on your time counts down while you are logged in to the game, and pauses when you log out. Banking, death, teleporting, hopping, logging out or a minute away from the boss ends the attempt.
 
 While an attempt runs, the plugin sends your inventory and worn items (item IDs and quantities) per game tick in batches of ten, starting with the last few ticks before your first hit, then the boss kill and your kill count. It also sends what you ate or drank in the 20 minutes before the fight, as far as it still matters, whether your stats were raised by something the plugin didn't see, and how much damage other players did to the boss, never who they are. No screenshots are sent. Turn it off with **Record my attempts** in the plugin settings: you then don't take part and nothing is sent.
 

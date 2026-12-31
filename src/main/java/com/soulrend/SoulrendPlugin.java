@@ -1630,7 +1630,10 @@ public class SoulrendPlugin extends Plugin {
 		var target = event.getMenuTarget();
 		var pilot = budgetPilot;
 		// The bag beside an open bank is another widget, and drinking works there too.
-		if (pilot != null) pilot.itemClicked(opt, event.isItemOp() || event.getWidget() == null ? event.getItemId() : event.getWidget().getItemId());
+		if (pilot != null) {
+			pilot.itemClicked(opt, event.isItemOp() || event.getWidget() == null ? event.getItemId() : event.getWidget().getItemId());
+			pilot.clicked(event.getMenuAction(), opt, TeleportWatch.clickedTile(client, event.getParam0(), event.getParam1()));
+		}
 		if ("Take".equalsIgnoreCase(opt)) lastGroundTakeTick = client.getTickCount();
 		else if (isStorageMove(opt)) lastStorageMoveTick = client.getTickCount();
 		else if ("Cast".equalsIgnoreCase(opt) && target != null && target.contains("Telekinetic Grab")) lastTelegrabTick = client.getTickCount();
