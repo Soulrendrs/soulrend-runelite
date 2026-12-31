@@ -32,13 +32,13 @@ public interface SoulrendConfig extends Config {
 
 	@ConfigItem(keyName = "attemptKillcams", name = "Killcam", section = budgetSection, position = 2,
 		description = "Adds a 3D replay of your cheapest kill to the event page. You can watch it right away, others when the event is over.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a 3D film of your own fight to " + SoulrendBuild.SITE_HOST + ": your character's look and steps around the monster, hits, health, prayers, gear and inventory, your camera, the open tab of the side panel and, if you turn on Mouse in killcams, your mouse. Never other players, chat or your keyboard.")
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a 3D film of your own fight to " + SoulrendBuild.SITE_HOST + ": your character's look and steps around the monster, hits, health, prayers, gear and inventory, your camera, the open tab of the side panel and, unless you turn off Mouse in killcams, your mouse and clicks. Never other players, chat or your keyboard.")
 	default boolean attemptKillcams() { return true; }
 
 	@ConfigItem(keyName = "killcamMouse", name = "Mouse in killcams", section = budgetSection, position = 3,
-		description = "Shows your mouse and clicks in your killcams, also those of bingo proofs. Only during the fight, over the fight and the side panel. Off by default: the replay has no mouse.",
+		description = "Shows your mouse and clicks in your killcams, also those of bingo proofs. Only during the fight, over the fight and the side panel. Off: the replay has no mouse.",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends where your mouse was and clicked during the fight, inside the game window, to " + SoulrendBuild.SITE_HOST + " as part of the killcam. Never your keyboard.")
-	default boolean killcamMouse() { return false; }
+	default boolean killcamMouse() { return true; }
 
 	@ConfigItem(keyName = "killReceipt", name = "Kill receipt", section = budgetSection, position = 4,
 		description = "After your first kill and each cheaper one: what it cost, what cost most and the difference with your best.")
@@ -146,7 +146,7 @@ public interface SoulrendConfig extends Config {
 
     @ConfigItem(keyName = "proofKillcams", name = "Killcam with bingo proofs",
         description = "Film the fight behind a kill or drop that counts, to watch in 3D next to its screenshot. Needs Send bingo screenshots.",
-        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a 3D film of your own fight to " + SoulrendBuild.SITE_HOST + ": your character's look and steps around the monster, hits, health, prayers, gear and inventory, your camera, the open tab of the side panel and, if you turn on Mouse in killcams, your mouse. Never other players, chat or your keyboard. Whoever may open the screenshot can watch it.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a 3D film of your own fight to " + SoulrendBuild.SITE_HOST + ": your character's look and steps around the monster, hits, health, prayers, gear and inventory, your camera, the open tab of the side panel and, unless you turn off Mouse in killcams, your mouse and clicks. Never other players, chat or your keyboard. Whoever may open the screenshot can watch it.",
         position = 24, section = "bingoSection")
     default boolean proofKillcams() { return false; }
 

@@ -25,7 +25,7 @@ public class ConfigDisclosureTest
 			Method setting = SoulrendConfig.class.getMethod(name);
 			assertTrue(name, setting.getAnnotation(ConfigItem.class).warning().startsWith(REQUIRED));
 			// The install warning covers the screenshots and Lower the Better; everything else is the player's own choice.
-			assertEquals(name, java.util.Set.of("automaticEvidence", "recordAttempts", "attemptKillcams").contains(name), setting.invoke(defaults));
+			assertEquals(name, java.util.Set.of("automaticEvidence", "recordAttempts", "attemptKillcams", "killcamMouse").contains(name), setting.invoke(defaults));
 		}
 	}
 
