@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import net.runelite.api.Actor;
 import net.runelite.api.Client;
@@ -15,6 +16,7 @@ import net.runelite.api.GraphicsObject;
 import net.runelite.api.GroundObject;
 import net.runelite.api.Hitsplat;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuAction;
 import net.runelite.api.Model;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
@@ -63,14 +65,17 @@ final class KillcamRecorder {
     /** When each monster's fight began, and the attacks that no hit followed yet. */
     private final Map<Actor, Integer> fights = new IdentityHashMap<>();
     private final Map<Actor, List<Integer>> attacks = new IdentityHashMap<>();
+    private final KillcamScreen screen;
+    private boolean blind;
     private int myAnimation = -1;
     private final Map<Actor, Integer> theirAnimation = new IdentityHashMap<>();
 
     KillcamRecorder(int[] npcIds) {
-        this(npc -> Arrays.stream(npcIds).anyMatch(id -> id == npc.getId()), false);
+        this(npc -> Arrays.stream(npcIds).anyMatch(id -> id == npc.getId()), false, () -> true);
     }
 
-    KillcamRecorder(Predicate<NPC> targets, boolean placeLater) {
+    KillcamRecorder(Predicate<NPC> targets, boolean placeLater, BooleanSupplier mouse) {
+        screen = new KillcamScreen(mouse);
         this.targets = targets;
         this.placeLater = placeLater;
     }
@@ -112,6 +117,7 @@ final class KillcamRecorder {
         }
         int time = cycle - started;
         clip.end = time;
+        screen(() -> screen.look(client, view, clip, time, originX, originY));
         attack(me, attackers, time);
         follow(client, view, me, "player", 0, 1, null, time);
         int room = MAX_EXTRAS - (int) attackers.stream().filter(cast::containsKey).count();
@@ -125,8 +131,27 @@ final class KillcamRecorder {
         if (effects != null) for (GraphicsObject effect : effects) effect(client, view, effect, me, cycle, time);
     }
 
+    /** What the player saw is an extra: trouble there leaves the fight itself alone. */
+    private void screen(Runnable work) {
+        if (blind) return;
+        try { work.run(); }
+        catch (RuntimeException ex) {
+            blind = true;
+            clip.blind();
+        }
+    }
+
+    /** The player chose something in the game: a prayer, food, the monster. */
+    void clicked(Client client, MenuAction action) {
+        if (clip == null || broken || done(client.getGameCycle())) return;
+        int time = Math.min(clip.end, client.getGameCycle() - started);
+        screen(() -> screen.clicked(client, clip, action, time));
+    }
+
     private void begin(Client client, WorldView view, NPC target, int cycle) {
         clip = new KillcamClip();
+        blind = false;
+        screen.begin();
         cast.clear();
         poses.clear();
         pictures.clear();

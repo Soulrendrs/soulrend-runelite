@@ -136,7 +136,7 @@ final class BudgetPilotController {
 
     private final BingoApiClient api;
     private final Executor executor;
-    private final BooleanSupplier record, killcam;
+    private final BooleanSupplier record, killcam, mouse;
     private volatile Listener listener = new Listener() { };
 
     // Which events the player can record for.
@@ -237,8 +237,13 @@ final class BudgetPilotController {
         this(api, executor, () -> true, () -> true);
     }
 
-    /** @param record whether attempts may be recorded, @param killcam whether they are filmed too */
     BudgetPilotController(BingoApiClient api, Executor executor, BooleanSupplier record, BooleanSupplier killcam) {
+        this(api, executor, record, killcam, () -> true);
+    }
+
+    /** @param record whether attempts may be recorded, @param killcam whether they are filmed too, @param mouse with the mouse */
+    BudgetPilotController(BingoApiClient api, Executor executor, BooleanSupplier record, BooleanSupplier killcam, BooleanSupplier mouse) {
+        this.mouse = mouse;
         this.api = api;
         this.executor = executor;
         this.record = record;
@@ -400,7 +405,7 @@ final class BudgetPilotController {
             filmAt = cycle + FILM_PAUSE;
         }
         if (film == null && (run == null || run.stopping) && cycle >= filmAt && !armed.isEmpty() && on() && killcam.getAsBoolean())
-            film = new KillcamRecorder(npc -> eventFor(npc.getId()) != null, true);
+            film = new KillcamRecorder(npc -> eventFor(npc.getId()) != null, true, mouse);
         recorders().forEach(recorder -> recorder.clientTick(client));
         for (Film done : List.copyOf(films)) if (done.recorder.finished(cycle)) send(done);
     }
@@ -679,6 +684,9 @@ final class BudgetPilotController {
 
     /** Game thread: any click in the game, to tell a ladder from a teleport. */
     synchronized void clicked(MenuAction action, String option, WorldPoint where) { teleports.clicked(action, option, where); }
+
+    /** Game thread: the same click, for the killcam. */
+    synchronized void filmClick(Client client, MenuAction action) { recorders().forEach(recorder -> recorder.clicked(client, action)); }
 
     /** Game thread: something of the player's own is no longer on the ground. */
     synchronized void ownItemLeftGround(int item, int quantity) { supplies.leftGround(item, quantity); }
