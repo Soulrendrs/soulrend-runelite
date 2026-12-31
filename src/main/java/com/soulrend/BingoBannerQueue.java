@@ -50,6 +50,8 @@ final class BingoBannerQueue {
         int stage;
         /** The small line above the heading. */
         String source = "Soulrend Bingo";
+        /** Something is wrong: a red card without the festive rays. */
+        boolean warning;
         /** Replaces the usual heading, for cards that aren't about one tile. */
         String heading;
         /** A second line under the detail, or null. */
@@ -111,7 +113,7 @@ final class BingoBannerQueue {
         boolean started() { return key.endsWith(":started"); }
         boolean ended() { return key.endsWith(":ended"); }
         /** News about the board itself, not progress on one tile. */
-        boolean milestone() { return heading != null || unlocked() || started() || ended(); }
+        boolean milestone() { return !warning && (heading != null || unlocked() || started() || ended()); }
         long holdMs() { return teamFinished() || heading != null ? 7000 : completed || milestone() ? COMPLETION_MS : PROGRESS_MS; }
     }
 
