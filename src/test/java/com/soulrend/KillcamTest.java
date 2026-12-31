@@ -52,7 +52,7 @@ public class KillcamTest {
     private Actor myTarget, bossTarget;
     private int myAnimation = -1;
     private boolean modelsBroken, screenBroken;
-    private boolean textured;
+    private boolean textured, everyPoseNew, thralls;
     private short prayer = -1;
     private final List<GraphicsObject> effects = new ArrayList<>();
     private final List<NPC> npcs = new ArrayList<>();
@@ -89,6 +89,7 @@ public class KillcamTest {
         answers.put("getWorldView", () -> view);
         answers.put("getInteracting", target);
         answers.put("getAnimation", () -> type == Player.class ? myAnimation : -1);
+        answers.put("getPoseAnimationFrame", () -> everyPoseNew ? cycle : 0);
         answers.put("getCombatLevel", () -> 100);
         answers.put("getGraphic", () -> -1);
         answers.put("getOverheadArchiveIds", () -> new int[]{440});
@@ -96,6 +97,7 @@ public class KillcamTest {
         answers.put("getHealthRatio", () -> -1);
         answers.put("getModel", () -> {
             if (modelsBroken) throw new IllegalStateException("No model");
+            if (everyPoseNew) return triangle(id + 100, cycle);
             return textured && id == BOSS ? texturedTriangle() : triangle(id + 100);
         });
         return fake(type, answers);
@@ -107,10 +109,12 @@ public class KillcamTest {
             method.getName().equals("getFaceTextures") ? new short[]{0} : method.invoke(plain, args));
     }
 
-    private static Model triangle(int color) {
+    private static Model triangle(int color) { return triangle(color, 0); }
+
+    private static Model triangle(int color, int size) {
         Map<String, Supplier<Object>> answers = new HashMap<>();
         answers.put("getVerticesCount", () -> 3);
-        answers.put("getVerticesX", () -> new float[]{0, 10, 0});
+        answers.put("getVerticesX", () -> new float[]{0, 10 + size, 0});
         answers.put("getVerticesY", () -> new float[]{0, 0, -10});
         answers.put("getVerticesZ", () -> new float[3]);
         answers.put("getFaceCount", () -> 1);
@@ -140,6 +144,7 @@ public class KillcamTest {
         answers.put("getTickCount", () -> tick);
         answers.put("getProjectiles", () -> fake(net.runelite.api.Deque.class, Map.of("iterator", shots::iterator)));
         answers.put("getTextureProvider", () -> textures);
+        answers.put("getVarbitValue", () -> thralls ? 1 : 0);
         answers.put("getScale", () -> { if (screenBroken) throw new IllegalStateException("No camera"); return 512; });
         answers.put("getItemContainer", () -> fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(385, 1)})));
         return fake(Client.class, answers);
@@ -285,6 +290,76 @@ public class KillcamTest {
         for (var actor : film.getAsJsonArray("actors"))
             if (actor.getAsJsonObject().get("kind").getAsString().equals("shot")) last = Math.max(last, actor.getAsJsonObject().get("to").getAsInt());
         assertTrue(film.get("kill").getAsInt() - last < 10);
+    }
+
+    @Test
+    public void aLongFightLeavesRoomForTheDeathAndItsLastHits() throws Exception {
+        var recorder = new KillcamRecorder(new int[]{BOSS});
+        npcs.add(boss);
+        myTarget = boss;
+        everyPoseNew = true;
+        film(recorder, 1300);
+        for (int i = 0; i < 3200; i++) recorder.hit(boss, hit(i, true), cycle);
+        recorder.died(boss, cycle);
+        film(recorder, 20);
+        KillcamClip clip = recorder.take();
+        JsonObject film = header(clip.encode(new Gson()));
+        var poses = film.getAsJsonArray("actors").get(1).getAsJsonObject().getAsJsonArray("pose");
+        assertEquals("the death is filmed to its end", film.get("length").getAsInt(), poses.get(poses.size() - 2).getAsInt());
+        var hits = film.getAsJsonArray("hits");
+        assertEquals(3000, hits.size());
+        assertEquals("the last hit is kept", 3199, hits.get(2999).getAsJsonArray().get(2).getAsInt());
+        assertTrue(film.getAsJsonArray("poses").size() <= 1200);
+    }
+
+    @Test
+    public void aFilmThatIsTooBigKeepsItsEnd() throws Exception {
+        var clip = new KillcamClip();
+        var random = new java.util.Random(1);
+        var boss = new KillcamClip.Actor("npc", 1, 1, "Boss", 0);
+        boss.boss = true;
+        clip.actors.add(boss);
+        int[] faces = {0, 1, 2}, colors = {1, 1, 1};
+        var mesh = new KillcamClip.Mesh(2000, faces, colors, null);
+        for (int i = 0; i < 700; i++) {
+            short[] points = new short[6000];
+            for (int at = 0; at < points.length; at++) points[at] = (short) random.nextInt();
+            boss.pose.add(i * 10, clip.pose(mesh, points));
+        }
+        boss.move.add(0, 0, 0, 0, 0);
+        clip.end = boss.to = 7000;
+        clip.killedAt = 6900;
+        assertTrue(clip.encode(new Gson()).length > KillcamClip.MAX_BYTES);
+        byte[] small = clip.fitting(new Gson(), true);
+        assertTrue(small.length <= KillcamClip.MAX_BYTES);
+        JsonObject film = header(small);
+        int length = film.get("length").getAsInt();
+        assertTrue("as much as fits: " + length, length >= KillcamClip.SHORTEST && length < 7000);
+        assertEquals("the kill and what follows stay", 100, length - film.get("kill").getAsInt());
+        clip.killedAt = -1; // A film with a bingo proof doesn't have to end in a kill.
+        assertTrue(clip.fitting(new Gson(), true).length <= KillcamClip.MAX_BYTES);
+        assertTrue("shapes of the part left out are gone", film.getAsJsonArray("poses").size() <= length / 10 + 2);
+    }
+
+    @Test
+    public void filmsThePlayersThrallAndWhatTheBossThrowsAtTheGround() throws Exception {
+        NPC thrall = person(NPC.class, "Greater ghost", 10880, 6500, () -> boss);
+        NPC another = person(NPC.class, "Someone's ghost", 10880, 6500, () -> boss);
+        myTarget = boss;
+        for (int around = 0; around < 3; around++) { // No thrall of their own, their own, and someone else's beside it.
+            npcs.clear();
+            npcs.addAll(around == 2 ? List.of(boss, thrall, another) : List.of(boss, thrall));
+            thralls = around > 0;
+            shots.clear();
+            var recorder = new KillcamRecorder(new int[]{BOSS});
+            film(recorder, 20);
+            shots.add(shot(boss, null));
+            shots.add(shot(another, null));
+            film(recorder, 20);
+            recorder.died(boss, cycle);
+            assertEquals(around == 1 ? List.of("player", "boss", "npc", "shot") : List.of("player", "boss", "shot"),
+                kinds(header(recorder.take().encode(new Gson()))));
+        }
     }
 
     private GraphicsObject effect(int x, int start) {

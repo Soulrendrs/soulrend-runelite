@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import net.runelite.api.Actor;
@@ -32,7 +33,9 @@ import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.NpcID;
 import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
 
 /**
  * Films one boss fight for a replay on the website: the player's own character, the boss, whatever attacks
@@ -48,6 +51,12 @@ final class KillcamRecorder {
     private static final int MOVE_EVERY = 5, RANGE = 14, MAX_ACTORS = 200, MAX_EXTRAS = 8, MAX_SCENE_CORNERS = 90_000;
     private static final int HIDDEN = 12345678; // The game's mark for a floor corner that is not drawn.
     private static final int HEAD_ICONS = 440; // The game's sprites of the prayers above a head.
+
+    /** The nine thralls of the Arceuus spellbook. */
+    private static final Set<Integer> THRALLS = Set.of(NpcID.ARCEUUS_THRALL_GHOST_LESSER, NpcID.ARCEUUS_THRALL_GHOST_SUPERIOR,
+        NpcID.ARCEUUS_THRALL_GHOST_GREATER, NpcID.ARCEUUS_THRALL_SKELETON_LESSER, NpcID.ARCEUUS_THRALL_SKELETON_SUPERIOR,
+        NpcID.ARCEUUS_THRALL_SKELETON_GREATER, NpcID.ARCEUUS_THRALL_ZOMBIE_LESSER, NpcID.ARCEUUS_THRALL_ZOMBIE_SUPERIOR,
+        NpcID.ARCEUUS_THRALL_ZOMBIE_GREATER);
 
     private final Predicate<NPC> targets;
     /** Whether the place is filmed only once the film is wanted, see {@link #surroundings(Client)}. */
@@ -96,13 +105,13 @@ final class KillcamRecorder {
         WorldView view = client.getTopLevelWorldView();
         if (me == null || view == null || me.getLocalLocation() == null || me.getWorldView() != view) return;
         int cycle = client.getGameCycle();
-        NPC target = null;
+        NPC target = null, thrall = thrall(client, view);
         List<NPC> attackers = new ArrayList<>();
         boolean there = false;
         for (NPC npc : view.npcs()) {
             there |= npc != null && npc == killed;
             if (npc == null || npc.getLocalLocation() == null) continue;
-            boolean fighting = npc.getInteracting() == me || me.getInteracting() == npc;
+            boolean fighting = npc.getInteracting() == me || me.getInteracting() == npc || npc == thrall;
             if (fighting && (target == null || me.getInteracting() == npc) && targets.test(npc)) target = npc;
             if (fighting || cast.containsKey(npc)) attackers.add(npc);
         }
@@ -129,6 +138,19 @@ final class KillcamRecorder {
         for (Projectile shot : client.getProjectiles()) if (ours(shot, me)) fly(client, view, shot, cycle, time);
         var effects = view.getGraphicsObjects();
         if (effects != null) for (GraphicsObject effect : effects) effect(client, view, effect, me, cycle, time);
+    }
+
+    /** The player's own thrall. The game doesn't say whose one is, so with someone else's beside it neither is filmed. */
+    private NPC thrall(Client client, WorldView view) {
+        if (clip == null || client.getVarbitValue(VarbitID.ARCEUUS_RESURRECTION_ACTIVE) != 1) return null;
+        NPC mine = null;
+        for (NPC npc : view.npcs()) {
+            if (npc == null || !THRALLS.contains(npc.getId()) || !(npc.getInteracting() instanceof NPC)
+                || !cast.containsKey(npc.getInteracting())) continue;
+            if (mine != null) return null;
+            mine = npc;
+        }
+        return mine;
     }
 
     /** What the player saw is an extra: trouble there leaves the fight itself alone. */
@@ -272,10 +294,11 @@ final class KillcamRecorder {
     }
 
     /** Projectiles between the player and an NPC. One that involves another player would show where they stand. */
-    private static boolean ours(Projectile shot, Player me) {
+    private boolean ours(Projectile shot, Player me) {
         Actor from = shot.getSourceActor(), to = shot.getTargetActor();
         if (from instanceof Player && from != me || to instanceof Player && to != me) return false;
-        return from == me || to == me;
+        // What a monster in this fight throws at a place has no target.
+        return from == me || to == me || to == null && from instanceof NPC && cast.containsKey(from);
     }
 
     private void fly(Client client, WorldView view, Projectile shot, int cycle, int time) {
@@ -312,8 +335,8 @@ final class KillcamRecorder {
             for (Object other : cast.keySet())
                 if (other instanceof NPC && ((NPC) other).getInteracting() == actor) struck((NPC) other, cycle - started);
         } else if (splat.isMine()) struck(actor, cycle - started);
-        if (clip.hits.size() < 3000)
-            clip.hits.add(new int[]{Math.min(clip.end, cycle - started), clip.actors.indexOf(role), splat.getAmount(), splat.getHitsplatType()});
+        if (clip.hits.size() >= KillcamClip.MAX_HITS) clip.hits.remove(0); // The end of a long fight matters most.
+        clip.hits.add(new int[]{Math.min(clip.end, cycle - started), clip.actors.indexOf(role), splat.getAmount(), splat.getHitsplatType()});
     }
 
     /** Whether this death is the kill that ends the film. */
@@ -553,7 +576,7 @@ final class KillcamRecorder {
     }
 
     private void place(Client client, WorldView view, Renderable thing, int x, int height, int y, int orientation) {
-        if (thing == null || clip.scene.size() >= 1500) return;
+        if (thing == null || clip.scene.size() >= 1500 || clip.poses.size() >= KillcamClip.MAX_FIGHT_POSES) return;
         Model model = thing instanceof Model ? (Model) thing : thing.getModel();
         if (model == null || sceneCorners + model.getVerticesCount() > MAX_SCENE_CORNERS) return;
         int before = clip.poses.size(), pose = shape(client, model);

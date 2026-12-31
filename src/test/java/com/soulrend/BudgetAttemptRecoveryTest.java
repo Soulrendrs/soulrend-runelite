@@ -115,7 +115,7 @@ public class BudgetAttemptRecoveryTest {
     private final List<NPC> npcs = new ArrayList<>();
     private int tick = 100;
     private Integer bag = 385;
-    private int x = 3000;
+    private int x = 3000, cannon;
     private int amount = 1, hitpoints = 99, strength = 99;
     private String itemName = "Shark";
     private JsonObject begun, killed;
@@ -125,7 +125,7 @@ public class BudgetAttemptRecoveryTest {
     private final Player me = fake(Player.class, Map.of("getPlayerComposition", () -> outfit, "getWorldLocation", () -> new WorldPoint(x, 3200, 0)));
     private final ItemContainer inventory = fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(bag, amount)}));
     private final Client client = fake(Client.class, Map.of(
-        "getLocalPlayer", () -> me, "getTickCount", () -> tick,
+        "getLocalPlayer", () -> me, "getTickCount", () -> tick, "getVarpValue", () -> cannon,
         // The worn container is null, as it is for someone who has worn nothing since logging in.
         "getItemContainer", (Answer) args -> (int) args[0] == InventoryID.INV && bag != null ? inventory : null,
         "getBoostedSkillLevel", (Answer) args -> args[0] == Skill.HITPOINTS ? hitpoints : args[0] == Skill.STRENGTH ? strength : 99,
@@ -359,6 +359,23 @@ public class BudgetAttemptRecoveryTest {
         var own = new ArrayList<String>();
         for (var frame : frames) if (frame.has("own")) own.add(frame.get("own").toString());
         assertEquals(List.of("{\"385\":3}"), own);
+    }
+
+    @Test
+    public void aCannonThatIsPickedUpAgainIsReportedAsTheirOwn() {
+        bag = 6;
+        ready();
+        hit(cow());
+        wait(2);
+        bag = 385;
+        cannon = 4;
+        wait(5);
+        cannon = 0;
+        bag = 6;
+        wait(12);
+        var own = new ArrayList<String>();
+        for (var frame : frames) if (frame.has("own")) own.add(frame.get("own").toString());
+        assertEquals(List.of("{\"6\":1}"), own);
     }
 
     @Test

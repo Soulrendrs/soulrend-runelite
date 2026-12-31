@@ -741,9 +741,9 @@ public class BingoApiClient {
 
     /** Off the game thread: packs a filmed fight and sends it, once more if no answer came. */
     void sendKillcam(String path, String token, java.util.function.BooleanSupplier allowed, KillcamClip clip) throws IOException {
-        byte[] film = clip.encode(gson);
+        byte[] film = clip.fitting(gson, true);
         boolean extras = film.length <= KillcamClip.MAX_BYTES;
-        if (!extras) film = clip.encode(gson, false);
+        if (!extras) film = clip.fitting(gson, false);
         if (film.length > KillcamClip.MAX_BYTES) throw new IOException("Killcam too large");
         for (int left = 1; ; left--) {
             if (!allowed.getAsBoolean()) throw new IOException("Signed-in identity changed");
@@ -757,7 +757,7 @@ public class BingoApiClient {
             }
             if (code == 400 && extras) { // An older website does not know the extras.
                 extras = false;
-                film = clip.encode(gson, false);
+                film = clip.fitting(gson, false);
                 left++;
                 continue;
             }
