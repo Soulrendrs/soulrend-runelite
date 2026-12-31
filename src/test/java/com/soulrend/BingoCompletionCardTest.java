@@ -64,19 +64,45 @@ public class BingoCompletionCardTest {
 
     @Test public void aMissionSaysWhatItIsWorthAndWhenItEnds() {
         var timing = new BingoApiClient.ObjectiveTiming();
-        assertEquals("", BingoCompletionMonitor.missionTerms(null));
-        assertNull(BingoCompletionMonitor.missionEnd(timing, 0));
+        assertEquals("", badges(null));
+        assertEquals("", badges(timing));
         timing.points = 25;
         timing.first_bonus = 5;
         timing.expires_at = "1970-01-03T04:00:00+00:00";
-        assertEquals("25 pts, +5 for the first team", BingoCompletionMonitor.missionTerms(timing));
-        assertEquals("Ends in 2d 4h", BingoCompletionMonitor.missionEnd(timing, 0));
+        assertEquals("POINTS 25 pts|FIRST_TEAM 1st team +5|TIME 2d 4h", badges(timing));
         timing.exclusive = true;
         timing.expires_at = "1970-01-01T00:59:30+00:00";
-        assertEquals("25 pts, first team only", BingoCompletionMonitor.missionTerms(timing));
-        assertEquals("Ends in 59m", BingoCompletionMonitor.missionEnd(timing, 0));
+        assertEquals("POINTS 25 pts|FIRST_TEAM 1st team only|LAST_HOURS 59m", badges(timing));
         timing.expires_at = "soon";
-        assertNull(BingoCompletionMonitor.missionEnd(timing, 0));
+        assertEquals("POINTS 25 pts|FIRST_TEAM 1st team only", badges(timing));
+    }
+
+    private static String badges(BingoApiClient.ObjectiveTiming timing) {
+        return BingoCompletionMonitor.missionBadges(timing, 0).stream().map(badge -> badge.kind + " " + badge.text)
+            .collect(java.util.stream.Collectors.joining("|"));
+    }
+
+    @Test public void itemsAreCenteredOnWhatYouSee() {
+        var sprite = new BufferedImage(36, 32, BufferedImage.TYPE_INT_ARGB);
+        for (int x = 2; x < 12; x++) for (int y = 20; y < 30; y++) sprite.setRGB(x, y, 0xffff0000);
+        var icon = new javax.swing.ImageIcon(sprite);
+        assertEquals(new java.awt.Rectangle(2, 20, 10, 10), BingoCompletionCard.visible(icon));
+        var card = new BingoBannerQueue.Card("1:unlock:2", "Tile", "Team", "", false, () -> {}, 0, null, null);
+        card.icon = icon;
+        var image = new BufferedImage(BingoCompletionCard.WIDTH, 120, BufferedImage.TYPE_INT_ARGB);
+        var g = image.createGraphics();
+        BingoCompletionCard.paint(g, card, 1000, false);
+        g.dispose();
+        int left = 999, right = 0, top = 999, bottom = 0;
+        for (int x = 0; x < 94; x++) for (int y = 0; y < 120; y++) if (image.getRGB(x, y) == 0xffff0000) {
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+        }
+        // The square runs from 11 to 83.
+        assertEquals(94, left + right, 1);
+        assertEquals(94, top + bottom, 1);
     }
 
     @Test public void manyTilesStayASmallCard() {

@@ -452,26 +452,25 @@ final class BingoCompletionMonitor {
         }
     }
 
-    /** "25 pts, +5 for the first team" */
-    static String missionTerms(BingoApiClient.ObjectiveTiming timing) {
-        if (timing == null) return "";
-        var terms = new ArrayList<String>();
-        if (timing.points > 0) terms.add(timing.points + (timing.points == 1 ? " pt" : " pts"));
-        if (timing.exclusive) terms.add("first team only");
-        else if (timing.first_bonus > 0) terms.add("+" + timing.first_bonus + " for the first team");
-        return String.join(", ", terms);
-    }
-
-    /** "Ends in 2d 4h", or null when it stays open or that can't be read. */
-    static String missionEnd(BingoApiClient.ObjectiveTiming timing, long now) {
-        if (timing == null || timing.expires_at == null) return null;
+    /** What a mission is worth, what being first brings and how long it stays open. */
+    static List<BingoBannerQueue.Badge> missionBadges(BingoApiClient.ObjectiveTiming timing, long now) {
+        var badges = new ArrayList<BingoBannerQueue.Badge>();
+        if (timing == null) return badges;
+        if (timing.points > 0) badges.add(new BingoBannerQueue.Badge(BingoBannerQueue.Badge.Kind.POINTS,
+            timing.points + (timing.points == 1 ? " pt" : " pts")));
+        if (timing.exclusive || timing.first_bonus > 0) badges.add(new BingoBannerQueue.Badge(
+            BingoBannerQueue.Badge.Kind.FIRST_TEAM, timing.exclusive ? "1st team only" : "1st team +" + timing.first_bonus));
         try {
-            long minutes = (java.time.OffsetDateTime.parse(timing.expires_at).toInstant().toEpochMilli() - now) / 60_000;
-            return minutes <= 0 ? null : "Ends in " + (minutes >= 1440 ? minutes / 1440 + "d " + minutes % 1440 / 60 + "h"
-                : minutes >= 60 ? minutes / 60 + "h " + minutes % 60 + "m" : minutes + "m");
+            long minutes = timing.expires_at == null ? 0
+                : (java.time.OffsetDateTime.parse(timing.expires_at).toInstant().toEpochMilli() - now) / 60_000;
+            if (minutes > 0) badges.add(new BingoBannerQueue.Badge(
+                minutes < 360 ? BingoBannerQueue.Badge.Kind.LAST_HOURS : BingoBannerQueue.Badge.Kind.TIME,
+                minutes >= 1440 ? minutes / 1440 + "d " + minutes % 1440 / 60 + "h"
+                    : minutes >= 60 ? minutes / 60 + "h " + minutes % 60 + "m" : minutes + "m"));
         } catch (java.time.format.DateTimeParseException ignored) {
-            return null;
+            // Then the card simply doesn't say when it ends.
         }
+        return badges;
     }
 
     private void showUnlockGroup(EventSummary event, List<UnlockedTile> unlocked, int stage) {
@@ -481,14 +480,15 @@ final class BingoCompletionMonitor {
         for (var tile : unlocked) names.add(tile.name);
         boolean several = unlocked.size() > 1;
         String kind = stage == UnlockedTile.SECRET ? " secret tiles" : stage == UnlockedTile.MISSION ? " missions" : " tiles";
-        String terms = stage == UnlockedTile.MISSION && !several ? missionTerms(first.timing) : "";
+        var badges = stage == UnlockedTile.MISSION && !several
+            ? missionBadges(first.timing, System.currentTimeMillis()) : List.<BingoBannerQueue.Badge>of();
         var card = new BingoBannerQueue.Card(event.id + ":unlock:" + first.id,
             several ? unlocked.size() + kind : first.name, event.team,
-            several ? "" : terms.isEmpty() ? "Now open on your board" : terms, false,
+            several || !badges.isEmpty() ? "" : "Now open on your board", false,
             () -> { if (cue != null) plugin.bannerSound.playBingoCue(cue); },
             first.item_id, first.icon_path, first.skill);
         card.stage = stage;
-        if (stage == UnlockedTile.MISSION && !several) card.note = missionEnd(first.timing, System.currentTimeMillis());
+        card.badges = badges;
         if (several) {
             var pictures = new ArrayList<BingoBannerQueue.Picture>();
             for (var tile : unlocked) pictures.add(new BingoBannerQueue.Picture(tile.item_id, tile.icon_path, tile.skill));

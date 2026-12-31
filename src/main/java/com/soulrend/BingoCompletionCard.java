@@ -6,13 +6,18 @@ import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.LinearGradientPaint;
+import java.awt.Point;
 import java.awt.RadialGradientPaint;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
 import javax.swing.Icon;
 import net.runelite.client.ui.FontManager;
 
@@ -22,7 +27,7 @@ final class BingoCompletionCard {
     /** Cards with more text or a row of pictures grow. */
     static final int HEIGHT = 96;
     static final int MAX_PICTURES = 6;
-    private static final int PLATE = 72, PLATE_AT = 11, TEXT_X = 95, TEXT_WIDTH = WIDTH - TEXT_X - 14, NAME_LINES = 2, PICTURE = 34;
+    private static final int PLATE = 72, PLATE_AT = 11, TEXT_X = 95, TEXT_WIDTH = WIDTH - TEXT_X - 14, NAME_LINES = 2, PICTURE = 34, BADGE = 20;
     private static final long FADE_MS = 250, POP_MS = 380, SHINE_FROM = 300, SHINE_MS = 650, BURST_MS = 1100;
     static final int EVIDENCE_STRIP_HEIGHT = 64;
     private static final Color GOLD = new Color(0xf0ca79);
@@ -31,8 +36,11 @@ final class BingoCompletionCard {
     private static final Color MINT = new Color(0xa0e7bc);
     private static final Color PARCHMENT = new Color(0xfff7e9);
     private static final Color LAVENDER = new Color(0xd7caeb);
+    private static final Color RED = new Color(0xff8f86);
     private static final Color TRACK = new Color(0x43354f);
     private static final Color EVIDENCE = new Color(0xb6aebf);
+
+    private static final Map<Icon, Rectangle> VISIBLE = new WeakHashMap<>();
 
     private BingoCompletionCard() {}
 
@@ -84,6 +92,7 @@ final class BingoCompletionCard {
     /** Where everything goes: the text, then the bar, then the pictures. */
     private static final class Layout {
         final List<Text> texts = new ArrayList<>();
+        final List<Point> badges = new ArrayList<>();
         int y = 9, barY, picturesY, height;
 
         void add(Graphics2D g, String value, Font wanted, Color color, int maxLines) {
@@ -118,6 +127,20 @@ final class BingoCompletionCard {
         at.add(g, card.detail, small, LAVENDER, 3);
         if (card.pictures.size() <= MAX_PICTURES) at.add(g, fitNames(g, card.names, small), small, LAVENDER, NAME_LINES);
         at.add(g, card.note, small, LAVENDER, 2);
+        if (!card.badges.isEmpty()) {
+            int x = 0;
+            at.y += 3;
+            for (var badge : card.badges) {
+                int width = badgeWidth(g, badge);
+                if (x > 0 && x + width > TEXT_WIDTH) {
+                    x = 0;
+                    at.y += BADGE + 4;
+                }
+                at.badges.add(new Point(TEXT_X + x, at.y));
+                x += width + 4;
+            }
+            at.y += BADGE + 1;
+        }
         if (card.evidence) at.add(g, card.team, small, LAVENDER, 1);
         if (!card.pictures.isEmpty()) {
             at.picturesY = at.y + 1;
@@ -195,7 +218,9 @@ final class BingoCompletionCard {
 
             for (var text : layout.texts) draw(g, text.value, text.font, TEXT_X, text.y, text.color);
             if (showsBar(card)) paintBar(g, card, layout.barY, accent, animations ? elapsed : Long.MAX_VALUE);
-            paintPictures(g, card, layout.picturesY);
+            for (int i = 0; i < layout.badges.size(); i++)
+                paintBadge(g, card.badges.get(i), layout.badges.get(i), animations ? elapsed - 250 - 130L * i : Long.MAX_VALUE);
+            paintPictures(g, card, layout.picturesY, animations ? elapsed : 0);
         } finally {
             g.dispose();
         }
@@ -255,7 +280,7 @@ final class BingoCompletionCard {
         g.fillRoundRect(TEXT_X, y, filled, 8, 8, 8);
     }
 
-    private static void paintPictures(Graphics2D g, BingoBannerQueue.Card card, int top) {
+    private static void paintPictures(Graphics2D g, BingoBannerQueue.Card card, int top, long elapsed) {
         int size = PICTURE, count = card.pictures.size();
         for (int i = 0; i < Math.min(MAX_PICTURES, count); i++) {
             int x = TEXT_X + i * (size + 1), y = top;
@@ -264,19 +289,87 @@ final class BingoCompletionCard {
             g.setColor(new Color(0x564462));
             g.drawRoundRect(x, y, size - 1, size - 1, 6, 6);
             if (i == MAX_PICTURES - 1 && count > MAX_PICTURES) {
-                String more = "+" + (count - i);
-                var font = FontManager.getRunescapeSmallFont();
-                draw(g, more, font, x + (size - g.getFontMetrics(font).stringWidth(more)) / 2, y + 10, PARCHMENT);
+                paintMore(g, card.pictures.get(i).icon, "+" + (count - i), x, y, elapsed);
                 break;
             }
             var icon = card.pictures.get(i).icon;
             if (icon != null) {
-                drawPicture(g, icon, x + 1, y + 1, size - 3, 1);
+                drawPicture(g, icon, x + 2, y + 2, size - 4, 1);
                 continue;
             }
             int cx = x + size / 2, cy = y + size / 2, half = size / 5;
             g.setColor(accent(card));
             g.fillPolygon(new int[]{cx, cx + half, cx, cx - half}, new int[]{cy - half, cy, cy + half, cy}, 4);
+        }
+    }
+
+    /** The last box: the next picture shines through behind a large golden number. */
+    private static void paintMore(Graphics2D g, Icon behind, String more, int x, int y, long elapsed) {
+        int size = PICTURE - 1;
+        if (behind != null) drawPicture(g, behind, x + 2, y + 2, size - 3, 1);
+        g.setPaint(new GradientPaint(0, y, new Color(0x7a, 0x4f, 0xc8, 175), 0, y + size, new Color(0x2a, 0x16, 0x4a, 235)));
+        g.fillRoundRect(x, y, size, size, 6, 6);
+        g.setColor(fade(GOLD, 60 + (int) (45 * (1 - Math.cos(elapsed / 300.0)) / 2)));
+        g.drawRoundRect(x - 1, y - 1, size + 2, size + 2, 8, 8);
+        g.setColor(GOLD);
+        g.drawRoundRect(x, y, size, size, 6, 6);
+        var bold = FontManager.getRunescapeBoldFont();
+        var font = bold.deriveFont(bold.getSize2D() * 2);
+        if (g.getFontMetrics(font).stringWidth(more) > size - 2) font = bold;
+        var ink = font.createGlyphVector(g.getFontRenderContext(), more).getVisualBounds();
+        int left = (int) Math.round(x + (size + 1 - ink.getWidth()) / 2 - ink.getX());
+        int baseline = (int) Math.round(y + (size + 1 - ink.getHeight()) / 2 - ink.getY());
+        g.setFont(font);
+        g.setColor(new Color(0x0a070e));
+        g.drawString(more, left + 1, baseline + 1);
+        g.setPaint(new GradientPaint(0, (float) (baseline + ink.getY()), PARCHMENT, 0, baseline, GOLD));
+        g.drawString(more, left, baseline);
+    }
+
+    private static int badgeWidth(Graphics2D g, BingoBannerQueue.Badge badge) {
+        return g.getFontMetrics(FontManager.getRunescapeSmallFont()).stringWidth(badge.text) + 24;
+    }
+
+    private static void paintBadge(Graphics2D graphics, BingoBannerQueue.Badge badge, Point at, long elapsed) {
+        if (elapsed <= 0) return;
+        var g = (Graphics2D) graphics.create();
+        try {
+            int width = badgeWidth(g, badge);
+            if (elapsed < POP_MS) {
+                double grow = pop(elapsed);
+                g.translate(at.x + width / 2.0, at.y + BADGE / 2.0);
+                g.scale(grow, grow);
+                g.translate(-at.x - width / 2.0, -at.y - BADGE / 2.0);
+            }
+            var color = badge.kind == BingoBannerQueue.Badge.Kind.POINTS ? GOLD
+                : badge.kind == BingoBannerQueue.Badge.Kind.FIRST_TEAM ? PURPLE
+                : badge.kind == BingoBannerQueue.Badge.Kind.TIME ? BLUE : RED;
+            g.setColor(new Color(0x14, 0x0e, 0x1c, 220));
+            g.fillRoundRect(at.x, at.y, width - 1, BADGE - 1, 10, 10);
+            g.setPaint(new GradientPaint(0, at.y, fade(color, 95), 0, at.y + BADGE, fade(color, 20)));
+            g.fillRoundRect(at.x, at.y, width - 1, BADGE - 1, 10, 10);
+            g.setColor(fade(color, 210));
+            g.drawRoundRect(at.x, at.y, width - 1, BADGE - 1, 10, 10);
+            int x = at.x + 5, y = at.y + 4;
+            g.setColor(color);
+            if (badge.kind == BingoBannerQueue.Badge.Kind.POINTS) {
+                // A coin.
+                g.fillOval(x, y, 11, 11);
+                g.setColor(color.darker());
+                g.drawOval(x + 2, y + 2, 6, 6);
+            } else if (badge.kind == BingoBannerQueue.Badge.Kind.FIRST_TEAM) {
+                // A crown.
+                g.fillPolygon(new int[]{x, x + 3, x + 5, x + 6, x + 8, x + 11, x + 10, x + 1},
+                    new int[]{y + 2, y + 5, y, y, y + 5, y + 2, y + 10, y + 10}, 8);
+            } else {
+                // A clock.
+                g.drawOval(x, y, 10, 10);
+                g.drawLine(x + 5, y + 2, x + 5, y + 5);
+                g.drawLine(x + 5, y + 5, x + 7, y + 6);
+            }
+            draw(g, badge.text, FontManager.getRunescapeSmallFont(), at.x + 19, at.y + 4, PARCHMENT);
+        } finally {
+            g.dispose();
         }
     }
 
@@ -315,20 +408,47 @@ final class BingoCompletionCard {
         }
     }
 
-    /** The picture in a square: as large as fits in whole pixels, so game sprites stay sharp. */
+    /** The part of a picture that isn't empty: game sprites have uneven space around the item. */
+    static Rectangle visible(Icon icon) {
+        synchronized (VISIBLE) {
+            return VISIBLE.computeIfAbsent(icon, picture -> {
+                int width = picture.getIconWidth(), height = picture.getIconHeight();
+                var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+                var g = image.createGraphics();
+                picture.paintIcon(null, g, 0, 0);
+                g.dispose();
+                int left = width, top = height, right = -1, bottom = -1;
+                for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+                    if (image.getRGB(x, y) >>> 24 < 32) continue;
+                    left = Math.min(left, x);
+                    right = Math.max(right, x);
+                    top = Math.min(top, y);
+                    bottom = y;
+                }
+                return right < 0 ? new Rectangle(width, height) : new Rectangle(left, top, right - left + 1, bottom - top + 1);
+            });
+        }
+    }
+
+    /** The picture in the middle of a square: as large as fits in whole pixels, so game sprites stay sharp. */
     private static void drawPicture(Graphics2D g, Icon icon, int x, int y, int size, double grow) {
         int width = icon.getIconWidth(), height = icon.getIconHeight();
         if (width <= 0 || height <= 0) return;
-        double scale = Math.min(size / (double) width, size / (double) height);
+        var part = visible(icon);
+        // Small items keep their size next to large ones.
+        double most = Math.max(1, Math.rint(Math.min(size / (double) width, size / (double) height)));
+        double scale = Math.min(most, Math.min(size / (double) part.width, size / (double) part.height));
         if (scale >= 1) scale = Math.floor(scale);
+        double left = x + (size - part.width * scale * grow) / 2, top = y + (size - part.height * scale * grow) / 2;
+        boolean sharp = scale >= 1 && grow == 1;
         scale *= grow;
         var image = (Graphics2D) g.create();
         try {
-            image.setRenderingHint(RenderingHints.KEY_INTERPOLATION, scale >= 1 && grow == 1
+            image.setRenderingHint(RenderingHints.KEY_INTERPOLATION, sharp
                 ? RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            image.translate(x + (size - width * scale) / 2, y + (size - height * scale) / 2);
+            image.translate(sharp ? Math.floor(left) : left, sharp ? Math.floor(top) : top);
             image.scale(scale, scale);
-            icon.paintIcon(null, image, 0, 0);
+            icon.paintIcon(null, image, -part.x, -part.y);
         } finally {
             image.dispose();
         }
@@ -336,7 +456,7 @@ final class BingoCompletionCard {
 
     private static void drawIcon(Graphics2D g, BingoBannerQueue.Card card, Color accent, int at, int size, double grow) {
         if (card.icon != null && card.icon.getIconWidth() > 0 && card.icon.getIconHeight() > 0) {
-            drawPicture(g, card.icon, at, at, size, grow);
+            drawPicture(g, card.icon, at + 1, at + 1, size - 1, grow);
             return;
         }
         // Drawn for a square of 43.
