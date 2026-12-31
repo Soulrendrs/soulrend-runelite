@@ -9,6 +9,9 @@ remains **soulrendbingo**, independent from Anvil's configuration.
 - `sidebar-32x32.png`: square transparent PNG optimized for the RuneLite side navigation
   button and its 20×20 world-map marker. Published at
   `src/main/resources/com/soulrend/sidebar_icon.png`.
+- `src/main/resources/com/soulrend/events/<event type>.png`: the website's own event type pictures
+  (`static/art/event-icons/*.svg` in soulrend-bingos), drawn at 142x142 for popups without a picture
+  of their own. A new event type needs one here too.
 - Source artwork: the owner's embroidered silver/red mask, rendered as a clean, readable
   flat emblem for RuneLite's very small display sizes.
 

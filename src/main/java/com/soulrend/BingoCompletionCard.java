@@ -1,5 +1,6 @@
 package com.soulrend;
 
+import com.soulrend.overhaul.EventType;
 import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Font;
@@ -18,8 +19,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.swing.Icon;
+import javax.swing.ImageIcon;
 import net.runelite.client.ui.FontManager;
+import net.runelite.client.util.ImageUtil;
 
 /** Lightweight native-font cards; evidence is never presented as confirmed progress. */
 final class BingoCompletionCard {
@@ -40,6 +44,7 @@ final class BingoCompletionCard {
     private static final Color TRACK = new Color(0x43354f);
     private static final Color EVIDENCE = new Color(0xb6aebf);
 
+    private static final Map<String, Icon> EVENT_PICTURES = new ConcurrentHashMap<>();
     private static final Map<Icon, Rectangle> VISIBLE = new WeakHashMap<>();
 
     private BingoCompletionCard() {}
@@ -214,7 +219,7 @@ final class BingoCompletionCard {
             g.fillRoundRect(PLATE_AT, PLATE_AT, PLATE, PLATE, 12, 12);
             g.setColor(fade(accent, 190));
             g.drawRoundRect(PLATE_AT, PLATE_AT, PLATE, PLATE, 12, 12);
-            drawIcon(g, card, accent, PLATE_AT, PLATE, animations ? pop(elapsed) : 1);
+            drawIcon(g, card, PLATE_AT, PLATE, animations ? pop(elapsed) : 1);
 
             for (var text : layout.texts) draw(g, text.value, text.font, TEXT_X, text.y, text.color);
             if (showsBar(card)) paintBar(g, card, layout.barY, accent, animations ? elapsed : Long.MAX_VALUE);
@@ -293,13 +298,7 @@ final class BingoCompletionCard {
                 break;
             }
             var icon = card.pictures.get(i).icon;
-            if (icon != null) {
-                drawPicture(g, icon, x + 2, y + 2, size - 4, 1);
-                continue;
-            }
-            int cx = x + size / 2, cy = y + size / 2, half = size / 5;
-            g.setColor(accent(card));
-            g.fillPolygon(new int[]{cx, cx + half, cx, cx - half}, new int[]{cy - half, cy, cy + half, cy}, 4);
+            drawPicture(g, icon != null ? icon : eventPicture(card.about), x + 2, y + 2, size - 4, 1);
         }
     }
 
@@ -394,7 +393,7 @@ final class BingoCompletionCard {
             g.drawLine(0, 0, width - 1, 0);
             g.setColor(new Color(0x34283e));
             g.fillRoundRect(14, 14, 43, 43, 8, 8);
-            drawIcon(g, card, EVIDENCE, 14, 43, 1);
+            drawIcon(g, card, 14, 43, 1);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
             int available = width - 81;
             g.setFont(FontManager.getRunescapeSmallFont());
@@ -454,29 +453,31 @@ final class BingoCompletionCard {
         }
     }
 
-    private static void drawIcon(Graphics2D g, BingoBannerQueue.Card card, Color accent, int at, int size, double grow) {
-        if (card.icon != null && card.icon.getIconWidth() > 0 && card.icon.getIconHeight() > 0) {
-            drawPicture(g, card.icon, at + 1, at + 1, size - 1, grow);
+    /** The website's picture of an event type, or the Soulrend mask. */
+    private static Icon eventPicture(EventType type) {
+        return EVENT_PICTURES.computeIfAbsent(type == null ? "sidebar_icon.png" : "events/" + type.wire + ".png",
+            file -> new ImageIcon(ImageUtil.loadImageResource(BingoCompletionCard.class, file)));
+    }
+
+    private static void drawIcon(Graphics2D g, BingoBannerQueue.Card card, int at, int size, double grow) {
+        boolean own = card.icon != null && card.icon.getIconWidth() > 0 && card.icon.getIconHeight() > 0;
+        if (own || !card.teamFinished()) {
+            drawPicture(g, own ? card.icon : eventPicture(card.about), at + 1, at + 1, size - 1, grow);
             return;
         }
-        // Drawn for a square of 43.
+        // A trophy, drawn for a square of 43.
         var shape = (Graphics2D) g.create();
         try {
             double scale = size / 43.0 * grow, middle = at + size / 2.0;
             shape.translate(middle, middle);
             shape.scale(scale, scale);
             shape.translate(-35, -35);
-            if (card.teamFinished()) {
-                shape.setColor(GOLD);
-                shape.fillRoundRect(25, 22, 20, 15, 4, 4);
-                shape.drawRoundRect(19, 23, 10, 12, 6, 6);
-                shape.drawRoundRect(41, 23, 10, 12, 6, 6);
-                shape.fillRect(33, 36, 4, 9);
-                shape.fillRoundRect(27, 45, 16, 4, 2, 2);
-            } else {
-                shape.setColor(accent);
-                shape.fillPolygon(new int[]{35, 43, 35, 27}, new int[]{24, 35, 46, 35}, 4);
-            }
+            shape.setColor(GOLD);
+            shape.fillRoundRect(25, 22, 20, 15, 4, 4);
+            shape.drawRoundRect(19, 23, 10, 12, 6, 6);
+            shape.drawRoundRect(41, 23, 10, 12, 6, 6);
+            shape.fillRect(33, 36, 4, 9);
+            shape.fillRoundRect(27, 45, 16, 4, 2, 2);
         } finally {
             shape.dispose();
         }

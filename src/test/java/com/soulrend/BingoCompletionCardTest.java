@@ -105,6 +105,11 @@ public class BingoCompletionCardTest {
         assertEquals(94, top + bottom, 1);
     }
 
+    @Test public void everyEventTypeHasItsPicture() {
+        for (var type : com.soulrend.overhaul.EventType.values())
+            assertNotNull(type.wire, getClass().getResource("/com/soulrend/events/" + type.wire + ".png"));
+    }
+
     @Test public void manyTilesStayASmallCard() {
         var g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
         try {

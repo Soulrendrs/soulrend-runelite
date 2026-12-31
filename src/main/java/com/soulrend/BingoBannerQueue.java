@@ -1,5 +1,6 @@
 package com.soulrend;
 
+import com.soulrend.overhaul.EventType;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -48,6 +49,8 @@ final class BingoBannerQueue {
         final String iconPath, skill;
         /** What an unlock card is about: UnlockedTile.SECRET, FINAL, MISSION or 0. Set before offering. */
         int stage;
+        /** Whose picture the card shows when it has none of its own; null is the Soulrend mask. */
+        EventType about = EventType.CLASSIC_BINGO;
         /** The small line above the heading. */
         String source = "Soulrend Bingo";
         /** Something is wrong: a red card without the festive rays. */

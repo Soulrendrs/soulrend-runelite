@@ -12,6 +12,7 @@ final class KillReceipt {
 			most == null || most.gp <= 0 ? "Nothing was used up"
 				: "Most expensive: " + most.name + (most.quantity > 1 ? " x " + number(most.quantity) : "") + ", " + gp(most.gp),
 			false, onShown, most == null ? 0 : most.item, null, null);
+		card.about = com.soulrend.overhaul.EventType.LOWER_THE_BETTER;
 		card.source = "Lower the Better";
 		card.heading = kill.leader >= 0 && kill.gp < kill.leader ? "Cheapest kill of the event!"
 			: kill.best < 0 ? "Your first kill!" : "New personal best!";
