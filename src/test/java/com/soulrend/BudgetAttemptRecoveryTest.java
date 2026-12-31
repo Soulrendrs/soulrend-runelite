@@ -18,12 +18,14 @@ import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuAction;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.PlayerComposition;
 import net.runelite.api.Skill;
 import net.runelite.api.WorldType;
 import net.runelite.api.WorldView;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InventoryID;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -113,13 +115,14 @@ public class BudgetAttemptRecoveryTest {
     private final List<NPC> npcs = new ArrayList<>();
     private int tick = 100;
     private Integer bag = 385;
+    private int x = 3000;
     private int amount = 1, hitpoints = 99, strength = 99;
     private String itemName = "Shark";
     private JsonObject begun, killed;
     private final List<JsonObject> frames = new ArrayList<>();
     private boolean geared, freeWorld, recording = true, website = true;
     private final PlayerComposition outfit = fake(PlayerComposition.class, Map.of("getEquipmentId", () -> geared ? 4151 : -1));
-    private final Player me = fake(Player.class, Map.of("getPlayerComposition", () -> outfit));
+    private final Player me = fake(Player.class, Map.of("getPlayerComposition", () -> outfit, "getWorldLocation", () -> new WorldPoint(x, 3200, 0)));
     private final ItemContainer inventory = fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(bag, amount)}));
     private final Client client = fake(Client.class, Map.of(
         "getLocalPlayer", () -> me, "getTickCount", () -> tick,
@@ -416,6 +419,56 @@ public class BudgetAttemptRecoveryTest {
         actions.clear();
         wait(300);
         assertTrue("switched off sends nothing", actions.isEmpty());
+    }
+
+    @Test
+    public void teleportingEndsItAtOnceAndNothingElseThatMovesThePlayerDoes() {
+        ready();
+        NPC cow = cow();
+        npcs.add(cow);
+        hit(cow);
+        wait(2);
+        x += 12; // A push or a shortcut.
+        wait(4);
+        for (int i = 0; i < 40; i++) { // Running into a new area.
+            x += 2;
+            wait(1);
+        }
+        assertTrue(controller.active());
+        x += 6400; // The boss takes the player along.
+        wait(4);
+        assertTrue(controller.active());
+        npcs.clear();
+        x += 500; // Not there for longer than a moment.
+        wait(1);
+        x -= 500;
+        wait(4);
+        assertTrue(controller.active());
+        controller.clicked(MenuAction.GAME_OBJECT_FIRST_OPTION, "Climb-down", new WorldPoint(x + 1, 3200, 0));
+        controller.clicked(MenuAction.CC_OP, "Eat", new WorldPoint(0, 0, 0)); // On the way to the ladder.
+        x += 6400;
+        wait(4);
+        assertTrue(controller.active());
+        actions.clear();
+        npcs.add(cow); // Still in view at the moment itself.
+        x += 300;
+        wait(1);
+        npcs.clear();
+        wait(2);
+        assertFalse(controller.active());
+        assertTrue("" + actions, actions.contains("abort teleport"));
+        assertEquals("You teleported away, so this attempt is over.", controller.status());
+        // A portal, and a ladder the player walked away from again.
+        for (var click : List.of(MenuAction.GAME_OBJECT_FIRST_OPTION, MenuAction.WALK)) {
+            wait(8);
+            hit(cow());
+            wait(2);
+            controller.clicked(MenuAction.GAME_OBJECT_SECOND_OPTION, "Climb-up", new WorldPoint(x, 3200, 0));
+            controller.clicked(click, "Teleport", new WorldPoint(x, 3200, 0));
+            x += 300;
+            wait(3);
+            assertFalse(controller.active());
+        }
     }
 
     @Test

@@ -23,8 +23,10 @@ import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.Hitsplat;
 import net.runelite.api.HitsplatID;
+import net.runelite.api.MenuAction;
 import net.runelite.api.NPC;
 import net.runelite.api.WorldType;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.VarbitID;
 
 /**
@@ -41,6 +43,7 @@ final class BudgetPilotController {
         BANK("bank", "You opened the bank, so this attempt is over."),
         LOGOUT("logout", "You logged out, so that attempt is over."),
         HOP("hop", "You switched worlds, so that attempt is over."),
+        TELEPORT("teleport", "You teleported away, so this attempt is over."),
         LEFT("left", "You were away from the boss for a minute, so this attempt is over."),
         NO_KILL_COUNT("no_kill_count", "The game showed no kill count, so this kill doesn't count."),
         SWITCHED_OFF("switched_off", "Recording was switched off, so that attempt is over."),
@@ -153,6 +156,7 @@ final class BudgetPilotController {
     private final Map<NPC, int[]> damage = new WeakHashMap<>();
     /** What was eaten, drunk and picked up again. */
     private final BudgetSupplies supplies = new BudgetSupplies();
+    private final TeleportWatch teleports = new TeleportWatch();
     /** A monster's full health by NPC ID, or null when it isn't known. */
     private volatile IntFunction<Integer> fullHealth = id -> null;
     private NPC dying;
@@ -471,6 +475,7 @@ final class BudgetPilotController {
         lead.clear();
         film = null;
         run = current;
+        teleports.reset();
         current.contactAt = gameTick;
         status = addition = "";
         changes++;
@@ -624,6 +629,9 @@ final class BudgetPilotController {
             }
             charges.sort(Comparator.comparingLong((Charge charge) -> charge.gp).reversed());
             current.charges = charges;
+        } else if (teleported(client, current)) {
+            end(current, End.TELEPORT, null);
+            return;
         } else if (gameTick - current.contactAt > AWAY) {
             end(current, End.LEFT, null);
             return;
@@ -632,6 +640,15 @@ final class BudgetPilotController {
             return;
         }
         pump(current);
+    }
+
+    private boolean teleported(Client client, Run current) {
+        var me = client.getLocalPlayer();
+        var view = client.getTopLevelWorldView();
+        if (me == null || view == null || me.getWorldLocation() == null) return false;
+        boolean withBoss = false;
+        for (NPC npc : view.npcs()) withBoss |= npc != null && current.hit.contains(npc);
+        return teleports.away(me.getWorldLocation(), withBoss);
     }
 
     /** The next boss can be hit while this kill is still being sent. */
@@ -659,6 +676,9 @@ final class BudgetPilotController {
 
     /** Game thread: the player clicked an option of an item in the bag. */
     synchronized void itemClicked(String option, int item) { supplies.clicked(option, item); }
+
+    /** Game thread: any click in the game, to tell a ladder from a teleport. */
+    synchronized void clicked(MenuAction action, String option, WorldPoint where) { teleports.clicked(action, option, where); }
 
     /** Game thread: something of the player's own is no longer on the ground. */
     synchronized void ownItemLeftGround(int item, int quantity) { supplies.leftGround(item, quantity); }
