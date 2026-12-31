@@ -16,6 +16,8 @@ public class BudgetPilotRouteTest {
             assertFalse(path, allowed(site + path + "?character=test", "POST"));
             assertFalse(path, allowed("https://example.com" + path, "POST"));
         }
+        assertTrue(allowed(site + pilots + "12/capture?filming=1", "POST"));
+        assertFalse(allowed(site + pilots + "discover?filming=1", "POST"));
         assertTrue(allowed(site + hunts + "current?character=test&known=a", "GET"));
         assertFalse(allowed(site + hunts + "current?position=1", "GET"));
         assertFalse(allowed(site + pilots + "0/capture", "POST"));

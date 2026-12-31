@@ -165,14 +165,15 @@ final class BudgetPilotTransport {
         return request("append", Map.of("attempt_id", attemptId, "frames", frames));
     }
 
-    JsonObject kill(int attemptId, int finalSequence, int npcId, int killTick, int killCount, int others, int earlier) throws IOException {
+    /** @param filmed a film of this fight follows if the website wants it, so its page can say so */
+    JsonObject kill(int attemptId, int finalSequence, int npcId, int killTick, int killCount, int others, int earlier, boolean filmed) throws IOException {
         if (attemptId <= 0 || finalSequence <= 0 || npcId <= 0 || killTick < 0 || killCount <= 0)
             throw new IllegalArgumentException("Invalid kill evidence");
         Map<String, Object> fields = new LinkedHashMap<>(Map.of("attempt_id", attemptId, "final_sequence", finalSequence,
             "npc_id", npcId, "kill_tick", killTick, "kill_count", killCount));
         if (detailed && others > 0) fields.put("others_damage", others);
         if (detailed && earlier > 0) fields.put("earlier_damage", earlier);
-        return request("kill", fields);
+        return request("kill", fields, false, filmed);
     }
 
     /**
@@ -210,11 +211,15 @@ final class BudgetPilotTransport {
     }
 
     private JsonObject request(String action, Map<String, Object> fields, boolean closing) throws IOException {
+        return request(action, fields, closing, false);
+    }
+
+    private JsonObject request(String action, Map<String, Object> fields, boolean closing, boolean filmed) throws IOException {
         if (closing ? !canClose() : !sameIdentity()) throw new IOException("Capture identity changed");
         Map<String, Object> payload = new LinkedHashMap<>(fields);
         payload.put("action", action);
         payload.put("character", character);
-        var url = BingoApiClient.site() + "/api/runelite/v1/lower-the-better/pilots/" + route;
+        var url = BingoApiClient.site() + "/api/runelite/v1/lower-the-better/pilots/" + route + (filmed ? "?filming=1" : "");
         var request = BingoApiClient.plainRequest(url)
             .header("Authorization", "Bearer " + token)
             .post(RequestBody.create(BingoApiClient.JSON, api.gson.toJson(payload)));
