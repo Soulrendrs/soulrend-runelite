@@ -443,9 +443,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         if (budget.buyIn != null && !budget.buyIn.isBlank()) content.add(visuals.body("Buy-in: " + budget.buyIn));
         content.add(Box.createVerticalStrut(8));
         if (budget.used == null) return;
-        content.add(visuals.heading("Your attempts"));
-        if (budget.attempts.isEmpty()) content.add(visuals.body("None yet. Your cheapest kill counts."));
-        for (var attempt : budget.attempts) {
+        content.add(visuals.heading("Your best attempts"));
+        if (budget.best.isEmpty()) content.add(visuals.body("None yet. Your cheapest kill counts."));
+        for (var attempt : budget.best) {
             boolean verified = "verified".equals(attempt.verification);
             String state = "invalid".equals(attempt.status) ? "Didn't count"
                 : "capturing".equals(attempt.status) ? "Recording"

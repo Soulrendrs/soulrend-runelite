@@ -128,9 +128,10 @@ public class BudgetAttemptRecoveryTest {
     private final PlayerComposition outfit = fake(PlayerComposition.class, Map.of("getEquipmentId", () -> geared ? 4151 : -1));
     private final Player me = fake(Player.class, Map.of("getPlayerComposition", () -> outfit, "getWorldLocation", () -> new WorldPoint(x, 3200, 0)));
     private final ItemContainer inventory = fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(bag, amount)}));
+    private int stamina, immune, energy = 5000;
     private int evidence = 2, runes, ammo;
     private final Client client = fake(Client.class, more(Map.of(
-        "getLocalPlayer", () -> me, "getTickCount", () -> tick, "getVarpValue", (Answer) args -> (int) args[0] == VarPlayerID.DROPCANNON ? cannon
+        "getLocalPlayer", () -> me, "getTickCount", () -> tick, "getVarpValue", (Answer) args -> (int) args[0] == VarPlayerID.POISON ? immune : (int) args[0] == VarPlayerID.DROPCANNON ? cannon
             : (int) args[0] == VarPlayerID.DIZANAS_QUIVER_TEMP_AMMO ? 11212 : (int) args[0] == VarPlayerID.DIZANAS_QUIVER_TEMP_AMMO_AMOUNT ? ammo : 0,
         // The worn container is null, as it is for someone who has worn nothing since logging in.
         "getItemContainer", (Answer) args -> (int) args[0] == InventoryID.INV && bag != null ? inventory : null,
@@ -140,7 +141,8 @@ public class BudgetAttemptRecoveryTest {
         "getItemDefinition", () -> fake(ItemComposition.class, Map.of("getName", () -> itemName, "getNote", () -> -1, "isMembers", () -> true)),
         "getTopLevelWorldView", () -> fake(WorldView.class, Map.of("npcs", () -> fake(IndexedObjectSet.class, Map.of("iterator", npcs::iterator))))),
         "getEnum", () -> fake(EnumComposition.class, Map.of("getIntValue", (Answer) args -> (int) args[0] == 9 ? 560 : -1)),
-        "getVarbitValue", (Answer) args -> (int) args[0] == VarbitID.RUNE_POUCH_TYPE_2 ? 9 : (int) args[0] == VarbitID.RUNE_POUCH_QUANTITY_2 ? runes : 0));
+        "getVarbitValue", (Answer) args -> (int) args[0] == VarbitID.RUNE_POUCH_TYPE_2 ? 9 : (int) args[0] == VarbitID.RUNE_POUCH_QUANTITY_2 ? runes
+            : (int) args[0] == VarbitID.STAMINA_DURATION ? stamina : 0, "getEnergy", () -> energy));
     private final List<String> moments = new ArrayList<>();
     private BudgetPilotController.KillResult kill;
     private String told;
@@ -152,10 +154,12 @@ public class BudgetAttemptRecoveryTest {
         @Override default Object get() { return to(new Object[0]); }
     }
 
-    private static Map<String, Supplier<Object>> more(Map<String, Supplier<Object>> answers, String one, Supplier<Object> first, String two, Answer second) {
+    private static Map<String, Supplier<Object>> more(Map<String, Supplier<Object>> answers, String one, Supplier<Object> first, String two, Answer second,
+            String three, Supplier<Object> third) {
         Map<String, Supplier<Object>> all = new HashMap<>(answers);
         all.put(one, first);
         all.put(two, second);
+        all.put(three, third);
         return all;
     }
 
@@ -391,6 +395,49 @@ public class BudgetAttemptRecoveryTest {
         var own = new ArrayList<String>();
         for (var frame : frames) if (frame.has("own")) own.add(frame.get("own").toString());
         assertEquals(List.of("{\"6\":1}"), own);
+    }
+
+    @Test
+    public void aDrinkThatRaisesNothingCountsWhileItWorks() {
+        itemName = "Stamina potion(4)";
+        amount = 20;
+        ready();
+        controller.itemClicked("Drink", bag);
+        amount--;
+        stamina = 200;
+        wait(1);
+        assertEquals("19 potions and a dose", 19 * 800 + 200, controller.setupGp());
+        wait(10);
+        fight();
+        assertEquals("[[385,1,false]]", begun.get("prepot").toString().replaceAll(",[0-9]+,", ",1,"));
+        fight(); // It still works: the next kill has it too.
+        assertEquals(1, begun.getAsJsonArray("prepot").size());
+        stamina = 0;
+        wait(1);
+        fight();
+        assertFalse(begun.has("prepot"));
+        controller.itemClicked("Drink", bag); // Immune to venom for longer than five minutes.
+        amount--;
+        immune = -40;
+        wait(1);
+        wait(700);
+        fight();
+        assertEquals(1, begun.getAsJsonArray("prepot").size());
+        controller.itemClicked("Drink", bag); // A new dose takes over from the old one.
+        amount--;
+        immune = -50;
+        wait(10);
+        fight();
+        assertEquals(1, begun.getAsJsonArray("prepot").size());
+        immune = 0;
+        itemName = "Purple sweets"; // Food, but not only for healing.
+        wait(510);
+        controller.itemClicked("Eat", bag);
+        amount--;
+        energy += 1000;
+        wait(10);
+        fight();
+        assertTrue(begun.getAsJsonArray("prepot").get(0).getAsJsonArray().get(2).getAsBoolean());
     }
 
     @Test
