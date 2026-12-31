@@ -34,15 +34,15 @@ final class BingoCompletionCard {
     private static final int PLATE = 72, PLATE_AT = 11, TEXT_X = 95, TEXT_WIDTH = WIDTH - TEXT_X - 14, NAME_LINES = 2, PICTURE = 34, BADGE = 20;
     private static final long FADE_MS = 250, POP_MS = 380, SHINE_FROM = 300, SHINE_MS = 650, BURST_MS = 1100;
     static final int EVIDENCE_STRIP_HEIGHT = 64;
-    private static final Color GOLD = new Color(0xf0ca79);
+    static final Color GOLD = new Color(0xf0ca79);
     private static final Color PURPLE = new Color(0xb59af4);
     private static final Color BLUE = new Color(0x92c5f5);
-    private static final Color MINT = new Color(0xa0e7bc);
-    private static final Color PARCHMENT = new Color(0xfff7e9);
+    static final Color MINT = new Color(0xa0e7bc);
+    static final Color PARCHMENT = new Color(0xfff7e9);
     private static final Color LAVENDER = new Color(0xd7caeb);
-    private static final Color RED = new Color(0xff8f86);
+    static final Color RED = new Color(0xff8f86);
     private static final Color TRACK = new Color(0x43354f);
-    private static final Color EVIDENCE = new Color(0xb6aebf);
+    static final Color EVIDENCE = new Color(0xb6aebf);
 
     private static final Map<String, Icon> EVENT_PICTURES = new ConcurrentHashMap<>();
     private static final Map<Icon, Rectangle> VISIBLE = new WeakHashMap<>();
@@ -231,7 +231,7 @@ final class BingoCompletionCard {
 
     private static float clamp(float value) { return Math.max(0f, Math.min(1f, value)); }
 
-    private static Color fade(Color color, int alpha) { return new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha); }
+    static Color fade(Color color, int alpha) { return new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha); }
 
     /** The picture jumps in a little too large and settles. */
     private static double pop(long elapsed) {
@@ -379,7 +379,7 @@ final class BingoCompletionCard {
         }
     }
 
-    private static void draw(Graphics2D g, String value, Font font, int x, int y, Color color) {
+    static void draw(Graphics2D g, String value, Font font, int x, int y, Color color) {
         if (value.isEmpty()) return;
         g.setFont(font);
         int baseline = y + g.getFontMetrics().getAscent();
@@ -437,7 +437,7 @@ final class BingoCompletionCard {
     }
 
     /** The picture in the middle of a square: as large as fits in whole pixels, so game sprites stay sharp. */
-    private static void drawPicture(Graphics2D g, Icon icon, int x, int y, int size, double grow) {
+    static void drawPicture(Graphics2D g, Icon icon, int x, int y, int size, double grow) {
         int width = icon.getIconWidth(), height = icon.getIconHeight();
         if (width <= 0 || height <= 0) return;
         var part = visible(icon);
