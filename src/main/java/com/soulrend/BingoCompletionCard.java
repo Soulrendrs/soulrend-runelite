@@ -21,8 +21,8 @@ final class BingoCompletionCard {
     static final int WIDTH = 320;
     /** Cards with more text or a row of pictures grow. */
     static final int HEIGHT = 96;
-    static final int MAX_PICTURES = 6;
-    private static final int PLATE = 72, PLATE_AT = 11, TEXT_X = 95, TEXT_WIDTH = WIDTH - TEXT_X - 14, PICTURE = 34;
+    static final int MAX_PICTURES = 60;
+    private static final int PLATE = 72, PLATE_AT = 11, TEXT_X = 95, TEXT_WIDTH = WIDTH - TEXT_X - 14, NAME_LINES = 5;
     private static final long FADE_MS = 250, POP_MS = 380, SHINE_FROM = 300, SHINE_MS = 650, BURST_MS = 1100;
     static final int EVIDENCE_STRIP_HEIGHT = 64;
     private static final Color GOLD = new Color(0xf0ca79);
@@ -42,7 +42,7 @@ final class BingoCompletionCard {
     }
 
     static String heading(BingoBannerQueue.Card card) {
-        return card.heading != null ? card.heading : card.teamFinished() ? "BINGOOOOO!" : card.unlocked() ? unlockHeading(card.stage)
+        return card.heading != null ? card.heading : card.teamFinished() ? "BINGOOOOO!" : card.unlocked() ? unlockHeading(card.stage, card.names.size() > 1)
             : card.started() ? "The event has started!" : card.ended() ? "The bingo has ended"
             : card.evidence ? "Evidence captured" : who(card) + (card.completed ? " finished it!" : card.self ? " got closer!" : " made progress!");
     }
@@ -51,12 +51,12 @@ final class BingoCompletionCard {
         return card.self ? "You" : card.contributor == null || card.contributor.isBlank() ? "Your team" : card.contributor;
     }
 
-    private static String unlockHeading(int stage) {
+    private static String unlockHeading(int stage, boolean several) {
         switch (stage) {
-            case BingoApiClient.UnlockedTile.SECRET: return "Secret tile unlocked!";
+            case BingoApiClient.UnlockedTile.SECRET: return several ? "Secret tiles unlocked!" : "Secret tile unlocked!";
             case BingoApiClient.UnlockedTile.FINAL: return "Final tile unlocked!";
-            case BingoApiClient.UnlockedTile.MISSION: return "New mission!";
-            default: return "New tile unlocked!";
+            case BingoApiClient.UnlockedTile.MISSION: return several ? "New missions!" : "New mission!";
+            default: return several ? "New tiles unlocked!" : "New tile unlocked!";
         }
     }
 
@@ -116,15 +116,32 @@ final class BingoCompletionCard {
             at.y += 27;
         }
         at.add(g, card.detail, small, LAVENDER, 3);
+        at.add(g, fitNames(g, card.names, small), small, LAVENDER, NAME_LINES);
         at.add(g, card.note, small, LAVENDER, 2);
         if (card.evidence) at.add(g, card.team, small, LAVENDER, 1);
         if (!card.pictures.isEmpty()) {
             at.picturesY = at.y + 1;
-            at.y += PICTURE + 2;
+            int rows = (Math.min(MAX_PICTURES, card.pictures.size()) + perRow(card) - 1) / perRow(card);
+            at.y += rows * (pictureSize(card) + 1) + 1;
         }
         at.height = Math.max(HEIGHT, at.y + 10);
         return at;
     }
+
+    /** "Whip, Bow +3 more": the last names go when they need too many lines. */
+    private static String fitNames(Graphics2D g, List<String> names, Font wanted) {
+        String text = "";
+        for (int shown = names.size(); shown > 0; shown--) {
+            text = String.join(", ", names.subList(0, shown)) + (shown < names.size() ? " +" + (names.size() - shown) + " more" : "");
+            if (BingoClogBannerOverlay.wrap(text, g.getFontMetrics(Ui.fit(wanted, text)), TEXT_WIDTH, Integer.MAX_VALUE).size() <= NAME_LINES) break;
+        }
+        return text;
+    }
+
+    /** Up to twelve pictures at their own size; a whole board gets small ones. */
+    private static int pictureSize(BingoBannerQueue.Card card) { return card.pictures.size() <= 12 ? 34 : 20; }
+
+    private static int perRow(BingoBannerQueue.Card card) { return card.pictures.size() <= 12 ? 6 : 10; }
 
     /** "1 / 1" says nothing that the heading doesn't. */
     private static boolean showsBar(BingoBannerQueue.Card card) { return card.hasProgress() && card.target > 1; }
@@ -244,19 +261,28 @@ final class BingoCompletionCard {
         g.fillRoundRect(TEXT_X, y, filled, 8, 8, 8);
     }
 
-    private static void paintPictures(Graphics2D g, BingoBannerQueue.Card card, int y) {
+    private static void paintPictures(Graphics2D g, BingoBannerQueue.Card card, int top) {
         int count = card.pictures.size(), shown = count > MAX_PICTURES ? MAX_PICTURES - 1 : count;
-        for (int i = 0; i < shown; i++) {
-            int x = TEXT_X + i * (PICTURE + 1);
+        int size = pictureSize(card), perRow = perRow(card);
+        for (int i = 0; i < Math.min(count, shown + 1); i++) {
+            int x = TEXT_X + i % perRow * (size + 1), y = top + i / perRow * (size + 1);
+            if (i == shown) {
+                draw(g, "+" + (count - shown), FontManager.getRunescapeSmallFont(), x + 1, y + 4, PARCHMENT);
+                break;
+            }
             g.setColor(new Color(0x1c, 0x14, 0x26, 200));
-            g.fillRoundRect(x, y, PICTURE - 1, PICTURE - 1, 7, 7);
+            g.fillRoundRect(x, y, size - 1, size - 1, 6, 6);
             g.setColor(new Color(0x564462));
-            g.drawRoundRect(x, y, PICTURE - 1, PICTURE - 1, 7, 7);
+            g.drawRoundRect(x, y, size - 1, size - 1, 6, 6);
             var icon = card.pictures.get(i).icon;
-            if (icon != null) drawPicture(g, icon, x + 1, y + 1, PICTURE - 3, 1);
+            if (icon != null) {
+                drawPicture(g, icon, x + 1, y + 1, size - 3, 1);
+                continue;
+            }
+            int cx = x + size / 2, cy = y + size / 2, half = size / 5;
+            g.setColor(accent(card));
+            g.fillPolygon(new int[]{cx, cx + half, cx, cx - half}, new int[]{cy - half, cy, cy + half, cy}, 4);
         }
-        if (shown < count) draw(g, "+" + (count - shown), FontManager.getRunescapeBoldFont(),
-            TEXT_X + shown * (PICTURE + 1) + 6, y + 10, PARCHMENT);
     }
 
     private static void draw(Graphics2D g, String value, Font font, int x, int y, Color color) {

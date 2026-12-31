@@ -452,18 +452,49 @@ final class BingoCompletionMonitor {
         }
     }
 
+    /** "25 pts, +5 for the first team" */
+    static String missionTerms(BingoApiClient.ObjectiveTiming timing) {
+        if (timing == null) return "";
+        var terms = new ArrayList<String>();
+        if (timing.points > 0) terms.add(timing.points + (timing.points == 1 ? " pt" : " pts"));
+        if (timing.exclusive) terms.add("first team only");
+        else if (timing.first_bonus > 0) terms.add("+" + timing.first_bonus + " for the first team");
+        return String.join(", ", terms);
+    }
+
+    /** "Ends in 2d 4h", or null when it stays open or that can't be read. */
+    static String missionEnd(BingoApiClient.ObjectiveTiming timing, long now) {
+        if (timing == null || timing.expires_at == null) return null;
+        try {
+            long minutes = (java.time.OffsetDateTime.parse(timing.expires_at).toInstant().toEpochMilli() - now) / 60_000;
+            return minutes <= 0 ? null : "Ends in " + (minutes >= 1440 ? minutes / 1440 + "d " + minutes % 1440 / 60 + "h"
+                : minutes >= 60 ? minutes / 60 + "h " + minutes % 60 + "m" : minutes + "m");
+        } catch (java.time.format.DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
     private void showUnlockGroup(EventSummary event, List<UnlockedTile> unlocked, int stage) {
         var first = unlocked.get(0);
         var cue = unlockCue(stage);
         var names = new ArrayList<String>();
         for (var tile : unlocked) names.add(tile.name);
-        String detail = unlocked.size() == 1 ? "Now open on your board"
-            : "And " + String.join(", ", names.subList(1, names.size()));
+        boolean several = unlocked.size() > 1;
+        String kind = stage == UnlockedTile.SECRET ? " secret tiles" : stage == UnlockedTile.MISSION ? " missions" : " tiles";
+        String terms = stage == UnlockedTile.MISSION && !several ? missionTerms(first.timing) : "";
         var card = new BingoBannerQueue.Card(event.id + ":unlock:" + first.id,
-            first.name, event.team, detail, false,
+            several ? unlocked.size() + kind : first.name, event.team,
+            several ? "" : terms.isEmpty() ? "Now open on your board" : terms, false,
             () -> { if (cue != null) plugin.bannerSound.playBingoCue(cue); },
             first.item_id, first.icon_path, first.skill);
         card.stage = stage;
+        if (stage == UnlockedTile.MISSION && !several) card.note = missionEnd(first.timing, System.currentTimeMillis());
+        if (several) {
+            card.names = names;
+            var pictures = new ArrayList<BingoBannerQueue.Picture>();
+            for (var tile : unlocked) pictures.add(new BingoBannerQueue.Picture(tile.item_id, tile.icon_path, tile.skill));
+            card.pictures = pictures;
+        }
         plugin.clogBanner.bingoCards.offer(card);
         plugin.sendChatMessage(ChatPalette.Tone.DONE, unlockWords(stage) + String.join(", ", names));
     }
@@ -507,28 +538,28 @@ final class BingoCompletionMonitor {
     }
 
     /** What the team found for this tile; nothing when the tile's name already says it. Client thread. */
-    private String itemNames(List<Integer> items, String tile) {
-        if (items == null) return "";
+    private List<String> itemNames(List<Integer> items, String tile) {
+        if (items == null) return List.of();
         var names = new java.util.LinkedHashSet<String>();
         for (var id : items) {
             var item = id == null || id <= 0 ? null : plugin.itemManager.getItemComposition(id);
             if (item != null && item.getName() != null && !"null".equals(item.getName())) names.add(item.getName());
         }
-        String all = String.join(", ", names);
-        return all.equalsIgnoreCase(tile) ? "" : all;
+        return names.size() == 1 && names.iterator().next().equalsIgnoreCase(tile) ? List.of() : new ArrayList<>(names);
     }
 
     private void show(EventSummary event, ConfirmedTile tile) {
         if (!permits(tile.self)) return;
         var picture = picture(event.id, tile.id, tile.item_id, tile.icon_path, tile.skill);
         var card = new BingoBannerQueue.Card(event.id + ":" + tile.id, tile.name, event.team,
-            itemNames(tile.items, tile.name), true, () -> {
+            "", true, () -> {
                 plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.COMPLETION);
                 celebrate(CelebrationOverlay.TILE, tile.self);
             },
             picture.itemId, picture.iconPath, picture.skill, false, tile.self, tile.value, tile.target,
             0, tile.contributor, tile.scope, tile.unit);
         card.pictures = pictures(tile.items);
+        card.names = itemNames(tile.items, tile.name);
         plugin.clogBanner.bingoCards.offer(card);
         plugin.sendChatMessage(ChatPalette.Tone.DONE, "Tile complete: " + tile.name
             + (tile.contributor == null || tile.contributor.isBlank() ? "" : " · " + tile.contributor));
@@ -542,10 +573,11 @@ final class BingoCompletionMonitor {
         var cue = tile.self ? BannerSoundService.BingoCue.SELF_PROGRESS
             : BannerSoundService.BingoCue.TEAM_PROGRESS;
         var card = new BingoBannerQueue.Card(event.id + ":" + tile.id,
-            tile.name, event.team, itemNames(tile.items, tile.name), false,
+            tile.name, event.team, "", false,
             () -> plugin.bannerSound.playBingoCue(cue), picture.itemId, picture.iconPath, picture.skill,
             false, tile.self, tile.value, tile.target, tile.quantity, tile.contributor, tile.scope, tile.unit);
         card.pictures = pictures(tile.items);
+        card.names = itemNames(tile.items, tile.name);
         if (cue.wanted(plugin.config)) card.chat = "Progress on " + tile.name + ": " + progress
             + (tile.contributor == null || tile.contributor.isBlank() ? "" : " · " + tile.contributor);
         plugin.clogBanner.bingoCards.offer(card);

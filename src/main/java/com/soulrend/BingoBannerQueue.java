@@ -45,6 +45,8 @@ final class BingoBannerQueue {
         String note;
         /** Said in the chatbox together with the sound, or null when the news was already said. */
         String chat;
+        /** Names of what the card is about, when there are several: as many as fit, then "+N more". */
+        List<String> names = List.of();
         /** Items that counted, or the tiles of a finished board. */
         List<Picture> pictures = List.of();
         volatile Icon icon;
@@ -97,7 +99,7 @@ final class BingoBannerQueue {
         boolean ended() { return key.endsWith(":ended"); }
         /** News about the board itself, not progress on one tile. */
         boolean milestone() { return heading != null || unlocked() || started() || ended(); }
-        long holdMs() { return teamFinished() || heading != null ? 7000 : completed || milestone() ? COMPLETION_MS : PROGRESS_MS; }
+        long holdMs() { return names.size() > 3 ? 8000 : teamFinished() || heading != null ? 7000 : completed || milestone() ? COMPLETION_MS : PROGRESS_MS; }
     }
 
     private final Deque<Card> waiting = new ArrayDeque<>();

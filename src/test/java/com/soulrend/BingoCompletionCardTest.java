@@ -62,6 +62,38 @@ public class BingoCompletionCardTest {
         }
     }
 
+    @Test public void aMissionSaysWhatItIsWorthAndWhenItEnds() {
+        var timing = new BingoApiClient.ObjectiveTiming();
+        assertEquals("", BingoCompletionMonitor.missionTerms(null));
+        assertNull(BingoCompletionMonitor.missionEnd(timing, 0));
+        timing.points = 25;
+        timing.first_bonus = 5;
+        timing.expires_at = "1970-01-03T04:00:00+00:00";
+        assertEquals("25 pts, +5 for the first team", BingoCompletionMonitor.missionTerms(timing));
+        assertEquals("Ends in 2d 4h", BingoCompletionMonitor.missionEnd(timing, 0));
+        timing.exclusive = true;
+        timing.expires_at = "1970-01-01T00:59:30+00:00";
+        assertEquals("25 pts, first team only", BingoCompletionMonitor.missionTerms(timing));
+        assertEquals("Ends in 59m", BingoCompletionMonitor.missionEnd(timing, 0));
+        timing.expires_at = "soon";
+        assertNull(BingoCompletionMonitor.missionEnd(timing, 0));
+    }
+
+    @Test public void manyTilesStillFitTheScreen() {
+        var g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+        try {
+            var card = new BingoBannerQueue.Card("1:unlock:2", "64 secret tiles", "Team", "", false, () -> {}, 0, null, null);
+            card.stage = BingoApiClient.UnlockedTile.SECRET;
+            card.names = java.util.Collections.nCopies(64, "A tile with quite a long name");
+            card.pictures = BingoCompletionMonitor.pictures(java.util.Collections.nCopies(64, 1));
+            assertEquals("Secret tiles unlocked!", BingoCompletionCard.heading(card));
+            assertTrue(BingoCompletionCard.height(g, card) < 280);
+            assertEquals(8000L, card.holdMs());
+        } finally {
+            g.dispose();
+        }
+    }
+
     @Test public void milestonesHaveTheirOwnHeadingsAndDurations() {
         var finish = new BingoBannerQueue.Card("1:team-finished", "Event", "Team",
             "All objectives confirmed", true, () -> {}, 0, null, null);
