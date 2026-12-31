@@ -139,7 +139,7 @@ public class SoulrendPlugin extends Plugin {
 	final BingoStartReminder bingoStartReminder = new BingoStartReminder();
 	final EventStartAnnouncer eventStarts = new EventStartAnnouncer(this);
 	final AutomaticEvidence automaticEvidence = new AutomaticEvidence(this);
-	final ProofKillcams proofKillcams = new ProofKillcams(automaticEvidence::sendKillcam, this::submit);
+	final ProofKillcams proofKillcams = new ProofKillcams(automaticEvidence::sendKillcam, this::submit, () -> config.killcamMouse());
 	private boolean filmProofs; // Checked once per game tick.
 	final NpcKillEvidenceSignals npcKillEvidenceSignals = new NpcKillEvidenceSignals();
 	final NpcItemEvidenceSignals npcItemEvidenceSignals = new NpcItemEvidenceSignals();
@@ -443,7 +443,7 @@ public class SoulrendPlugin extends Plugin {
 	volatile boolean identityStamped;
 	protected void startUp() {
 		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor(),
-			() -> config.recordAttempts(), () -> config.attemptKillcams());
+			() -> config.recordAttempts(), () -> config.attemptKillcams(), () -> config.killcamMouse());
 		budgetPilot.healthFrom(npcManager::getHealth);
 		budgetPilot.listen(new BudgetPilotController.Listener() {
 			@Override public void started() {
@@ -1629,6 +1629,8 @@ public class SoulrendPlugin extends Plugin {
 		var opt = event.getMenuOption();
 		var target = event.getMenuTarget();
 		var pilot = budgetPilot;
+		if (pilot != null) pilot.filmClick(client, event.getMenuAction());
+		proofKillcams.clicked(client, event.getMenuAction());
 		// The bag beside an open bank is another widget, and drinking works there too.
 		if (pilot != null) {
 			pilot.itemClicked(opt, event.isItemOp() || event.getWidget() == null ? event.getItemId() : event.getWidget().getItemId());

@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.Hitsplat;
+import net.runelite.api.MenuAction;
 import net.runelite.api.NPC;
 
 /**
@@ -34,7 +36,8 @@ final class ProofKillcams {
 
     /** One fight. Several proofs can come from it, and each can count in several bingos. */
     private static final class Fight {
-        final KillcamRecorder film = new KillcamRecorder(ProofKillcams::fightsBack, true);
+        final KillcamRecorder film;
+        Fight(BooleanSupplier mouse) { film = new KillcamRecorder(ProofKillcams::fightsBack, true, mouse); }
         final Set<String> captures = new HashSet<>();
         int diedAt = -1;
         KillcamClip clip;
@@ -54,6 +57,7 @@ final class ProofKillcams {
 
     private final Website website;
     private final Executor executor;
+    private final BooleanSupplier mouse;
     private Fight running, last;
     private final List<Fight> ending = new ArrayList<>();
     private final Map<String, Fight> byCapture = new LinkedHashMap<>();
@@ -61,7 +65,10 @@ final class ProofKillcams {
     private String early;
     private int earlyAt, onAt, retryAt;
 
-    ProofKillcams(Website website, Executor executor) {
+    ProofKillcams(Website website, Executor executor) { this(website, executor, () -> true); }
+
+    ProofKillcams(Website website, Executor executor, BooleanSupplier mouse) {
+        this.mouse = mouse;
         this.website = website;
         this.executor = executor;
     }
@@ -84,7 +91,7 @@ final class ProofKillcams {
                 running = null;
                 retryAt = cycle + PAUSE;
             }
-            if (running == null && cycle >= retryAt) running = new Fight();
+            if (running == null && cycle >= retryAt) running = new Fight(mouse);
         } else if (cycle - onAt > PAUSE) running = null;
         if (running != null) running.film.clientTick(client);
         for (Fight fight : List.copyOf(ending)) {
@@ -97,6 +104,11 @@ final class ProofKillcams {
     synchronized void gameTick(Client client) {
         if (running != null) running.film.gameTick(client);
         for (Fight fight : ending) fight.film.gameTick(client);
+    }
+
+    synchronized void clicked(Client client, MenuAction action) {
+        if (running != null) running.film.clicked(client, action);
+        for (Fight fight : ending) fight.film.clicked(client, action);
     }
 
     synchronized void hit(Actor actor, Hitsplat splat, int cycle) {

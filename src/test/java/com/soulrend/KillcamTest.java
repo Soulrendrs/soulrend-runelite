@@ -51,7 +51,7 @@ public class KillcamTest {
     private int cycle = 5000, tick = 10;
     private Actor myTarget, bossTarget;
     private int myAnimation = -1;
-    private boolean modelsBroken;
+    private boolean modelsBroken, screenBroken;
     private boolean textured;
     private short prayer = -1;
     private final List<GraphicsObject> effects = new ArrayList<>();
@@ -140,6 +140,7 @@ public class KillcamTest {
         answers.put("getTickCount", () -> tick);
         answers.put("getProjectiles", () -> fake(net.runelite.api.Deque.class, Map.of("iterator", shots::iterator)));
         answers.put("getTextureProvider", () -> textures);
+        answers.put("getScale", () -> { if (screenBroken) throw new IllegalStateException("No camera"); return 512; });
         answers.put("getItemContainer", () -> fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(385, 1)})));
         return fake(Client.class, answers);
     }
@@ -312,6 +313,24 @@ public class KillcamTest {
         JsonObject plain = header(clip.encode(new Gson(), false));
         assertFalse(plain.getAsJsonArray("actors").get(1).getAsJsonObject().has("over"));
         assertFalse(plain.has("pictures") || plain.has("painted"));
+    }
+
+    @Test
+    public void theCameraIsFilmedAndTroubleWithTheScreenLeavesTheFight() throws Exception {
+        for (boolean broken : new boolean[]{false, true}) {
+            cycle = 5000;
+            screenBroken = broken;
+            var recorder = new KillcamRecorder(new int[]{BOSS});
+            npcs.clear();
+            npcs.add(boss);
+            myTarget = boss;
+            film(recorder, 40);
+            recorder.clicked(client, net.runelite.api.MenuAction.CC_OP);
+            recorder.died(boss, cycle);
+            JsonObject film = header(recorder.take().encode(new Gson()));
+            assertEquals(!broken, film.has("screen"));
+            assertEquals(List.of("player", "boss"), kinds(film));
+        }
     }
 
     @Test

@@ -88,6 +88,25 @@ final class KillcamClip {
         }
     }
 
+    /** What the side panel looked like: which tab, how big, its pictures and its words, by their place in it. */
+    static final class Page {
+        final int tab, width, height;
+        /** The game's number of a picture, or -1 and lower for an item slot; then x, y, width and height. */
+        final List<Integer> pictures;
+        /** x, y, width, height, colour, text. */
+        final List<Object> words;
+
+        Page(int tab, int width, int height, List<Integer> pictures, List<Object> words) {
+            this.tab = tab;
+            this.width = width;
+            this.height = height;
+            this.pictures = List.copyOf(pictures);
+            this.words = List.copyOf(words);
+        }
+
+        List<Object> row() { return List.of(tab, width, height, pictures, words); }
+    }
+
     /** Rows of numbers that start with a time; a row equal to the last one is not kept. */
     static final class Track {
         final int width;
@@ -141,6 +160,19 @@ final class KillcamClip {
     final List<int[]> hits = new ArrayList<>();
     /** time, hitpoints, full hitpoints, prayer, full prayer, special attack, overhead icon. */
     final Track you = new Track(7);
+    static final int MAX_PAGES = 400;
+    /** What the player saw and did, see KillcamScreen. time, x, height, y, yaw, pitch, zoom of their camera. */
+    final Track camera = new Track(7);
+    /** time, width, height of the part of the screen with the fight. */
+    final Track window = new Track(3);
+    /** time, the page of the side panel or -1 when it is closed. */
+    final Track panel = new Track(2);
+    /** time, where, x, y. */
+    final Track mouse = new Track(4);
+    /** time, where, x, y, 0 for walking and 1 for anything else. */
+    final List<int[]> clicks = new ArrayList<>();
+    private final List<List<Object>> pages = new ArrayList<>();
+    private final Map<List<Object>, Integer> pageIds = new HashMap<>();
     /** Pose, x, height, y, orientation of each piece of the scene that does not move. */
     final List<int[]> scene = new ArrayList<>();
     private final List<Object[]> worn = new ArrayList<>(), bag = new ArrayList<>(), prayers = new ArrayList<>();
@@ -179,6 +211,33 @@ final class KillcamClip {
         return poses.size() - 1;
     }
 
+    /** The number of this page. The same one is stored once; when there is no room left, the last one stays. */
+    int page(Page page) {
+        List<Object> row = page.row();
+        Integer known = pageIds.get(row);
+        if (known != null) return known;
+        if (pages.size() >= MAX_PAGES) return pages.size() - 1;
+        pages.add(row);
+        pageIds.put(row, pages.size() - 1);
+        return pages.size() - 1;
+    }
+
+    /** Leaves out what the player saw and did; the fight itself stays. */
+    void blind() { camera.used = 0; }
+
+    private Map<String, Object> screen(int start) {
+        Map<String, Object> screen = new HashMap<>();
+        screen.put("camera", camera.from(start));
+        screen.put("window", window.from(start));
+        screen.put("panel", panel.from(start));
+        screen.put("pages", pages);
+        screen.put("mouse", mouse.used == 0 ? new int[0] : mouse.from(start));
+        List<int[]> kept = new ArrayList<>();
+        for (int[] click : clicks) if (click[0] >= start) kept.add(new int[]{click[0] - start, click[1], click[2], click[3], click[4]});
+        screen.put("clicks", kept);
+        return screen;
+    }
+
     void worn(int time, List<Integer> items) { change(worn, time, items); }
     void bag(int time, List<Integer> items) { change(bag, time, items); }
     void prayers(int time, List<String> names) { change(prayers, time, names); }
@@ -200,7 +259,7 @@ final class KillcamClip {
 
     byte[] encode(com.google.gson.Gson gson) throws IOException { return encode(gson, true); }
 
-    /** Without the extras (textures and the prayers above monsters) it is a film that every website version knows. */
+    /** Without the extras (textures, the prayers above monsters, the player's screen) it is a film that every website version knows. */
     byte[] encode(com.google.gson.Gson gson, boolean extras) throws IOException {
         int start = Math.max(from, end - MAX_CYCLES);
         // Actors that were gone before the kept part begins have no place in it.
@@ -250,6 +309,7 @@ final class KillcamClip {
             header.put("pictures", pictures.stream().map(picture -> new int[]{picture.size, picture.slideX, picture.slideY})
                 .collect(java.util.stream.Collectors.toList()));
             header.put("painted", painted);
+            if (camera.used > 0 && window.used > 0 && panel.used > 0) header.put("screen", screen(start));
         }
         byte[] json = gson.toJson(header).getBytes(StandardCharsets.UTF_8);
 
