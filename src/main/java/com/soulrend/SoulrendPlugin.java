@@ -1806,7 +1806,7 @@ public class SoulrendPlugin extends Plugin {
 			cfgSet("companionMotion", com.soulrend.overhaul.visual.VisualMotion.Profile.PERFORMANCE.name());
 		var gone = new ArrayList<>(List.of("attemptKillcams", "proofKillcams", "saveUncertainEvidence", "submitInferredDuplicates",
 			"selfTileBanner", "teamCompletionBanner", "bingoUnlockPopups", "fireworks", "bingoPopupAnimations", "showCheers",
-			"killReceipt", "bannerSound", "companionReducedMotion", "quietFights", "lineCompleteSound"));
+			"killReceipt", "bannerSound", "companionReducedMotion", "quietFights", "lineCompleteSound", "evidenceCaptureBanner"));
 		gone.addAll(big);
 		gone.addAll(small);
 		for (String key : gone) if (cfgGet(key) != null) configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, key);

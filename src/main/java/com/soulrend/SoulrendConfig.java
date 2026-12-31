@@ -78,17 +78,13 @@ public interface SoulrendConfig extends Config {
 		description = "Shows what your team finished while you were away, and \"gz\" above your character when a teammate congratulates you.")
 	default boolean welcomeBack() { return true; }
 
-	@ConfigItem(keyName = "evidenceCaptureBanner", name = "When a screenshot is taken", section = popupSection, position = 5,
-		description = "Shows a popup when a bingo screenshot is taken. It says nothing about approval.")
-	default boolean evidenceCaptureBanner() { return false; }
-
-	@ConfigItem(keyName = "popupEffects", name = "Animations", section = popupSection, position = 6,
+	@ConfigItem(keyName = "popupEffects", name = "Animations", section = popupSection, position = 5,
 		description = "Whether popups move, and fireworks around your character for a finished tile or board. Only you see them.")
 	default PopupEffects popupEffects() { return PopupEffects.FIREWORKS; }
 
 	@Range(min = 75, max = 150)
 	@Units(Units.PERCENT)
-	@ConfigItem(keyName = "bingoPopupScale", name = "Popup size", section = popupSection, position = 7,
+	@ConfigItem(keyName = "bingoPopupScale", name = "Popup size", section = popupSection, position = 6,
 		description = "Size of the popups, from 75% to 150%.")
 	default int bingoPopupScale() { return 100; }
 

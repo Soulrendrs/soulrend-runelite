@@ -14,7 +14,6 @@ public class EvidenceCaptureCardTest {
             proof.tileId = 2;
             proof.amount = 1;
             var card = EvidenceCaptureCard.forProof(proof);
-            assertTrue(card.evidence);
             assertFalse(card.completed);
             assertEquals("1:2", card.key);
             assertEquals("Awaiting server confirmation", card.detail);
@@ -144,18 +143,5 @@ public class EvidenceCaptureCardTest {
         sprite.setRGB(12, 12, 0);
         assertEquals(0xffffffff, ((BufferedImage) icon.getImage()).getRGB(12, 12));
         assertEquals(0, ((BufferedImage) icon.getImage()).getRGB(0, 0));
-    }
-
-    @Test public void confirmedPopupImmediatelyReplacesVisibleEvidenceCard() {
-        var queue = new BingoBannerQueue();
-        var proof = new PendingSubmissionStore.PendingSubmission();
-        proof.evidenceKind = "npc_kill";
-        var evidence = EvidenceCaptureCard.forProof(proof);
-        assertTrue(queue.offer(evidence));
-        assertSame(evidence, queue.current(100));
-        var complete = new BingoBannerQueue.Card(evidence.key, "Goblin", null, "Confirmed",
-            true, () -> {}, 0, null, null);
-        assertTrue(queue.offer(complete));
-        assertSame(complete, queue.current(200));
     }
 }

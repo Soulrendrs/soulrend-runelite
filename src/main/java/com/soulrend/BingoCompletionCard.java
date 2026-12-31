@@ -25,7 +25,7 @@ import javax.swing.ImageIcon;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.util.ImageUtil;
 
-/** Lightweight native-font cards; evidence is never presented as confirmed progress. */
+/** Lightweight native-font cards, and the footer of a bingo screenshot. */
 final class BingoCompletionCard {
     static final int WIDTH = 320;
     /** Cards with more text or a row of pictures grow. */
@@ -50,14 +50,14 @@ final class BingoCompletionCard {
     private BingoCompletionCard() {}
 
     static Color accent(BingoBannerQueue.Card card) {
-        return card.evidence ? EVIDENCE : card.warning ? RED : card.teamFinished() || card.milestone() ? MINT
+        return card.warning ? RED : card.teamFinished() || card.milestone() ? MINT
             : card.completed ? GOLD : card.self ? PURPLE : BLUE;
     }
 
     static String heading(BingoBannerQueue.Card card) {
         return card.heading != null ? card.heading : card.teamFinished() ? "BINGOOOOO!" : card.unlocked() ? unlockHeading(card.stage, card.pictures.size() > 1)
             : card.started() ? "The event has started!" : card.ended() ? "The bingo has ended"
-            : card.evidence ? "Evidence captured" : who(card) + (card.completed ? " finished it!" : card.self ? " got closer!" : " made progress!");
+            : who(card) + (card.completed ? " finished it!" : card.self ? " got closer!" : " made progress!");
     }
 
     private static String who(BingoBannerQueue.Card card) {
@@ -145,7 +145,6 @@ final class BingoCompletionCard {
             }
             at.y += BADGE + 1;
         }
-        if (card.evidence) at.add(g, card.team, small, LAVENDER, 1);
         if (!card.pictures.isEmpty()) {
             at.picturesY = at.y + 1;
             at.y += PICTURE + 2;

@@ -39,7 +39,6 @@ final class BingoBannerQueue {
     static final class Card {
         final String key, objective, team, detail;
         final boolean completed;
-        final boolean evidence;
         final boolean self;
         final Long value, target;
         final long quantity;
@@ -67,27 +66,21 @@ final class BingoBannerQueue {
 
         Card(String key, String objective, String team, String detail, boolean completed,
              Runnable onShown, int itemId, String iconPath, String skill) {
-            this(key, objective, team, detail, completed, onShown, itemId, iconPath, skill, false);
-        }
-
-        Card(String key, String objective, String team, String detail, boolean completed,
-             Runnable onShown, int itemId, String iconPath, String skill, boolean evidence) {
             this(key, objective, team, detail, completed, onShown, itemId, iconPath, skill,
-                evidence, true, null, null, 0, null, null);
+                true, null, null, 0, null, null);
         }
 
         Card(String key, String objective, String team, String detail, boolean completed,
-             Runnable onShown, int itemId, String iconPath, String skill, boolean evidence,
+             Runnable onShown, int itemId, String iconPath, String skill,
              boolean self, Long value, Long target, long quantity, String contributor, String scope) {
             this(key, objective, team, detail, completed, onShown, itemId, iconPath, skill,
-                evidence, self, value, target, quantity, contributor, scope, null);
+                self, value, target, quantity, contributor, scope, null);
         }
 
         Card(String key, String objective, String team, String detail, boolean completed,
-             Runnable onShown, int itemId, String iconPath, String skill, boolean evidence,
+             Runnable onShown, int itemId, String iconPath, String skill,
              boolean self, Long value, Long target, long quantity, String contributor, String scope, String unit) {
             this.unit = unit;
-            this.evidence = evidence;
             this.self = self;
             this.value = value;
             this.target = target;
@@ -109,7 +102,7 @@ final class BingoBannerQueue {
         String source() {
             return about == null ? "Soulrend" : about == EventType.CLASSIC_BINGO ? "Soulrend Bingo" : "Soulrend " + about.label;
         }
-        boolean hasProgress() { return !evidence && value != null && target != null && target > 0; }
+        boolean hasProgress() { return value != null && target != null && target > 0; }
         double fraction() { return hasProgress() ? Math.max(0, Math.min(1, value / (double) target)) : 0; }
         boolean teamFinished() { return key.endsWith(":team-finished"); }
         boolean unlocked() { return key.contains(":unlock:"); }
@@ -127,26 +120,18 @@ final class BingoBannerQueue {
     java.util.function.Consumer<String> chatbox = line -> { };
 
     boolean offer(Card next) {
-        if (waiting.stream().anyMatch(card -> card.key.equals(next.key)
-            && (card.completed || next.evidence && !card.evidence))) return false;
+        if (waiting.stream().anyMatch(card -> card.key.equals(next.key) && card.completed)) return false;
         if (visible != null && visible.key.equals(next.key)) {
-            if (visible.completed || next.evidence && !visible.evidence) return false;
-            if (visible.evidence && !next.evidence || next.completed) {
-                if (next.icon == null && visible.itemId == next.itemId
-                    && java.util.Objects.equals(visible.iconPath, next.iconPath)
-                    && java.util.Objects.equals(visible.skill, next.skill)) next.icon = visible.icon;
-                visible = next;
+            if (visible.completed) return false;
+            if (next.icon == null && visible.itemId == next.itemId
+                && java.util.Objects.equals(visible.iconPath, next.iconPath)
+                && java.util.Objects.equals(visible.skill, next.skill)) next.icon = visible.icon;
+            visible = next;
+            if (next.completed) {
                 started = 0;
                 waiting.removeIf(card -> card.key.equals(next.key));
-                return true;
             }
-            if (!next.completed) {
-                if (next.icon == null && visible.itemId == next.itemId
-                    && java.util.Objects.equals(visible.iconPath, next.iconPath)
-                    && java.util.Objects.equals(visible.skill, next.skill)) next.icon = visible.icon;
-                visible = next;
-                return true;
-            }
+            return true;
         }
         waiting.removeIf(card -> card.key.equals(next.key));
         if (waiting.size() >= MAX_WAITING) {
@@ -186,8 +171,8 @@ final class BingoBannerQueue {
     }
 
     void clearKey(String key) {
-        waiting.removeIf(card -> card.key.equals(key) && !card.evidence);
-        if (visible != null && visible.key.equals(key) && !visible.evidence) {
+        waiting.removeIf(card -> card.key.equals(key));
+        if (visible != null && visible.key.equals(key)) {
             visible = null;
             started = 0;
         }

@@ -51,8 +51,6 @@ The settings are grouped by what they do: screenshots and recording, popups, sou
 
 **Killcams** also cover bingo. This needs **Send bingo screenshots**. With it, a kill or drop that counts also gets a 3D film of your own fight, sent after the screenshot. The screenshot is always sent and stays the proof. The film holds the same things as the Lower the Better killcam above, and whoever may open the screenshot can watch it.
 
-The separate **When a screenshot is taken** popup is off by default and only changes the live notification, not the upload preference. Confirmed objective and team-completion notifications remain independent.
-
 RuneLite shows confirmed completions for your active team boards in the in-game banner. Use **Tile popups** in Soulrend's settings to choose whose tiles you see. The first board read after sign-in establishes a silent baseline. The first-party live connection invalidates the board and triggers an authenticated refresh; polling remains the fallback. Official scoring and moderation remain on the website.
 
 ## Architecture

@@ -90,14 +90,14 @@ public final class PlayerExperienceChecks {
         check(!text(ui.awardsPanel()).contains("Trial participant"), "unverified awards hidden");
         check(text(ui.privacyPanel()).contains("Recording inactive") && text(ui.privacyPanel()).contains("Bingo screenshots: off"), "screenshots off");
         check(!ui.publish(second, a, Screenshots.ON, Capture.CLASSIC_ACTIVE, state(Verification.VERIFIED, Connection.CONNECTED)), "duplicate response rejected");
-        JCheckBox popup = find(ui.settingsPanel(), JCheckBox.class, Preference.CAPTURE_POPUP.label);
+        JCheckBox popup = find(ui.settingsPanel(), JCheckBox.class, Preference.ONE_PANEL.label);
         check(popup != null && popup.isSelected(), "existing preference read");
         popup.doClick(0);
-        check(Boolean.FALSE.equals(store.read(Preference.CAPTURE_POPUP)), "writes existing key");
+        check(Boolean.FALSE.equals(store.read(Preference.ONE_PANEL)), "writes existing key");
         ui.refreshSettings();
-        check(!find(ui.settingsPanel(), JCheckBox.class, Preference.CAPTURE_POPUP.label).isSelected(), "persisted across rebuild");
+        check(!find(ui.settingsPanel(), JCheckBox.class, Preference.ONE_PANEL.label).isSelected(), "persisted across rebuild");
         popup.doClick(0);
-        check(Boolean.FALSE.equals(store.read(Preference.CAPTURE_POPUP)), "detached control ignored");
+        check(Boolean.FALSE.equals(store.read(Preference.ONE_PANEL)), "detached control ignored");
         JComboBox<?> tiles = find(ui.settingsPanel(), JComboBox.class, Preference.TILE_POPUPS.label);
         tiles.setSelectedIndex(1);
         check(store.read(Preference.TILE_POPUPS) == Preference.TILE_POPUPS.choices[1], "dropdown persisted");

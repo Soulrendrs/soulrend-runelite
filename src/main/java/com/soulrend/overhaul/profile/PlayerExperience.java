@@ -30,7 +30,6 @@ public final class PlayerExperience {
     public enum AwardState { LOCKED, EARNED }
     public enum Preference {
         TILE_POPUPS("tilePopups", "Tile popups", com.soulrend.TilePopups.class),
-        CAPTURE_POPUP("evidenceCaptureBanner", "When a screenshot is taken"),
         POPUP_EFFECTS("popupEffects", "Popup animations", com.soulrend.PopupEffects.class),
         POPUP_SIZE("bingoPopupScale", "Popup size (%)", 75, 150),
         SOUNDS("sounds", "Play sounds", com.soulrend.SoundLevel.class),
@@ -266,8 +265,7 @@ public final class PlayerExperience {
         edt();
         if (disposed) return;
         settings.removeAll();
-        heading(settings, "Popups"); controls(Preference.TILE_POPUPS, Preference.CAPTURE_POPUP,
-            Preference.POPUP_EFFECTS, Preference.POPUP_SIZE);
+        heading(settings, "Popups"); controls(Preference.TILE_POPUPS, Preference.POPUP_EFFECTS, Preference.POPUP_SIZE);
         heading(settings, "Sounds"); controls(Preference.SOUNDS, Preference.VOLUME);
         heading(settings, "On your screen"); controls(Preference.ONE_PANEL);
         add(settings, "Bingo screenshots are switched on or off in the plugin settings.");

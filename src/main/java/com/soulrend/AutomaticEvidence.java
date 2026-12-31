@@ -952,10 +952,6 @@ final class AutomaticEvidence {
                         saved = true;
                         plugin.optimistic.queued(proof.runeliteCaptureId, snapshot.session, snapshot.character,
                             proof.eventId, proof.tileId, System.currentTimeMillis());
-                        plugin.clientThread.invokeLater(() -> {
-                            if (sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration) && plugin.config.evidenceCaptureBanner())
-                                plugin.clogBanner.bingoCards.offer(card);
-                        });
                     }
                 }
                 if (saved) flushSoon();
