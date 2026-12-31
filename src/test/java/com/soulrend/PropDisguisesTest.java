@@ -247,25 +247,26 @@ public class PropDisguisesTest {
         assertTrue(reports.isEmpty());
     }
 
-    private static <T> T child(java.awt.Container parent, Class<T> type) {
+    private static void buttons(java.awt.Container parent, Map<String, javax.swing.JButton> found) {
         for (var child : parent.getComponents()) {
-            if (type.isInstance(child)) return type.cast(child);
-            T nested = child instanceof java.awt.Container ? child(((java.awt.Container) child), type) : null;
-            if (nested != null) return nested;
+            if (child instanceof javax.swing.JButton) found.put(child.getAccessibleContext().getAccessibleName(), (javax.swing.JButton) child);
+            else if (child instanceof java.awt.Container) buttons((java.awt.Container) child, found);
         }
-        return null;
     }
 
     @Test public void thePickerShowsAndSendsTheDisguise() throws Exception {
         game.roundChanged(website("hiding", "hider", false, "null", hider(1, "Me", false, false, BARREL)));
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             var panel = (java.awt.Container) game.panel(SidebarLook.VISUALS);
-            var choices = child(panel, javax.swing.JComboBox.class);
-            assertEquals("Barrel", choices.getSelectedItem().toString());
+            var buttons = new HashMap<String, javax.swing.JButton>();
+            buttons(panel, buttons);
+            for (var prop : PropCatalog.ALL) assertNotNull(prop.name, buttons.get(prop.name));
+            assertTrue(buttons.get("Barrel").isSelected());
             assertTrue("showing it sends nothing", reports.isEmpty());
-            choices.setSelectedItem(PropCatalog.find("statue"));
-            for (var part : panel.getComponents())
-                if (part instanceof javax.swing.JButton) ((javax.swing.JButton) part).doClick();
+            buttons.get("Statue").doClick();
+            assertTrue(buttons.get("Statue").isSelected());
+            assertFalse(buttons.get("Barrel").isSelected());
+            buttons.get("Turn a quarter").doClick();
         });
         assertEquals(List.of(Map.of("prop", "statue", "turns", 3), Map.of("prop", "statue", "turns", 0)), reports);
     }

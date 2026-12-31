@@ -3,6 +3,10 @@ package com.soulrend;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import javax.swing.Icon;
+import javax.swing.ImageIcon;
+import net.runelite.client.util.ImageUtil;
 
 /**
  * The fixed props a hider can become. The website sends a key from this list, never a model ID,
@@ -11,6 +15,7 @@ import java.util.Map;
  */
 final class PropCatalog {
 	private static final short[] NONE = {};
+	private static final Map<String, Icon> PICTURES = new ConcurrentHashMap<>();
 
 	static final class Prop {
 		final String key, name, group;
@@ -31,6 +36,11 @@ final class PropCatalog {
 			this.scaleZ = scaleZ;
 			this.ambient = ambient;
 			this.contrast = contrast;
+		}
+
+		/** The website's picture of this prop. */
+		Icon picture() {
+			return PICTURES.computeIfAbsent(key, file -> new ImageIcon(ImageUtil.loadImageResource(PropCatalog.class, "props/" + file + ".png")));
 		}
 
 		@Override public String toString() { return name; }

@@ -59,7 +59,7 @@ conservative list of forbidden references; it is not RuneLite's official checker
 No additional production runtime dependencies are declared in the repository Gradle file;
 Lombok is compile-time, JUnit and jshell are tests. The actual Hub build remains unverified.
 
-**Sounds (2026-12-29):** the earlier recordings were replaced. All 26 bundled sounds (sixteen added 2026-12-30) are original
+**Sounds (2026-12-29):** the earlier recordings were replaced. All 27 bundled sounds (most of them added 2026-12-30, three 2026-12-31) are original
 work, composed by `scripts/make_bingo_sounds.py` without samples or recordings.
 
 ### G: backend and real client verification

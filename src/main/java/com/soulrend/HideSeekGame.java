@@ -24,6 +24,10 @@ final class HideSeekGame implements HuntGame {
 	@Override public String type() { return "hide_seek"; }
 	@Override public void roundChanged(HuntRound next) { round = next; }
 
+	@Override public String tip(boolean hider) {
+		return hider ? "Find a spot and stay there." : "Stand next to a hider, right-click them and choose Found.";
+	}
+
 	@Override public void menuOpened(MenuEntry[] entries) {
 		if (round == null || !round.mayFind()) return;
 		var offered = new java.util.HashSet<Long>();

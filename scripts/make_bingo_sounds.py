@@ -112,6 +112,16 @@ SCORES = {
     "round-start": [("lead", 0, 81, .1, .65), ("lead", .12, 85, .1, .65), ("lead", .24, 88, .6, .65),
         ("lead", .24, 85, .6, .35), ("bass", 0, 45, .2, .4), ("bass", .24, 57, .6, .38)]
         + shimmer(.28, [81, 85, 88, 93], 8),
+    # A drum roll, then a call: everyone hears which side they are on.
+    "new-round": [("bass", t, 45, .08, .4) for t in (0, .1, .2, .3)] + [
+        ("lead", .42, 73, .12, .6), ("lead", .56, 78, .12, .6), ("lead", .7, 81, .45, .65),
+        ("lead", .7, 78, .45, .35), ("bass", .7, 50, .45, .38)] + shimmer(.76, [85, 90, 93], 6),
+    # Quick footsteps running away.
+    "hiding-start": run(0, .09, [81, 76, 83, 78, 85, 80], .05, .6) + [
+        ("lead", .58, 88, .35, .55), ("lead", .58, 80, .35, .35), ("bass", 0, 52, .45, .3), ("bass", .58, 45, .35, .36)],
+    # Two questions and a little light.
+    "hint": [("lead", 0, 78, .1, .55), ("lead", .13, 85, .16, .6), ("lead", .36, 83, .1, .55), ("lead", .49, 90, .4, .6),
+        ("bass", 0, 54, .28, .28), ("bass", .36, 57, .5, .28)] + shimmer(.54, [90, 93, 97], 6),
     "found": [("lead", 0, 85, .06, .6), ("lead", .08, 81, .06, .6), ("lead", .18, 90, .32, .65),
         ("lead", .18, 85, .32, .4), ("bass", .18, 54, .32, .34)],
     # A small tumble down, more cheeky than sad.

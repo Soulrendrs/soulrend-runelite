@@ -14,6 +14,7 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 | Sounds of every event type | `BannerSoundService.BingoCue`, composed by `scripts/make_bingo_sounds.py`. Call `playBingoCue(...)`; it checks the player's switches and volume and plays sounds one after another. Only the round countdown never waits. Every sound comes with a chat line that says what happened: use `SoulrendPlugin.announce(...)`, or `Card.chat` for a popup. One choice for every type (`SoundLevel`): everything, big moments or off. A new cue is a big moment unless `BingoCue.small()` lists it |
 | How fast things update | The live connection (`PushSocket`) tells the plugin within a second or two that something changed. Without it the open sidebar reads the event list every 10 seconds and a board every 15 (`SoulrendSidebarPanel`), and `EventStartAnnouncer` looks again at the exact second an event starts |
 | Popup cards | `BingoBannerQueue` and `BingoCompletionCard`; set `about` (the event type, which gives the top line and a picture), `heading` and `badges` on a card (`KillReceipt` is an example). Cards never wait for a fight to end, and there is none for a finished row or column (owner, 2026-12-31). `names` and `pictures` add several items or tiles: one row of six pictures at most, the last box is "+N" when there are more, and then no names. Tiles unlocked together and the welcome back card never list names. A card without a picture shows the one of its event type (files in `resources/com/soulrend/events/`). `badges` are short facts with a little picture (points, first team, time left, new missions on the welcome back card). A finished board lists no tiles (owner, 2026-12-31) |
+| The small card that stays on screen while playing | `ScreenCard`: a picture, a title, a line and a few rows with a number. `AttemptCard` fills it for Lower the Better and `HuntOverlay` for rounds. The owner wants it short (2026-12-31): one number to look at, no bars or badges |
 | Fireworks and words above the player's own character | `CelebrationOverlay`. It never starts in a fight |
 | Settings | `SoulrendConfig`, grouped by what a setting does (recording, popups, sounds, screen, side panel), never by event type. Let a new type use the settings that are there. When settings become one, `SoulrendPlugin.mergeSettings()` carries over what players chose |
 | Calm, Normal or Party | `PopupMood`: ask it before anything moves or shows small news |
@@ -27,12 +28,17 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 
 `HuntClient` reads the round, sends finds, wrong guesses and state, retries, and picks the game by
 event type. `HuntPanel` (sidebar) and `HuntOverlay` (in game) show the round. None of them knows a game.
-`HuntNews` compares two reads of a round (found, you were found, round over) and `HuntMomentOverlay` shows it
-large, with 3-2-1 before hiding or seeking ends. Both work for every game.
+`HuntNews` tells a player's role once per round and compares two reads of a round (found, new hint, a find
+that staff check, round over). Each piece of news gives its chat line and its popup card. `HuntMomentOverlay` shows only
+the clock large: "Hide!", 3-2-1 and "Go!". All of it works for every game.
+The round is read every 5 seconds while playing, every 10 in the quarter of an hour after a round, else every 30.
 A game implements `HuntGame` and holds only what is special about it:
 
 - `HideSeekGame`: a "Found" option on a hider you stand next to.
-- `PropHuntGame`: draws hiders as objects (`PropDisguises`, `PropCatalog`), turns right-clicks into guesses and shows the prop picker.
+- `PropHuntGame`: draws hiders as objects (`PropDisguises`, `PropCatalog`), turns right-clicks into guesses and shows the prop picker
+  (its pictures in `resources/com/soulrend/props/` are the website's `static/art/props/`).
+
+`tip()` is the one sentence a player gets on how to play their role.
 
 ## Add a type
 

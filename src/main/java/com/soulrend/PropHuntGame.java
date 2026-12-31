@@ -3,11 +3,22 @@ package com.soulrend;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.soulrend.overhaul.visual.VisualComponents;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridLayout;
+import java.awt.RadialGradientPaint;
+import java.awt.RenderingHints;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
-import javax.swing.JComboBox;
+import javax.swing.Box;
+import javax.swing.Icon;
+import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import net.runelite.api.Client;
 import net.runelite.api.MenuEntry;
@@ -84,29 +95,80 @@ final class PropHuntGame implements HuntGame {
 		return null;
 	}
 
+	@Override public String tip(boolean hider) {
+		return hider ? "Pick your disguise in the side panel, then stand still." : "Every right-click on the world is a guess.";
+	}
+
+	@Override public Icon picture(HuntRound round) {
+		PropRound.Disguise now = round.hider() && !round.out() ? own(round) : null;
+		return now == null ? null : now.prop.picture();
+	}
+
 	@Override public JComponent panel(VisualComponents visuals) {
 		PropRound.Disguise now = own(round);
-		var choices = new JComboBox<>(PropCatalog.ALL.toArray(new PropCatalog.Prop[0]));
-		choices.setSelectedItem(now == null ? null : now.prop);
-		choices.getAccessibleContext().setAccessibleName("Your disguise");
-		SoulrendSidebarPanel.styleCombo(choices);
+		PropCatalog.Prop[] chosen = {now == null ? null : now.prop};
 		int[] turns = {now == null ? 0 : now.turns};
-		Runnable choose = () -> {
-			var prop = (PropCatalog.Prop) choices.getSelectedItem();
-			if (prop == null) return;
-			Map<String, Object> state = Map.of("prop", prop.key, "turns", turns[0]);
-			clientThread.accept(() -> reports.setState(state));
-		};
-		choices.addActionListener(event -> choose.run());
 		JPanel rows = visuals.stack();
 		rows.setOpaque(false);
-		rows.add(visuals.heading("Your disguise"));
-		choices.setAlignmentX(JComponent.LEFT_ALIGNMENT);
-		rows.add(choices);
+		JLabel title = visuals.heading("");
+		title.setIconTextGap(8);
+		Runnable show = () -> {
+			title.setText(chosen[0] == null ? "Pick your disguise" : "You are: " + chosen[0].name);
+			title.setIcon(chosen[0] == null ? null : small(chosen[0].picture(), 44));
+		};
+		show.run();
+		rows.add(title);
+		rows.add(Box.createVerticalStrut(6));
+		Runnable send = () -> {
+			if (chosen[0] == null) return;
+			Map<String, Object> state = Map.of("prop", chosen[0].key, "turns", turns[0]);
+			clientThread.accept(() -> reports.setState(state));
+		};
 		rows.add(visuals.wideButton("Turn a quarter", () -> {
 			turns[0] = (turns[0] + 1) % 4;
-			choose.run();
+			send.run();
 		}));
+		rows.add(Box.createVerticalStrut(6));
+		var grid = new JPanel(new GridLayout(0, 4, 3, 3)) {
+			@Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+		};
+		grid.setOpaque(false);
+		grid.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+		var buttons = new HashMap<PropCatalog.Prop, JButton>();
+		for (PropCatalog.Prop prop : PropCatalog.ALL) {
+			JButton button = visuals.iconButton(small(prop.picture(), 30), prop.name, () -> {
+				if (buttons.containsKey(chosen[0])) buttons.get(chosen[0]).setSelected(false);
+				chosen[0] = prop;
+				buttons.get(prop).setSelected(true);
+				show.run();
+				send.run();
+			});
+			button.setMargin(new java.awt.Insets(0, 0, 0, 0));
+			button.setPreferredSize(new Dimension(30, 40));
+			button.setSelected(prop == chosen[0]);
+			buttons.put(prop, button);
+			grid.add(button);
+		}
+		rows.add(grid);
 		return rows;
+	}
+
+	/** A picture at about half its size, so it stays sharp on a scaled screen, with a soft light behind it: some props are as dark as the panel. */
+	private static Icon small(Icon picture, int size) {
+		return new Icon() {
+			@Override public int getIconWidth() { return size; }
+			@Override public int getIconHeight() { return size; }
+			@Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+				var g = (Graphics2D) graphics.create();
+				g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+				g.translate(x, y);
+				g.setPaint(new RadialGradientPaint(size / 2f, size / 2f, size / 2f, new float[]{0, 1},
+					new Color[]{new Color(255, 255, 255, 80), new Color(255, 255, 255, 0)}));
+				g.fillRect(0, 0, size, size);
+				g.scale(size / (double) picture.getIconWidth(), size / (double) picture.getIconHeight());
+				picture.paintIcon(component, g, 0, 0);
+				g.dispose();
+			}
+		};
 	}
 }

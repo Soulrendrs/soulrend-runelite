@@ -1,6 +1,7 @@
 package com.soulrend;
 
 import com.google.gson.Gson;
+import com.soulrend.overhaul.EventType;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,41 +24,124 @@ public class HuntNewsTest {
 			+ "\"players\":[" + String.join(",", list) + "],\"hints\":[]}", 0);
 	}
 
+	private static HuntNews only(HuntRound before, HuntRound now) {
+		var news = HuntNews.between(before, now);
+		assertEquals(1, news.size());
+		return news.get(0);
+	}
+
+	@Test public void everyoneHearsTheirRoleWhenARoundAndTheHidingStart() throws Exception {
+		var setup = round("setup", 1, "1,seeker,false", "2,hider,false");
+		var card = HuntNews.newRound(setup, "Stand next to a hider.", 0).card(EventType.HIDE_SEEK);
+		assertEquals("Round 1!", card.heading);
+		assertEquals("You seek", card.objective);
+		assertTrue("no clock yet", card.badges.isEmpty());
+		var hiding = HuntNews.newRound(round("hiding", 2, "1,seeker,false", "2,hider,false"), "", 0);
+		assertEquals("0:05 to hide", hiding.card(EventType.HIDE_SEEK).badges.get(0).text);
+		assertEquals("Round 1! You hide this time.", hiding.chat());
+		assertEquals("Hide!", only(round("setup", 2, "1,seeker,false", "2,hider,false"),
+			round("hiding", 2, "1,seeker,false", "2,hider,false")).title);
+		assertNull("the clock is no popup", only(setup, round("hiding", 1, "1,seeker,false", "2,hider,false")).card(EventType.HIDE_SEEK));
+	}
+
+	@Test public void popupsSayWhoFoundWhomAndWhatTheRoundWasWorth() throws Exception {
+		var start = round("seeking", 2, "1,seeker,false", "2,hider,false", "3,hider,false");
+		var found = round("seeking", 2, "1,seeker,false", "2,hider,true", "3,hider,false");
+		assertEquals("an older website doesn't say who", "1 hider left", only(start, found).card(EventType.HIDE_SEEK).objective);
+		found.players.get(1).found_by = List.of("P1");
+		var card = only(start, found).card(EventType.HIDE_SEEK);
+		assertEquals("P1", card.objective);
+		assertEquals("found you", card.detail);
+		var over = round("finished", 2, "1,seeker,false", "2,hider,true", "3,hider,false");
+		assertTrue(only(found, over).card(EventType.HIDE_SEEK).badges.isEmpty());
+		over.me.points = 5;
+		over.me.place = 1;
+		assertEquals(List.of("5 points", "Best of this round"), only(found, over).card(EventType.HIDE_SEEK).badges.stream()
+			.map(badge -> badge.text).collect(java.util.stream.Collectors.toList()));
+	}
+
+	@Test public void aNewHintIsToldToWhoSeeks() throws Exception {
+		for (boolean seeks : new boolean[]{true, false}) {
+			var before = round("seeking", 1, "1,seeker,false", "2,hider,false");
+			var after = round("seeking", 1, "1,seeker,false", "2,hider,false");
+			after.me.can_seek = seeks;
+			var hint = new HuntRound.Hint();
+			hint.text = "Near water";
+			hint.about = "P2";
+			after.hints.add(hint);
+			var news = HuntNews.between(before, after);
+			assertEquals(seeks ? 1 : 0, news.size());
+			if (seeks) assertEquals("New hint about P2! Near water.", news.get(0).chat());
+		}
+	}
+
+	@Test public void aFindThatStaffCheckIsNotSilent() throws Exception {
+		var before = round("seeking", 1, "1,seeker,false", "2,hider,false");
+		var sent = round("seeking", 1, "1,seeker,false", "2,hider,false");
+		sent.players.get(1).claim = "pending";
+		assertEquals("Find sent! P2, staff check it first.", only(before, sent).chat());
+		assertTrue(sent.waiting());
+		var refused = round("seeking", 1, "1,seeker,false", "2,hider,false");
+		refused.players.get(1).claim = "rejected";
+		assertEquals(HuntNews.Kind.FIND_REFUSED, only(sent, refused).kind);
+		assertTrue(HuntNews.between(refused, refused).isEmpty());
+	}
+
+	@Test public void theBoxShowsTheRoleTheClockAndWhatNeedsAttention() throws Exception {
+		var g = new BufferedImage(ScreenCard.WIDTH, 200, BufferedImage.TYPE_INT_ARGB).createGraphics();
+		try {
+			var hider = round("seeking", 2, "1,seeker,false", "2,hider,false");
+			assertEquals("You hide", HuntOverlay.role(hider));
+			int height = HuntOverlay.card(hider, null, "", -1, 50).height(g);
+			hider.players.get(1).found = true;
+			assertEquals("You were found", HuntOverlay.role(hider));
+			hider.me.can_seek = true;
+			assertEquals("found hiders can join in", "You seek", HuntOverlay.role(hider));
+			var guesses = HuntOverlay.card(hider, PropCatalog.ALL.get(0).picture(), "Go to world 330", 0, 5);
+			assertTrue("one more row", guesses.height(g) > height);
+			guesses.paint(g);
+		} finally {
+			g.dispose();
+		}
+	}
+
 	@Test public void findsSayWhoAndHowManyAreLeft() throws Exception {
 		var start = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false", "4,hider,false");
 		var one = round("seeking", 1, "1,seeker,false", "2,hider,true", "3,hider,false", "4,hider,false");
 		var two = round("seeking", 1, "1,seeker,false", "2,hider,true", "3,hider,true", "4,hider,false");
-		var news = HuntNews.between(start, one);
+		var news = only(start, one);
 		assertEquals(HuntNews.Kind.FOUND, news.kind);
 		assertEquals("P2, 2 hiders left", news.line);
-		assertEquals(HuntNews.Kind.LAST_HIDER, HuntNews.between(one, two).kind);
-		assertNull(HuntNews.between(two, two));
-		assertNull("a first look is not news", HuntNews.between(null, two));
+		assertEquals(HuntNews.Kind.LAST_HIDER, only(one, two).kind);
+		assertTrue(HuntNews.between(two, two).isEmpty());
+		assertTrue("a first look is not news", HuntNews.between(null, two).isEmpty());
 		var over = round("finished", 1, "1,seeker,false", "2,hider,true", "3,hider,true", "4,hider,false");
-		assertEquals("1 hider was never found", HuntNews.between(two, over).line);
+		assertEquals("1 hider was never found", only(two, over).line);
 	}
 
 	@Test public void theChatboxSaysWhatEachSoundMeans() throws Exception {
 		var start = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false");
 		var one = round("seeking", 1, "1,seeker,false", "2,hider,true", "3,hider,false");
-		assertEquals("Found! P2, 1 hider left. Only the last hider remains.", HuntNews.between(start, one).chat());
+		assertEquals("Found! P2, 1 hider left. Only the last hider remains.", only(start, one).chat());
 		assertEquals("Round over! 1 hider was never found.",
-			HuntNews.between(one, round("finished", 1, "1,seeker,false", "2,hider,true", "3,hider,false")).chat());
+			only(one, round("finished", 1, "1,seeker,false", "2,hider,true", "3,hider,false")).chat());
 		assertEquals("The round has started. Find them all.",
-			HuntNews.between(round("hiding", 1, "1,seeker,false", "2,hider,false", "3,hider,false"), start).chat());
-		assertEquals("Wrong guess, that wasn't a hider.", HuntNews.wrongGuess(start).chat());
+			only(round("hiding", 1, "1,seeker,false", "2,hider,false", "3,hider,false"), start).chat());
+		assertEquals("Wrong guess, that wasn't a hider. 2 guesses left.", HuntNews.wrongGuess(start, 2).chat());
+		assertEquals("Wrong guess, that wasn't a hider. You are out of guesses.", HuntNews.wrongGuess(start, 0).chat());
+		assertEquals("no limit", "Wrong guess, that wasn't a hider.", HuntNews.wrongGuess(start, -1).chat());
 		assertEquals("3 seconds left. Get ready.", new HuntNews(HuntNews.Kind.COUNTDOWN_TICK, 9, "3", "Get ready").chat());
 		assertNull("one line per countdown", new HuntNews(HuntNews.Kind.COUNTDOWN_TICK, 9, "2", "Get ready").chat());
 	}
 
 	@Test public void everyMomentHasItsSound() {
-		for (var kind : HuntNews.Kind.values()) assertNotNull(BannerSoundService.BingoCue.valueOf(kind.name()));
+		for (var kind : HuntNews.Kind.values()) assertNotNull(kind.cue);
 	}
 
 	@Test public void aHiderHearsAboutThemselves() throws Exception {
 		var start = round("seeking", 2, "1,seeker,false", "2,hider,false", "3,hider,false");
 		var found = round("seeking", 2, "1,seeker,false", "2,hider,true", "3,hider,false");
-		assertEquals(HuntNews.Kind.YOU_WERE_FOUND, HuntNews.between(start, found).kind);
+		assertEquals(HuntNews.Kind.YOU_WERE_FOUND, only(start, found).kind);
 	}
 
 	@Test public void countsDownOnceAndStartsOnce() throws Exception {
@@ -69,7 +153,7 @@ public class HuntNewsTest {
 		assertEquals(List.of(tick, tick, tick, HuntNews.Kind.ROUND_START), heard);
 		var seeking = round("seeking", 1, "1,seeker,false", "2,hider,false");
 		seeking.round.seeking_ends_epoch = 9000L;
-		overlay.follow(seeking, HuntNews.between(hiding, seeking), 6100);
+		overlay.follow(seeking, only(hiding, seeking), 6100);
 		assertEquals("the website's answer doesn't start it again", 4, heard.size());
 		var g = new BufferedImage(HuntMomentOverlay.WIDTH, HuntMomentOverlay.HEIGHT, BufferedImage.TYPE_INT_ARGB).createGraphics();
 		HuntMomentOverlay.paint(g, new HuntNews(tick, 9, "3", "Get ready"), 2800);

@@ -388,7 +388,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
                         if (budget != null) renderBudget(content, event, budget,
                             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(ZoneId.systemDefault()));
                         HuntClient hunts = owner.hunts();
-                        if (hunts != null && hunts.plays(type) && event.phase() == EventDescriptor.Phase.ACTIVE) {
+                        if (hunts != null && hunts.plays(type) && event.phase() != EventDescriptor.Phase.COMPLETED && event.phase() != EventDescriptor.Phase.CANCELLED) {
                             if (round == null) round = new HuntPanel(hunts, event.key(), visuals);
                             huntPanel = round;
                             content.add(round);

@@ -959,8 +959,14 @@ public class SoulrendPlugin extends Plugin {
 		hunts = client;
 	}
 
-	/** Every kind of news has the sound of the same name. */
-	private void huntNews(HuntNews news) { announce(BannerSoundService.BingoCue.valueOf(news.kind.name()), news.chat()); }
+	private void huntNews(HuntNews news) {
+		announce(news.kind.cue, news.chat());
+		var round = hunts == null ? null : hunts.round();
+		var card = round == null ? null : news.card(com.soulrend.overhaul.EventType.of(round.event.type));
+		if (card == null) return;
+		clogBanner.bingoCards.clearKey(card.key);
+		clogBanner.bingoCards.offer(card);
+	}
 
 	/** A sound with the chat line that says what it means. Without sound the line still comes; small news has neither. */
 	private void announce(BannerSoundService.BingoCue cue, String line) {

@@ -24,7 +24,8 @@ import okhttp3.RequestBody;
  * through the client thread. No position is ever sent.</p>
  */
 final class HuntClient implements HuntGame.Reports {
-	static final long PLAYING_MS = 5_000, IDLE_MS = 30_000, UNAVAILABLE_MS = 600_000;
+	static final long PLAYING_MS = 5_000, BETWEEN_MS = 10_000, IDLE_MS = 30_000, UNAVAILABLE_MS = 600_000;
+	private static final long JUST_OVER_SECONDS = 900;
 
 	/** The website's answer to one request. */
 	static final class Reply {
@@ -62,11 +63,15 @@ final class HuntClient implements HuntGame.Reports {
 	/** Read by the panel and overlay from other threads. */
 	private volatile HuntRound round;
 	private volatile String place = "", notice = "";
-	private volatile HuntNews news;
+	/** News that is not on screen yet. */
+	private final java.util.Queue<HuntNews> news = new java.util.concurrent.ConcurrentLinkedQueue<>();
+	/** The round and player of the last role that was told, so a login in between doesn't tell it again. */
+	private String told = "";
 
 	// Waiting to be sent. The server accepts every one of these twice without counting it twice.
 	private final Set<Long> finds = new LinkedHashSet<>();
-	private int misses, missesSent;
+	private volatile int misses;
+	private int missesSent;
 	private Map<String, Object> state;
 
 	HuntClient(BingoApiClient api, Executor executor, Consumer<Runnable> clientThread) {
@@ -91,8 +96,14 @@ final class HuntClient implements HuntGame.Reports {
 	String place() { return place; }
 	/** Why the last report was refused, or "". */
 	String notice() { return notice; }
-	/** The last thing that happened in this round, or null. */
-	HuntNews news() { return news; }
+	/** The next thing that happened in this round, each once, or null. */
+	HuntNews nextNews() { return news.poll(); }
+	/** Wrong guesses this player may still make, or -1 without a limit. Counts the ones still being sent. */
+	int guessesLeft() {
+		HuntRound now = round;
+		return now == null || now.me == null || now.me.guesses_left == null ? -1
+			: Math.max(0, now.me.guesses_left - Math.max(0, misses - now.me.wrong_guesses));
+	}
 	HuntGame game() { return round == null ? null : game; }
 
 	// Game events ---------------------------------------------------------------
@@ -128,16 +139,16 @@ final class HuntClient implements HuntGame.Reports {
 	// Reports -------------------------------------------------------------------
 
 	@Override public void reportFind(long hiderId) {
-		if (round == null || !round.mayFind()) return;
+		if (round == null || !round.mayFind() || guessesLeft() == 0) return;
 		notice = "";
 		finds.add(hiderId);
 		work();
 	}
 
 	@Override public void reportMiss() {
-		if (round == null || !round.mayFind()) return;
+		if (round == null || !round.mayFind() || guessesLeft() == 0) return;
 		misses++;
-		news = HuntNews.wrongGuess(round);
+		news.add(HuntNews.wrongGuess(round, guessesLeft()));
 		work();
 	}
 
@@ -224,12 +235,21 @@ final class HuntClient implements HuntGame.Reports {
 			boolean unchanged = next.round == null && round != null && round.token.equals(next.token);
 			if (!unchanged) show(next.round == null ? null : next);
 			soonest = now + PLAYING_MS;
-			nextRead = now + (round == null || round.finished() ? IDLE_MS : PLAYING_MS);
+			nextRead = now + (round == null ? IDLE_MS : !round.finished() ? PLAYING_MS : justOver(now) ? BETWEEN_MS : IDLE_MS);
+			// The clock runs out before the next look: look then, or the old phase stays on screen for seconds.
+			long left = round == null ? 0 : round.secondsLeft(now) * 1000 + 1000;
+			if (left > 1000) nextRead = Math.min(nextRead, now + left);
 		} catch (IOException e) {
 			backoff.onFailure(now);
 			return;
 		}
 		work();
+	}
+
+	/** The next round of an evening starts within minutes, and its time to hide is short. */
+	private boolean justOver(long now) {
+		Long end = round.round.seeking_ends_epoch;
+		return end != null && round.server_time_epoch + (now - round.receivedAt) / 1000 - end < JUST_OVER_SECONDS;
 	}
 
 	private String refusal(String body) {
@@ -251,11 +271,8 @@ final class HuntClient implements HuntGame.Reports {
 			state = null;
 			misses = missesSent = 0;
 			notice = place = "";
-			news = null;
-		} else {
-			HuntNews happened = HuntNews.between(before, next);
-			if (happened != null) news = happened;
-		}
+			news.clear();
+		} else news.addAll(HuntNews.between(before, next));
 		if (next != null && next.me != null) {
 			missesSent = Math.max(missesSent, next.me.wrong_guesses);
 			misses = Math.max(misses, missesSent);
@@ -267,6 +284,11 @@ final class HuntClient implements HuntGame.Reports {
 		game = nextGame;
 		if (oldGame != null && oldGame != nextGame) oldGame.stop();
 		if (nextGame != null) nextGame.roundChanged(next);
+		if (same || next == null || next.me == null || next.finished()) return;
+		String role = next.round.id + ":" + next.me.id;
+		if (role.equals(told)) return;
+		told = role;
+		news.add(HuntNews.newRound(next, nextGame == null ? "" : nextGame.tip(next.hider()), clock.getAsLong()));
 	}
 
 	/** The website, for one signed-in character. Blocking; only the executor calls it. */

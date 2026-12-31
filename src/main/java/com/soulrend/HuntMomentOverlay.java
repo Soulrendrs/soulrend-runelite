@@ -10,7 +10,7 @@ import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayPosition;
 
-/** The big moments of a round: 3-2-1, "Go!", "Found!" and "Round over!". The same for every game. */
+/** The clock of a round in large words: "Hide!", 3-2-1 and "Go!". Hands all other news to the popups. The same for every game. */
 final class HuntMomentOverlay extends Overlay {
 	static final long SHOW_MS = 3000;
 	static final int WIDTH = 300, HEIGHT = 74;
@@ -18,7 +18,7 @@ final class HuntMomentOverlay extends Overlay {
 
 	private final HuntClient hunts;
 	private final Consumer<HuntNews> tell;
-	private HuntNews shown, last;
+	private HuntNews shown;
 	private long shownAt, startedRound, ticking = -1;
 
 	HuntMomentOverlay(HuntClient hunts, Consumer<HuntNews> tell) {
@@ -29,7 +29,8 @@ final class HuntMomentOverlay extends Overlay {
 
 	@Override public Dimension render(Graphics2D g) {
 		long now = System.currentTimeMillis();
-		follow(hunts.round(), hunts.news(), now);
+		follow(hunts.round(), hunts.nextNews(), now);
+		for (HuntNews more = hunts.nextNews(); more != null; more = hunts.nextNews()) follow(hunts.round(), more, now);
 		if (shown == null) return null;
 		if (now - shownAt >= SHOW_MS) {
 			shown = null;
@@ -41,18 +42,14 @@ final class HuntMomentOverlay extends Overlay {
 
 	/** Decides what is on screen. The clock runs here, so 3-2-1 doesn't wait for the website. */
 	HuntNews follow(HuntRound round, HuntNews news, long now) {
-		if (news != null && news != last) {
-			last = news;
-			if (news.kind != HuntNews.Kind.ROUND_START || startedRound != news.round) show(news, now);
-		}
+		if (news != null && (news.kind != HuntNews.Kind.ROUND_START || startedRound != news.round)) show(news, now);
 		long left = round == null || round.me == null ? -1 : round.secondsLeft(now);
 		if (left != ticking) {
 			if (left >= 1 && left <= 3) show(new HuntNews(HuntNews.Kind.COUNTDOWN_TICK, round.round.id, String.valueOf(left),
 				round.seeking() ? "Time is almost up" : round.hider() ? "Stay hidden" : "Get ready"), now);
 			else if (left == 0 && ticking == 1 && round.hiding()) {
 				startedRound = round.round.id;
-				show(new HuntNews(HuntNews.Kind.ROUND_START, round.round.id, "Go!",
-					round.hider() ? "The seekers are coming" : "Find them all"), now);
+				show(HuntNews.started(round), now);
 			}
 			ticking = left;
 		}
@@ -61,7 +58,7 @@ final class HuntMomentOverlay extends Overlay {
 
 	private void show(HuntNews news, long now) {
 		tell.accept(news);
-		if (news.title == null) return;
+		if (!news.words()) return;
 		shown = news;
 		shownAt = now;
 	}
