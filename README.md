@@ -36,7 +36,7 @@ The plugin sends who you found, how many wrong guesses you made and the disguise
 ## On your screen
 
 - **Board on screen**: your team's board, small. Hold Alt to move it or change its size, point at a tile to read it. A finished tile lights up and a finished line flashes.
-- **Glow on needed items**: items an open tile still needs glow on the ground and in your inventory. Never in the Wilderness or on PvP worlds.
+- **Glow on needed items**: items an open tile still needs glow in your inventory, and on the ground while **Send bingo screenshots** is off. When your own kill drops one, a chat line says so. Never in the Wilderness or on PvP worlds.
 - **Quiet during fights**: popups wait until you've been out of combat for 10 seconds, then come together in one card.
 - **Welcome back card**: what teammates finished since you last logged in, and the closest tile.
 - **Kill receipt**: after your first Lower the Better kill and each cheaper one, what it cost, what cost most and the difference with your best.

@@ -1381,6 +1381,7 @@ public class SoulrendPlugin extends Plugin {
 		if (npcItemEvidenceSignals.server(npc, tick)) {
 			automaticEvidence.observeDuplicateSource(event.getComposition().getName());
 			automaticEvidence.drop(event.getItems(), "npc");
+			tellNeeded(event.getItems());
 		}
 		if (npcKillEvidenceSignals.server(npc, tick)) automaticEvidence.npcKill(npc);
 	}
@@ -1390,8 +1391,15 @@ public class SoulrendPlugin extends Plugin {
 		automaticEvidence.observeDuplicateSource(event.getNpc().getName());
 		npcKillEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(),
 			automaticEvidence.deferredNpcKill(event.getNpc().getId()));
-		npcItemEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(),
-			automaticEvidence.deferredNpcDrop(event.getItems()));
+		var evidence = automaticEvidence.deferredNpcDrop(event.getItems());
+		npcItemEvidenceSignals.client(event.getNpc().getId(), client.getTickCount(), () -> {
+			if (evidence != null) evidence.run();
+			tellNeeded(event.getItems());
+		});
+	}
+
+	private void tellNeeded(Collection<ItemStack> loot) {
+		if (neededItems != null) neededItems.looted(loot);
 	}
 
 	@Subscribe
