@@ -964,7 +964,7 @@ final class BudgetPilotController {
             if (over(current)) return;
             int npc = current.tracker.npc(), count = current.tracker.killCount();
             JsonObject response = replayOnceIfLost(() -> current.event.transport.kill(current.attemptId,
-                current.nextSequence, npc, current.killTick, count, current.others, current.earlier));
+                current.nextSequence, npc, current.killTick, count, current.others, current.earlier, current.film != null));
             if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))
                 throw new IllegalStateException("The website did not record the kill");
             String verification = strictString(response, "verification");

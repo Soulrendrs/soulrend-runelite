@@ -102,7 +102,8 @@ public class BingoApiClient {
 			&& Set.of("character", "known").containsAll(url.queryParameterNames());
 		if (path.matches("/api/runelite/v1/(?:lower-the-better/(?:pilots/(?:discover|[1-9][0-9]*/capture)|attempts/[1-9][0-9]*/killcam)"
 			+ "|hunts/rounds/[1-9][0-9]*/(?:find|state|guesses)"
-			+ "|events/[1-9][0-9]*/captures/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/killcam)")) return post && url.query() == null;
+			+ "|events/[1-9][0-9]*/captures/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/killcam)")) return post
+			&& (url.query() == null || path.endsWith("/capture") && "filming=1".equals(url.query()));
 		if (isBingoIconPath(path)) return get && url.query() == null;
 		if (path.equals("/api/runelite/v1/device/start") || path.equals("/api/runelite/v1/device/poll")
 			|| path.equals("/api/runelite/v1/session/revoke") || path.equals("/api/runelite/v1/character/verify")) return post;
@@ -689,7 +690,8 @@ public class BingoApiClient {
         return body.build();
     }
 
-    EvidenceUpload uploadEvidence(PendingSubmissionStore.PendingSubmission proof, String token, byte[] image) throws IOException {
+    /** @param filmed whether a film of the fight is ready or on its way, so the website can say that it follows */
+    EvidenceUpload uploadEvidence(PendingSubmissionStore.PendingSubmission proof, String token, byte[] image, boolean filmed) throws IOException {
         if (proof.manualOnly || proof.tileId <= 0) return new EvidenceUpload(400, null, null, null, null, null, 0);
         boolean batch = "item_pool".equals(proof.evidenceKind) || "loot_value".equals(proof.evidenceKind);
         boolean activity = "activity".equals(proof.evidenceKind);
@@ -705,7 +707,7 @@ public class BingoApiClient {
             ? HttpUrl.parse(authUrl("/api/runelite/v1/events/" + proof.eventId + "/inferred-evidence")).newBuilder()
                 .addQueryParameter("character", proof.capturedRsn).build().toString()
             // The receipt then says whether a film of the fight may follow.
-            : evidenceUrl(proof.eventId, proof.capturedRsn, batch, activity, combat) + "&killcam=1";
+            : evidenceUrl(proof.eventId, proof.capturedRsn, batch, activity, combat) + "&killcam=1" + (filmed ? "&filming=1" : "");
         return execute(httpClient, plainRequest(url)
             .header("Authorization", "Bearer " + token).post(evidenceBody(proof, image)),
             (reply, data) -> {

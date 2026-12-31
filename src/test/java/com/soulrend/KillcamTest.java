@@ -486,6 +486,7 @@ public class KillcamTest {
 
     // An attempt with a killcam -------------------------------------------------------------------------
     private boolean oldWebsite;
+    private String killQuery;
 
     private List<String> attempt(boolean killcam, String wanted) throws Exception {
         String previousSite = BingoApiClient.site();
@@ -510,7 +511,11 @@ public class KillcamTest {
                 if (extras && oldWebsite)
                     return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(400).message("Bad")
                         .body(ResponseBody.create(MediaType.get("application/json"), "{}")).build();
-            } else sent.add(new Gson().fromJson(body.readUtf8(), JsonObject.class).get("action").getAsString());
+            } else {
+                String action = new Gson().fromJson(body.readUtf8(), JsonObject.class).get("action").getAsString();
+                if (action.equals("kill")) killQuery = chain.request().url().query();
+                sent.add(action);
+            }
             String reply = replies.poll();
             return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(reply == null ? 500 : 200).message("OK")
                 .body(ResponseBody.create(MediaType.get("application/json"), reply == null ? "{}" : reply)).build();
@@ -544,6 +549,7 @@ public class KillcamTest {
     @Test
     public void theKillcamFollowsAnAcceptedKillThatTheWebsiteWants() throws Exception {
         assertEquals(List.of("discover", "preview", "activate", "begin", "append", "append", "kill", "killcam", "discover"), attempt(true, ",\"killcam_wanted\":true"));
+        assertEquals("the website can say that a film follows", "filming=1", killQuery);
     }
 
     @Test
@@ -556,6 +562,7 @@ public class KillcamTest {
     @Test
     public void noKillcamWhenNotChosen() throws Exception {
         assertFalse(attempt(false, ",\"killcam_wanted\":true").contains("killcam"));
+        assertNull(killQuery);
     }
 
     @Test
@@ -603,6 +610,8 @@ public class KillcamTest {
         proofs.died(client, boss);
         play(120, true);
         proof("a", "drop", "npc");
+        assertTrue(proofs.filmed("a"));
+        assertFalse(proofs.filmed("other"));
         proofs.accepted(4, "a", "s");
         play(1, true);
         assertTrue("still filming the death", sent.isEmpty());

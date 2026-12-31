@@ -151,6 +151,12 @@ final class ProofKillcams {
         send();
     }
 
+    /** Any thread: whether the fight behind this proof was filmed, or still is. */
+    synchronized boolean filmed(String capture) {
+        Fight fight = byCapture.get(capture);
+        return fight == null ? capture != null && capture.equals(early) : !fight.over || fight.clip != null;
+    }
+
     /** Any thread: the website took this proof and has room for its film. */
     synchronized void accepted(int event, String capture, String session) {
         accepted.add(new Accepted(event, capture, session));
