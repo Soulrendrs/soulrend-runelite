@@ -143,6 +143,7 @@ public class BudgetAttemptRecoveryTest {
         "getVarbitValue", (Answer) args -> (int) args[0] == VarbitID.RUNE_POUCH_TYPE_2 ? 9 : (int) args[0] == VarbitID.RUNE_POUCH_QUANTITY_2 ? runes : 0));
     private final List<String> moments = new ArrayList<>();
     private BudgetPilotController.KillResult kill;
+    private String told;
     private BudgetPilotController controller;
 
     /** An answer that depends on what is asked. */
@@ -181,19 +182,20 @@ public class BudgetAttemptRecoveryTest {
             case "begin": begun = sent; number++; next = 0; return attempt(number, number, 0, "capturing");
             case "append": for (var frame : sent.getAsJsonArray("frames")) { frames.add(frame.getAsJsonObject()); next++; } return attempt(number, number, next, "capturing");
             case "kill": killed = sent; cheapest = Math.min(cheapest, cost); best = ",\"best_gp\":" + cheapest; return attempt(number, number, next, "sealed").replace("}", ",\"verification\":\"pending\",\"scored_gp\":" + cost + "}");
-            case "abort": return "409:{\"error\":\"client_" + sent.get("reason").getAsString() + "\"}";
+            case "abort": refusedItem = sent.has("item") ? sent.get("item").getAsInt() : null; return "409:{\"error\":\"client_" + sent.get("reason").getAsString() + "\"}";
             default: return "{\"ranking_enabled\":false}";
         }
     }
     private int number, next, cost = 800, cheapest = Integer.MAX_VALUE;
     private String best = ",\"best_gp\":900";
+    private Integer refusedItem;
 
     private void ready() {
         live = true;
         controller = new BudgetPilotController(api, Runnable::run, () -> recording, () -> false);
         controller.listen(new BudgetPilotController.Listener() {
             @Override public void started() { moments.add("started"); }
-            @Override public void stopped() { moments.add("stopped"); }
+            @Override public void stopped(String why) { moments.add("stopped"); told = why; }
             @Override public void counted(BudgetPilotController.KillResult result) { moments.add("counted"); kill = result; }
         });
         wait(8);
@@ -483,6 +485,41 @@ public class BudgetAttemptRecoveryTest {
         actions.clear();
         wait(300);
         assertTrue("switched off sends nothing", actions.isEmpty());
+    }
+
+    @Test
+    public void anUntradeableEndsItAtOnceAndSaysWhich() {
+        best = ",\"untradeables\":[6570]";
+        itemName = "Fire cape";
+        ready();
+        String why = "Fire cape is untradeable, and this event doesn't allow that. This attempt is over.";
+        // In the bag from the start: the website hears of the attempt too.
+        bag = 6570;
+        wait(1);
+        assertEquals("no price to show for it", -1, controller.setupGp());
+        NPC cow = cow();
+        hit(cow);
+        assertFalse(controller.active());
+        assertEquals(why, controller.status());
+        assertEquals(why, told);
+        assertTrue("" + actions, actions.contains("begin") && actions.contains("abort untradeable"));
+        assertEquals((Integer) 6570, refusedItem);
+        bag = 385;
+        wait(3);
+        actions.clear();
+        hit(cow);
+        assertFalse("the rest of this fight is not a new attempt", controller.active());
+        assertEquals(why, controller.status());
+        // Picked up or put on halfway.
+        hit(cow());
+        assertTrue(controller.active());
+        wait(2);
+        bag = 6570;
+        wait(1);
+        assertFalse(controller.active());
+        assertEquals(why, controller.status());
+        assertTrue("" + actions, actions.contains("abort untradeable"));
+        assertEquals(List.of("stopped", "started", "stopped"), moments.subList(moments.size() - 3, moments.size()));
     }
 
     @Test

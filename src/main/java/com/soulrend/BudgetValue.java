@@ -4,9 +4,11 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.regex.Matcher;
@@ -39,6 +41,8 @@ final class BudgetValue {
         private final List<Integer> empties;
         /** Whether staff listed the allowed items. Otherwise an item without any price costs nothing. */
         private final boolean allowlist;
+        /** The untradeable items in an event that does not allow them, otherwise empty. */
+        private final Set<Integer> untradeables = new HashSet<>();
         final long best, leader;
 
         Prices(JsonObject payload) {
@@ -70,6 +74,11 @@ final class BudgetValue {
                 for (String id : left.keySet()) leftovers.put(Integer.parseInt(id), ids(left.getAsJsonArray(id)));
             }
             empties = payload.has("empties") ? ids(payload.getAsJsonArray("empties")) : List.of();
+            if (payload.has("untradeables")) {
+                JsonArray banned = payload.getAsJsonArray("untradeables");
+                if (banned.size() > LIMIT) throw new IllegalArgumentException("Invalid catalogue");
+                untradeables.addAll(ids(banned));
+            }
         }
 
         private static List<Integer> ids(JsonArray items) {
@@ -104,6 +113,8 @@ final class BudgetValue {
     int addedItem;
     /** An item staff did not allow, or 0. */
     int refused;
+    /** Whether that is because it is untradeable: then the attempt ends at once. */
+    boolean untradeable;
 
     BudgetValue(Prices prices, IntPredicate free) {
         this.prices = prices;
@@ -131,6 +142,7 @@ final class BudgetValue {
         if (!recording) {
             total = prepot = 0;
             refused = 0;
+            untradeable = false;
             charged.clear();
         }
         if (!recording || previous == null) equipment = inventory = 0;
@@ -140,10 +152,10 @@ final class BudgetValue {
         for (var entry : items.entrySet()) {
             int id = entry.getKey(), quantity = entry.getValue();
             int delta = later ? Math.max(0, quantity - previous.getOrDefault(id, 0) - used.getOrDefault(id, 0) - back.getOrDefault(id, 0)) : quantity;
-            if (delta == 0) continue;
+            if (delta == 0 || banned(id)) continue;
             Long unit = free.test(id) ? Long.valueOf(0) : prices.of(id);
             if (unit == null) {
-                refused = id;
+                if (!untradeable) refused = id;
                 continue;
             }
             long charge = Math.multiplyExact(unit, (long) delta);
@@ -174,10 +186,10 @@ final class BudgetValue {
         for (int i = 0; i < costs.length; i++) {
             var use = uses.get(i);
             Family family = family(use.item, names);
-            if (family == null && !use.raised()) continue;
+            if (family == null && !use.raised() || banned(use.item)) continue;
             Long price = prices.of(use.item);
             if (price == null) {
-                refused = use.item;
+                if (!untradeable) refused = use.item;
                 continue;
             }
             String name = String.valueOf(names.apply(use.item)).toLowerCase(Locale.ROOT);
@@ -187,6 +199,14 @@ final class BudgetValue {
             total = Math.addExact(total, costs[i]);
         }
         return costs;
+    }
+
+    /** Also on a free-to-play world, and before any price is looked at. */
+    private boolean banned(int id) {
+        if (!prices.untradeables.contains(id)) return false;
+        // The first one is the reason that is told.
+        if (!untradeable) refused = id;
+        return untradeable = true;
     }
 
     /** How much of the player's own things, back from the ground, was paid for before and left the bag. */

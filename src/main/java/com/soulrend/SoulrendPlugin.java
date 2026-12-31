@@ -449,8 +449,8 @@ public class SoulrendPlugin extends Plugin {
 			@Override public void started() {
 				announce(BannerSoundService.BingoCue.ATTEMPT_START, "Your attempt has started. Everything you use is counted.");
 			}
-			@Override public void stopped() {
-				announce(BannerSoundService.BingoCue.ATTEMPT_STOPPED, "Your attempt has stopped without a counted kill.");
+			@Override public void stopped(String why) {
+				announce(BannerSoundService.BingoCue.ATTEMPT_STOPPED, why);
 			}
 			@Override public void timeNearlyUp() {
 				announce(BannerSoundService.BingoCue.TIME_NEARLY_UP, "10 minutes left for your Lower the Better attempts.");

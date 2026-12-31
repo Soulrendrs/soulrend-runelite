@@ -109,6 +109,21 @@ public class BudgetValueTest {
         assertEquals(229, cost(Map.of(1000, 1), Map.of(1000, 1, 229, 1)).refused);
     }
 
+    @Test public void untradeablesAreRefusedWhenTheEventDoesNotAllowThem() {
+        String prices = "{\"allowlist\":false,\"prices\":{\"1\":50},\"alch\":{\"5\":60},\"parts\":{\"3\":[[1,1]],\"6\":[[5,1],[1,1]]}";
+        for (boolean banned : new boolean[]{true, false}) {
+            var event = new BudgetValue.Prices(new com.google.gson.Gson().fromJson(prices + (banned ? ",\"untradeables\":[5]}" : "}"), JsonObject.class));
+            // 3 is a charged version of 1; 6 is an ornamented 5. 99 is something nobody has heard of.
+            for (int[] row : new int[][]{{1, 0}, {3, 0}, {99, 0}, {5, 5}, {6, 5}}) {
+                var value = new BudgetValue(event, id -> true); // Also on a free-to-play world.
+                value.update(Map.of(1, 1), Map.of(), true, id -> null);
+                value.update(Map.of(1, 2, row[0] == 1 ? 3 : row[0], 1), Map.of(), true, id -> null);
+                assertEquals(banned ? row[1] : 0, value.refused);
+                assertEquals(banned && row[1] > 0, value.untradeable);
+            }
+        }
+    }
+
     /** Without a staff list every item has a cost: its price, its parts, its high alchemy value, or nothing. */
     @Test public void everyItemHasACost() {
         var prices = new BudgetValue.Prices(new com.google.gson.Gson().fromJson("{\"allowlist\":false,\"prices\":{\"1\":50,\"2\":5,\"7\":900},"
