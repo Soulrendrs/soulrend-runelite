@@ -35,7 +35,7 @@ The plugin sends who you found, how many wrong guesses you made and the disguise
 
 ## On your screen
 
-- **Board on screen**: your team's board, small. Hold Alt to move it or change its size, point at a tile to read it. A finished tile lights up and a finished line flashes.
+- **Board on screen**: your team's board, small. Hold Alt to move it or change its size, point at a tile to read it. A finished tile lights up and a finished line flashes. When the whole board is finished, the secret tiles take its place, and then the final tile. It goes away once your team has finished everything.
 - **Glow on needed items**: items an open tile still needs glow on the ground and in your inventory. Never in the Wilderness or on PvP worlds.
 - **Quiet during fights**: popups wait until you've been out of combat for 10 seconds, then come together in one card.
 - **Welcome back card**: what teammates finished since you last logged in, and the closest tile.

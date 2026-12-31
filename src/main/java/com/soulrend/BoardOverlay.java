@@ -1,5 +1,6 @@
 package com.soulrend;
 
+import com.soulrend.BingoApiClient.UnlockedTile;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
@@ -13,7 +14,10 @@ import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.tooltip.Tooltip;
 import net.runelite.client.ui.overlay.tooltip.TooltipManager;
 
-/** The team's board, small and movable. A finished tile lights up, a finished line flashes gold. */
+/**
+ * The team's board, small and movable. A finished tile lights up, a finished line flashes gold.
+ * When the board is finished, the secret tiles take its place (purple edge) and then the final tile (gold edge).
+ */
 final class BoardOverlay extends Overlay {
 	static final int GAP = 2, PAD = 4, MIN_CELL = 14, MAX_CELL = 56, DEFAULT_CELL = 26;
 	static final long TILE_FLASH_MS = 4000, LINE_FLASH_MS = 5000;
@@ -55,7 +59,7 @@ final class BoardOverlay extends Overlay {
 		var at = getBounds();
 		if (mouse != null && at != null) {
 			int place = placeAt(mouse.getX() - at.x, mouse.getY() - at.y, cell, board);
-			if (place >= 0) tooltips.add(new Tooltip(describe(board.cells[place])));
+			if (place >= 0) tooltips.add(new Tooltip(stageLabel(board.stage) + describe(board.cells[place])));
 		}
 		return size(board, cell);
 	}
@@ -79,6 +83,16 @@ final class BoardOverlay extends Overlay {
 		return column < board.columns && row < board.rows ? row * board.columns + column : -1;
 	}
 
+	static String stageLabel(int stage) {
+		if (stage == UnlockedTile.SECRET) return "<col=b59af4>Secret tile</col></br>";
+		if (stage == UnlockedTile.FINAL) return "<col=f0ca79>Final tile</col></br>";
+		return "";
+	}
+
+	private static Color edge(int stage) {
+		return stage == UnlockedTile.SECRET ? PURPLE : stage == UnlockedTile.FINAL ? GOLD : EDGE;
+	}
+
 	static String describe(TeamScreen.Cell cell) {
 		if (cell == null) return "Not open yet";
 		var tile = cell.tile;
@@ -95,7 +109,7 @@ final class BoardOverlay extends Overlay {
 			var size = size(board, cell);
 			g.setColor(BACK);
 			g.fillRect(0, 0, size.width, size.height);
-			g.setColor(EDGE);
+			g.setColor(edge(board.stage));
 			g.drawRect(0, 0, size.width - 1, size.height - 1);
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 			for (int place = 0; place < board.cells.length; place++) {
