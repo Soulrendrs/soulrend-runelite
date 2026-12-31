@@ -356,7 +356,7 @@ Owner decision: no start button, no questions before an attempt, and its killcam
 Checked against Jagex's third-party client guidelines and RuneLite's rejected features, Plugin Hub review page and template rules. This is our own reading; only the Hub review gives RuneLite's answer.
 
 - **Board on screen, welcome back, Calm / Normal / Party, 3-2-1 and "Found!"**: show the player's own event. Nothing about a fight or an opponent.
-- **Glow on needed items**: like RuneLite's Ground Items and inventory tags. The item ids come from the website's own boards, never typed in by a player. Off in the Wilderness and on PvP worlds, and never on another player's drop.
+- **Glow on needed items**: like RuneLite's Ground Items and inventory tags. The item ids come from the website's own boards, never typed in by a player. Nothing is marked on the ground while **Send bingo screenshots** is on, and the chat line only follows loot from the player's own kills. Off in the Wilderness and on PvP worlds, and never on another player's drop.
 - **Kill receipt**: shown after the website accepted a first or cheaper kill, with only the player's own costs.
 - **Fireworks**: drawn on top, around the player's own character only, never during a fight (within ten seconds of a hit on or by the player, so it says nothing about a boss's phases). No game models or animations change.
 - **Cheers**: sent only by a click, always the word "gz", only to a teammate who finished a tile. The website picks the receiver. Nothing is typed into the game's chat. The click sends the tile id (`POST events/<id>/cheer`); the receiver sees the sender's character name.
