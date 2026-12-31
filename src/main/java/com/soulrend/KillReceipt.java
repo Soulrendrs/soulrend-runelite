@@ -11,7 +11,6 @@ final class KillReceipt {
 	static BingoBannerQueue.Card card(long id, BudgetPilotController.KillResult kill, Runnable onShown) {
 		var card = new BingoBannerQueue.Card("kill:" + id, gp(kill.gp), kill.event, "", false, onShown, 0, bossIcon(kill.boss), null);
 		card.about = EventType.LOWER_THE_BETTER;
-		card.source = "Lower the Better | " + kill.boss;
 		card.heading = kill.leader >= 0 && kill.gp < kill.leader ? "Cheapest kill of the event!"
 			: kill.best < 0 ? "Your first kill!" : "New personal best!";
 		var badges = new ArrayList<BingoBannerQueue.Badge>();

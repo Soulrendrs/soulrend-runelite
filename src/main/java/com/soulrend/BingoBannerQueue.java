@@ -49,10 +49,8 @@ final class BingoBannerQueue {
         final String iconPath, skill;
         /** What an unlock card is about: UnlockedTile.SECRET, FINAL, MISSION or 0. Set before offering. */
         int stage;
-        /** Whose picture the card shows when it has none of its own; null is the Soulrend mask. */
+        /** Named above the heading, and pictured when the card has no picture of its own; null is Soulrend itself. */
         EventType about = EventType.CLASSIC_BINGO;
-        /** The small line above the heading. */
-        String source = "Soulrend Bingo";
         /** Something is wrong: a red card without the festive rays. */
         boolean warning;
         /** Replaces the usual heading, for cards that aren't about one tile. */
@@ -107,6 +105,10 @@ final class BingoBannerQueue {
             this.skill = skill;
         }
 
+        /** The small line above the heading, the same for every card of an event type. */
+        String source() {
+            return about == null ? "Soulrend" : about == EventType.CLASSIC_BINGO ? "Soulrend Bingo" : "Soulrend " + about.label;
+        }
         boolean hasProgress() { return !evidence && value != null && target != null && target > 0; }
         double fraction() { return hasProgress() ? Math.max(0, Math.min(1, value / (double) target)) : 0; }
         boolean teamFinished() { return key.endsWith(":team-finished"); }

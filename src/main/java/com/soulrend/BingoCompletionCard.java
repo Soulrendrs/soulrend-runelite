@@ -115,7 +115,7 @@ final class BingoCompletionCard {
         var small = FontManager.getRunescapeSmallFont();
         var bold = FontManager.getRunescapeBoldFont();
         var at = new Layout();
-        at.add(g, card.source.toUpperCase(Locale.ROOT), small, EVIDENCE, 1);
+        at.add(g, card.source().toUpperCase(Locale.ROOT), small, EVIDENCE, 1);
         at.y += 1;
         at.add(g, heading(card), bold, accent(card), 1);
         at.y += 3;

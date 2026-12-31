@@ -19,7 +19,7 @@ public class KillReceiptTest {
 		var card = card(1_234_567, 1_300_000, 900_000, false);
 		assertEquals("New personal best!", BingoCompletionCard.heading(card));
 		assertEquals("1,234,567 gp", card.objective);
-		assertEquals("Lower the Better | Vorkath", card.source);
+		assertEquals("Soulrend Lower the Better", card.source());
 		assertEquals("", card.detail);
 		assertEquals("65,433 gp cheaper|Staff check", badges(card));
 		var image = new BufferedImage(BingoCompletionCard.WIDTH, 160, BufferedImage.TYPE_INT_ARGB);
