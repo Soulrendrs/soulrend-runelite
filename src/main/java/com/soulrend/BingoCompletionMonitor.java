@@ -336,7 +336,7 @@ final class BingoCompletionMonitor {
             final boolean teamFinished;
             final List<UnlockedTile> unlocked;
             final List<String> cheers;
-            final List<ConfirmedTile> away;
+            final Away away;
             synchronized (this) {
                 if (scope != origin) return;
                 var before = boards.get(event.id);
@@ -347,7 +347,7 @@ final class BingoCompletionMonitor {
                 unlocked = observeUnlocks(event.id, feed);
                 boolean usable = feed != null && feed.participation > 0 && feed.completed != null;
                 cheers = usable ? plugin.teamScreen.update(event.id, event.name, feed.screen, System.currentTimeMillis()) : List.of();
-                away = usable ? sinceLastVisit(event.id, feed, character, active, arrived) : List.of();
+                away = usable ? sinceLastVisit(event.id, feed, character, active, arrived) : new Away(List.of(), List.of());
             }
             if (teamFinished || !cheers.isEmpty() || !away.isEmpty() || !additions.isEmpty() || !progress.isEmpty() || !unlocked.isEmpty()) plugin.clientThread.invokeLater(() -> {
                 if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())) return;
@@ -386,19 +386,33 @@ final class BingoCompletionMonitor {
         }
     }
 
-    /** Keeps what is finished now for the next visit; on arrival also says what teammates finished since the last one. */
-    private List<ConfirmedTile> sinceLastVisit(int event, CompletionFeed feed, String character, Set<Integer> running, boolean arrived) {
+    /** What happened since the last visit. */
+    private static final class Away {
+        final List<ConfirmedTile> finished;
+        final List<UnlockedTile> missions;
+
+        Away(List<ConfirmedTile> finished, List<UnlockedTile> missions) {
+            this.finished = finished;
+            this.missions = missions;
+        }
+
+        boolean isEmpty() { return finished.isEmpty() && missions.isEmpty(); }
+    }
+
+    /** Keeps what is there now for the next visit; on arrival also says what happened since the last one. */
+    private Away sinceLastVisit(int event, CompletionFeed feed, String character, Set<Integer> running, boolean arrived) {
         String key = WelcomeBack.key(character), saved = plugin.cfgGet(key);
-        var news = arrived ? WelcomeBack.news(saved, event, feed.participation, feed.completed) : List.<ConfirmedTile>of();
-        String next = WelcomeBack.remember(saved, running, event, feed.participation, boards.get(event).confirmed);
+        var news = arrived ? new Away(WelcomeBack.news(saved, event, feed.participation, feed.completed),
+            WelcomeBack.missions(saved, event, feed.participation, feed.unlocked, feed.completed)) : new Away(List.of(), List.of());
+        String next = WelcomeBack.remember(saved, running, event, feed.participation, boards.get(event).confirmed, feed.unlocked);
         if (!next.equals(saved)) plugin.cfgSet(key, next);
         return news;
     }
 
-    private void showWelcome(EventSummary event, List<ConfirmedTile> away) {
+    private void showWelcome(EventSummary event, Away away) {
         if (!plugin.config.welcomeBack()) return;
         var cue = BannerSoundService.BingoCue.WELCOME_BACK;
-        var card = WelcomeBack.card(event.id, event.team, away, plugin.teamScreen.board(event.id),
+        var card = WelcomeBack.card(event.id, event.team, away.finished, away.missions, plugin.teamScreen.board(event.id),
             () -> plugin.bannerSound.playBingoCue(cue));
         if (!cue.wanted(plugin.config)) card.chat = null;
         plugin.clogBanner.bingoCards.offer(card);

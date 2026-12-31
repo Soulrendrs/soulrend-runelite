@@ -75,7 +75,7 @@ public interface SoulrendConfig extends Config {
 	default boolean eventStartPopup() { return true; }
 
 	@ConfigItem(keyName = "welcomeBack", name = "Welcome back and gz", section = popupSection, position = 4,
-		description = "Shows what your team finished while you were away, and \"gz\" above your character when a teammate congratulates you.")
+		description = "Shows what your team finished and which missions started while you were away, and \"gz\" above your character when a teammate congratulates you.")
 	default boolean welcomeBack() { return true; }
 
 	@ConfigItem(keyName = "popupEffects", name = "Animations", section = popupSection, position = 5,

@@ -417,7 +417,7 @@ public class BingoApiClient {
         Boolean own_deathless;
     }
     static final class ObjectiveTiming {
-        boolean mission, expired, exclusive;
+        boolean mission, expired, exclusive, submission_closed;
         int points, first_bonus, point_delta;
         Integer step_minutes;
         String expires_at, release_at;

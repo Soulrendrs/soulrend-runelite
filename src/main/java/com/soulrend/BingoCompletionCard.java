@@ -340,7 +340,7 @@ final class BingoCompletionCard {
             }
             var color = badge.kind == BingoBannerQueue.Badge.Kind.POINTS ? GOLD
                 : badge.kind == BingoBannerQueue.Badge.Kind.FIRST_TEAM ? PURPLE
-                : badge.kind == BingoBannerQueue.Badge.Kind.CHEAPER ? MINT
+                : badge.kind == BingoBannerQueue.Badge.Kind.CHEAPER || badge.kind == BingoBannerQueue.Badge.Kind.MISSION ? MINT
                 : badge.kind == BingoBannerQueue.Badge.Kind.TIME ? BLUE : RED;
             g.setColor(new Color(0x14, 0x0e, 0x1c, 220));
             g.fillRoundRect(at.x, at.y, width - 1, BADGE - 1, 10, 10);
@@ -363,6 +363,10 @@ final class BingoCompletionCard {
                 // An arrow down.
                 g.fillRect(x + 4, y, 4, 6);
                 g.fillPolygon(new int[]{x, x + 12, x + 6}, new int[]{y + 5, y + 5, y + 11}, 3);
+            } else if (badge.kind == BingoBannerQueue.Badge.Kind.MISSION) {
+                // A flag.
+                g.fillRect(x + 1, y, 2, 12);
+                g.fillPolygon(new int[]{x + 3, x + 12, x + 3}, new int[]{y, y + 4, y + 8}, 3);
             } else {
                 // A clock.
                 g.drawOval(x, y, 10, 10);
