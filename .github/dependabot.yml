@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Actions are pinned by commit; this proposes the newer releases, one pull request a week.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]

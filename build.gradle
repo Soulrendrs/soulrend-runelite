@@ -13,7 +13,8 @@ repositories {
 // 'latest.release' rather than a pinned number: the dev client has to match the LIVE game revision
 // or it crashes on startup reading enums out of a stale cache ("your client is out of date"), and a
 // pin silently rots the moment Jagex pushes an update. It's also what the plugin hub builds against.
-def runeLiteVersion = 'latest.release'
+// To repeat an earlier check: -PruneLiteVersion=<the version in that run's summary>.
+def runeLiteVersion = providers.gradleProperty('runeLiteVersion').getOrElse('latest.release')
 
 dependencies {
     compileOnly group: 'net.runelite', name: 'client', version: runeLiteVersion
@@ -45,6 +46,23 @@ if (stagingBuild) {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+// What 'latest.release' was this time: every library with its version and checksum, one per line.
+tasks.register('recordDependencies') {
+    def record = layout.buildDirectory.file('dependencies.txt')
+    outputs.file(record)
+    outputs.upToDateWhen { false }
+    doLast {
+        def found = [configurations.compileClasspath, configurations.testRuntimeClasspath].collectMany { it.resolvedConfiguration.resolvedArtifacts }
+        def versions = found.findAll { it.moduleVersion.id.group == 'net.runelite' && it.name in ['client', 'jshell'] }*.moduleVersion*.id*.version.unique()
+        if (versions.size() != 1) throw new GradleException("RuneLite client and jshell must be one version, not ${versions}")
+        record.get().asFile.text = found.collect {
+            def sha256 = java.security.MessageDigest.getInstance('SHA-256').digest(it.file.bytes).encodeHex()
+            "${it.moduleVersion.id} ${it.file.name} sha256:${sha256}"
+        }.unique().sort().join('\n') + '\n'
+        logger.lifecycle("RuneLite ${versions.first()}, ${record.get().asFile.readLines().size()} libraries recorded")
+    }
 }
 
 tasks.register('runClient', JavaExec) {
