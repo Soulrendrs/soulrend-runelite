@@ -52,6 +52,19 @@ public class TeamScreenTest {
 		assertArrayEquals(new long[4], team.board().lineAt);
 	}
 
+	@Test public void aTileWithoutAPictureShowsTheBingoPicture() {
+		var team = new TeamScreen();
+		team.update(7, "Bingo", screen(START), 1000);
+		int cell = 40;
+		var image = new java.awt.image.BufferedImage(100, 100, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		var g = image.createGraphics();
+		BoardOverlay.paint(g, team.board(), cell, 1000, false);
+		g.dispose();
+		var colours = new java.util.HashSet<Integer>();
+		for (int at = 2; at < cell - 2; at++) for (int down = 2; down < cell - 2; down++) colours.add(image.getRGB(BoardOverlay.PAD + at, BoardOverlay.PAD + down));
+		assertTrue("a real picture, not a drawn shape: " + colours.size(), colours.size() > 10);
+	}
+
 	@Test public void aCheerIsShownOnceEvenAfterLoggingInAgain() {
 		var team = new TeamScreen();
 		assertEquals(List.of("Dave"), team.update(7, "Bingo", screen(START), 1));

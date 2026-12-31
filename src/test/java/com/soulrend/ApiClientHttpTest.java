@@ -90,6 +90,21 @@ public class ApiClientHttpTest
     }
 
     @Test
+    public void aPictureTheSiteDoesNotHaveIsNotAskedAgainWithEveryChange() throws InterruptedException {
+        var client = client();
+        code = 404;
+        for (int i = 0; i < 3; i++) {
+            var answered = new java.util.concurrent.CountDownLatch(1);
+            client.objectiveIcon("/runescape-assets/npc-icon/415/", icon -> {
+                assertNull(icon);
+                answered.countDown();
+            });
+            assertTrue(answered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(1, seen.size());
+    }
+
+    @Test
     public void devicePairingUsesOnlyFirstPartyRouteAndNonSecretMetadata() {
         BingoApiClient c = client();
         reply = "{\"device_code\":\"secret\",\"user_code\":\"ABCD-EFGH\"}";
