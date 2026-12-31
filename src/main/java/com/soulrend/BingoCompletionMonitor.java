@@ -63,9 +63,9 @@ final class BingoCompletionMonitor {
     }
 
     boolean enabled() {
-        return plugin.config != null && (plugin.config.selfTileBanner() || plugin.config.teamCompletionBanner()
+        return plugin.config != null && (plugin.config.tilePopups() != TilePopups.OFF
                 || plugin.config.boardOnScreen() || plugin.config.highlightNeededItems()
-                || plugin.config.welcomeBack() || plugin.config.showCheers())
+                || plugin.config.welcomeBack())
             && plugin.apiClient != null && !plugin.apiClient.needsSignIn()
             && !plugin.apiClient.isAccountPaused() && BingoApiClient.knownSite()
             && plugin.loggedIn() && !plugin.statsAreArtificial();
@@ -308,7 +308,7 @@ final class BingoCompletionMonitor {
         if (list.recently_ended == null) return;
         plugin.clientThread.invokeLater(() -> {
             if (!current(session, character) || !Rsn.same(character, plugin.getLocalPlayerName())
-                || !plugin.config.teamCompletionBanner()) return;
+                || !plugin.config.tilePopups().team()) return;
             for (var event : list.recently_ended) {
                 if (!claimEnd(event, character)) continue;
                 // Not an "<event>:" key: closing the board must not take this card away.
@@ -418,12 +418,12 @@ final class BingoCompletionMonitor {
         var cue = BannerSoundService.BingoCue.WELCOME_BACK;
         var card = WelcomeBack.card(event.id, event.team, away, plugin.teamScreen.board(event.id),
             () -> plugin.bannerSound.playBingoCue(cue));
-        if (!cue.enabled(plugin.config)) card.chat = null;
+        if (!cue.wanted(plugin.config)) card.chat = null;
         plugin.clogBanner.bingoCards.offer(card);
     }
 
     private void showCheer(String from) {
-        if (!plugin.config.showCheers()) return;
+        if (!plugin.config.welcomeBack()) return;
         plugin.celebration.cheer(from);
         plugin.sendChatMessage(ChatPalette.Tone.DONE, "gz from " + from + "!");
     }
@@ -438,11 +438,11 @@ final class BingoCompletionMonitor {
     }
 
     private boolean permits(boolean self) {
-        return self ? plugin.config.selfTileBanner() : plugin.config.teamCompletionBanner();
+        return self ? plugin.config.tilePopups().mine() : plugin.config.tilePopups().team();
     }
 
     private void showUnlocks(EventSummary event, List<UnlockedTile> unlocked) {
-        if (!plugin.config.teamCompletionBanner() || !plugin.config.bingoUnlockPopups()) return;
+        if (!plugin.config.tilePopups().team()) return;
         // Missions, secret tiles and the final tile each get their own card and sound.
         for (int stage : new int[]{UnlockedTile.FINAL, UnlockedTile.SECRET, UnlockedTile.MISSION, 0}) {
             var group = new ArrayList<UnlockedTile>();
@@ -487,7 +487,7 @@ final class BingoCompletionMonitor {
     }
 
     private void showLines(EventSummary event, List<String> lines) {
-        if (!plugin.config.teamCompletionBanner()) return;
+        if (!plugin.config.tilePopups().team()) return;
         String names = String.join(" + ", lines);
         plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":line:" + names,
             names, event.team, event.team == null ? "Your team finished this line" : event.team, false,
@@ -500,7 +500,7 @@ final class BingoCompletionMonitor {
     }
 
     private void showTeamFinish(EventSummary event) {
-        if (!plugin.config.teamCompletionBanner()) return;
+        if (!plugin.config.tilePopups().team()) return;
         String team = event.team == null ? "Your team" : event.team;
         plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":team-finished",
             event.name, team, "All objectives confirmed", true,
@@ -543,7 +543,7 @@ final class BingoCompletionMonitor {
             tile.name, event.team, progress + " · " + contributor, false,
             () -> plugin.bannerSound.playBingoCue(cue), tile.item_id, tile.icon_path, null,
             false, tile.self, tile.value, tile.target, tile.quantity, tile.contributor, tile.scope, tile.unit);
-        if (cue.enabled(plugin.config)) card.chat = "Progress on " + tile.name + ": " + progress
+        if (cue.wanted(plugin.config)) card.chat = "Progress on " + tile.name + ": " + progress
             + (tile.contributor == null || tile.contributor.isBlank() ? "" : " · " + tile.contributor);
         plugin.clogBanner.bingoCards.offer(card);
     }

@@ -62,36 +62,22 @@ public class BannerSoundService {
 		/** A countdown is only right on the second, so it never waits behind another cue. */
 		boolean onTheSecond() { return this == COUNTDOWN_TICK || this == ROUND_START; }
 
-		boolean enabled(SoulrendConfig settings) {
+		/** Everyday news. Every other sound is a big moment. */
+		boolean small() {
 			switch (this) {
-				case TEAM_PROGRESS: return settings.teammateProgressSound();
-				case SELF_PROGRESS: return settings.ownProgressSound();
-				case COMPLETION: return settings.bingoCompletionSound();
-				case TEAM_BINGO_COMPLETE: return settings.teamBingoCompleteSound();
-				case LINE_COMPLETE: return settings.lineCompleteSound();
-				case MISSION_UNLOCKED:
-				case SECRET_UNLOCKED:
-				case FINAL_UNLOCKED: return settings.bonusUnlockSound();
-				case EVENT_START:
-				case BINGO_END: return settings.bingoStartEndSound();
-				case ATTEMPT_START:
-				case ATTEMPT_STOPPED:
-				case PERSONAL_BEST:
-				case EVENT_RECORD:
-				case TIME_NEARLY_UP: return settings.lowerTheBetterSounds();
-				case COUNTDOWN_TICK:
-				case ROUND_START:
-				case FOUND:
-				case YOU_WERE_FOUND:
-				case WRONG_GUESS:
-				case LAST_HIDER:
-				case ROUND_OVER: return settings.huntSounds();
+				case TEAM_PROGRESS:
+				case SELF_PROGRESS:
 				case WELCOME_BACK:
 				case CHEER:
-				case NEEDED_ITEM: return settings.extraSounds();
+				case NEEDED_ITEM: return true;
 				default: return false;
 			}
 		}
+
+		/** Whether the player wants to know; the chat line that goes with the sound follows this too. */
+		boolean wanted(SoulrendConfig settings) { return settings.sounds() != SoundLevel.BIG_MOMENTS || !small(); }
+
+		boolean enabled(SoulrendConfig settings) { return settings.sounds() != SoundLevel.OFF && wanted(settings); }
 	}
 
 	// AudioPlayer starts a clip and returns, so the next cue waits for this one.
@@ -101,13 +87,13 @@ public class BannerSoundService {
 		queueBingoCue(cue, false);
 	}
 
-	/** Preview ignores the category switch and uses the current master volume. */
+	/** Preview ignores "Big moments" and uses the current master volume. */
 	void previewBingoCue(BingoCue cue) {
 		queueBingoCue(cue, true);
 	}
 
 	private synchronized void queueBingoCue(BingoCue cue, boolean preview) {
-		if (!config.bannerSound() || config.bannerSoundVolume() <= 0 || !preview && !cue.enabled(config)) return;
+		if (config.sounds() == SoundLevel.OFF || config.bannerSoundVolume() <= 0 || !preview && !cue.enabled(config)) return;
 		if (!preview && PopupMood.calm(config)) return;
 		if (BannerSoundService.class.getResource(cue.resource) == null) return;
 		try {
@@ -125,7 +111,7 @@ public class BannerSoundService {
 
 	private void playBingoCueOnWorker(BingoCue cue, boolean preview) {
 		try {
-			if (!config.bannerSound() || config.bannerSoundVolume() <= 0 || !preview && !cue.enabled(config)) return;
+			if (config.sounds() == SoundLevel.OFF || config.bannerSoundVolume() <= 0 || !preview && !cue.enabled(config)) return;
 			audioPlayer.play(BannerSoundService.class, cue.resource, gainDb());
 		} catch (Exception e) {
 			log.warn("Unable to play Soulrend {} cue: {}", cue, e.getMessage());

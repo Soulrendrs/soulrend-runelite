@@ -443,7 +443,7 @@ public class SoulrendPlugin extends Plugin {
 	volatile boolean identityStamped;
 	protected void startUp() {
 		budgetPilot = new BudgetPilotController(apiClient, apiClient.interactiveExecutor(),
-			() -> config.recordAttempts(), () -> config.attemptKillcams(), () -> config.killcamMouse());
+			() -> config.recordAttempts(), () -> config.killcams(), () -> config.killcamMouse());
 		budgetPilot.healthFrom(npcManager::getHealth);
 		budgetPilot.listen(new BudgetPilotController.Listener() {
 			@Override public void started() {
@@ -810,7 +810,7 @@ public class SoulrendPlugin extends Plugin {
 		// client thread, often several keys at once — none of it changes what the site sends back.
 		if (isInternalStateKey(key)) return;
 		if ("playerToken".equals(key)) bindEvidenceToSession();
-        if (Set.of("companionTheme", "companionMotion", "companionReducedMotion").contains(key)) {
+        if (Set.of("companionTheme", "companionMotion").contains(key)) {
             if (sidebarPanel != null) invokeLater(sidebarPanel::companionPreferencesChanged);
             return;
         }
@@ -963,10 +963,10 @@ public class SoulrendPlugin extends Plugin {
 	/** Every kind of news has the sound of the same name. */
 	private void huntNews(HuntNews news) { announce(BannerSoundService.BingoCue.valueOf(news.kind.name()), news.chat()); }
 
-	/** A sound with the chat line that says what it means. The switch of the sound turns off both. */
+	/** A sound with the chat line that says what it means. Without sound the line still comes; small news has neither. */
 	private void announce(BannerSoundService.BingoCue cue, String line) {
 		bannerSound.playBingoCue(cue);
-		if (line != null && cue.enabled(config)) sendChatMessage(ChatPalette.Tone.DONE, line);
+		if (line != null && cue.wanted(config)) sendChatMessage(ChatPalette.Tone.DONE, line);
 	}
 
 	private void stopHunts() {
@@ -1769,8 +1769,46 @@ public class SoulrendPlugin extends Plugin {
 				cfgSet(key + "OnByDefault", "true");
 			}
 		}
+		mergeSettings();
 		bindEvidenceToSession();
 	}
+
+	/**
+	 * Settings that became one. A part that was switched off stays off wherever the new choice allows it.
+	 * RuneLite has stored the new defaults by now, so an old key that is still there says that this has to run.
+	 */
+	private void mergeSettings() {
+		if (saved("attemptKillcams", "proofKillcams")) cfgSet("killcams", "" + (on("attemptKillcams") && on("proofKillcams")));
+		if (saved("saveUncertainEvidence", "submitInferredDuplicates"))
+			cfgSet("unclearDrops", ("true".equals(cfgGet("submitInferredDuplicates")) ? UnclearDrops.SEND
+				: "true".equals(cfgGet("saveUncertainEvidence")) ? UnclearDrops.KEEP : UnclearDrops.IGNORE).name());
+		if (saved("selfTileBanner", "teamCompletionBanner"))
+			cfgSet("tilePopups", TilePopups.of(on("selfTileBanner"), on("teamCompletionBanner")).name());
+		if (saved("fireworks", "bingoPopupAnimations"))
+			cfgSet("popupEffects", (!on("bingoPopupAnimations") ? PopupEffects.NONE
+				: on("fireworks") ? PopupEffects.FIREWORKS : PopupEffects.NO_FIREWORKS).name());
+		if (!on("showCheers")) cfgSet("welcomeBack", "false");
+		if (!on("killReceipt")) cfgSet("attemptCostOverlay", "false");
+		var big = List.of("bingoCompletionSound", "teamBingoCompleteSound", "lineCompleteSound", "bonusUnlockSound",
+			"bingoStartEndSound", "lowerTheBetterSounds", "huntSounds");
+		var small = List.of("ownProgressSound", "teammateProgressSound", "extraSounds");
+		if (cfgGet("bannerSound") != null)
+			cfgSet("sounds", (!on("bannerSound") || big.stream().noneMatch(this::on) ? SoundLevel.OFF
+				: small.stream().allMatch(this::on) ? SoundLevel.EVERYTHING : SoundLevel.BIG_MOMENTS).name());
+		if ("true".equals(cfgGet("companionReducedMotion")))
+			cfgSet("companionMotion", com.soulrend.overhaul.visual.VisualMotion.Profile.PERFORMANCE.name());
+		var gone = new ArrayList<>(List.of("attemptKillcams", "proofKillcams", "saveUncertainEvidence", "submitInferredDuplicates",
+			"selfTileBanner", "teamCompletionBanner", "bingoUnlockPopups", "fireworks", "bingoPopupAnimations", "showCheers",
+			"killReceipt", "bannerSound", "companionReducedMotion"));
+		gone.addAll(big);
+		gone.addAll(small);
+		for (String key : gone) if (cfgGet(key) != null) configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, key);
+	}
+
+	private boolean saved(String... keys) { return Stream.of(keys).anyMatch(key -> cfgGet(key) != null); }
+
+	/** For old switches that were on by default. */
+	private boolean on(String key) { return !"false".equals(cfgGet(key)); }
 
 	/** Screenshots queued from here on belong to this connection. Nothing is asked: the setting decides. */
 	private void bindEvidenceToSession() {
@@ -1849,7 +1887,7 @@ public class SoulrendPlugin extends Plugin {
 	private void showReceipt(BudgetPilotController.KillResult kill) {
 		if (!kill.improves()) return; // The same or a higher cost is no news: it is in the sidebar.
 		Runnable news = () -> announce(killSound(kill), KillReceipt.chat(kill));
-		if (!config.killReceipt()) {
+		if (!config.attemptCostOverlay()) {
 			news.run();
 			return;
 		}

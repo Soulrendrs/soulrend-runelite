@@ -43,7 +43,7 @@ final class CelebrationOverlay extends Overlay {
 	/** Client thread. Nothing starts during a fight. */
 	void burst(int size, boolean own) {
 		long now = System.currentTimeMillis();
-		if (!config.fireworks() || !PopupMood.animates(config) || fight.fighting(now)) return;
+		if (config.popupEffects() != PopupEffects.FIREWORKS || !PopupMood.animates(config) || fight.fighting(now)) return;
 		boolean party = PopupMood.party(config);
 		if (size == TILE && !own && !party) return;
 		rockets = rockets(size, party);
