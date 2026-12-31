@@ -302,9 +302,11 @@ public class BingoApiClient {
         boolean can_cheer;
         List<Cheer> cheers;
     }
-    /** The main board. A place without a cell is a tile the team can't see yet. */
+    /** The main board; once that is finished the secret tiles, then the final tile. A place without a cell is a tile the team can't see yet. */
     static final class ScreenBoard {
         int rows, columns;
+        /** 0 for the main board, else {@link UnlockedTile#SECRET} or {@link UnlockedTile#FINAL}. */
+        int stage;
         List<ScreenCell> cells;
         /** Finished lines, each a list of places. */
         List<List<Integer>> lines;

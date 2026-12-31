@@ -33,7 +33,7 @@ final class TeamScreen {
 	}
 
 	static final class Board {
-		final int event, rows, columns;
+		final int event, rows, columns, stage;
 		final String name;
 		/** By place; null is a tile the team can't see yet. */
 		final Cell[] cells;
@@ -41,11 +41,14 @@ final class TeamScreen {
 		/** When each place last became part of a finished line before our eyes, or 0. */
 		final long[] lineAt;
 
-		private Board(int event, String name, ScreenBoard next, Board before, long now) {
+		private Board(int event, String name, ScreenBoard next, Board last, long now) {
+			// Going from the main board to the secret tiles, or back, is a fresh start: nothing there was finished just now.
+			var before = last != null && last.stage == next.stage ? last : null;
 			this.event = event;
 			this.name = name;
 			rows = next.rows;
 			columns = next.columns;
+			stage = next.stage;
 			cells = new Cell[rows * columns];
 			lineAt = new long[cells.length];
 			boolean same = before != null && before.cells.length == cells.length;
