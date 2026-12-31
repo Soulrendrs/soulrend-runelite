@@ -19,7 +19,7 @@ public final class VisualMotion implements AutoCloseable {
             this.durationMillis = durationMillis;
             this.particles = particles;
         }
-        @Override public String toString() { return durationMillis == 0 ? "Off" : name().charAt(0) + name().substring(1).toLowerCase(java.util.Locale.ROOT); }
+        @Override public String toString() { return this == ENHANCED ? "Full" : this == BALANCED ? "Light" : "Off"; }
     }
 
     private final JComponent surface;

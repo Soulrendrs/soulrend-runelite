@@ -16,7 +16,7 @@ Connecting to soulrend.events sends your IP address, installation metadata and l
 
 Kill the chosen boss with the cheapest setup. Just fight it: during an event you joined, an attempt records itself from your first hit on the boss until it dies. From then on your time counts down while you are logged in to the game, and pauses when you log out. Banking, death, teleporting, hopping, logging out or a minute away from the boss ends the attempt.
 
-While an attempt runs, the plugin sends your inventory and worn items (item IDs and quantities) per game tick in batches of ten, starting with the last few ticks before your first hit, then the boss kill and your kill count. It also sends what you ate or drank in the 20 minutes before the fight, as far as it still matters, whether your stats were raised by something the plugin didn't see, and how much damage other players did to the boss, never who they are. No screenshots are sent. Turn it off with **Record my attempts** in the plugin settings: you then don't take part and nothing is sent.
+While an attempt runs, the plugin sends your inventory and worn items (item IDs and quantities) per game tick in batches of ten, starting with the last few ticks before your first hit, then the boss kill and your kill count. It also sends what you ate or drank in the 20 minutes before the fight, as far as it still matters, whether your stats were raised by something the plugin didn't see, and how much damage other players did to the boss, never who they are. No screenshots are sent. Turn it off with **Record Lower the Better** in the plugin settings: you then don't take part and nothing is sent.
 
 Each item costs its average Grand Exchange price over the day before the event started. Runes in a rune pouch and ammo in Dizana's quiver count too. An item with an ornament kit, charges or another upgrade costs its parts together. Other untradeable items cost their high alchemy value, and members items cost nothing on a free-to-play world. Picking up your own dropped items, fired arrows or cannon is free, and so is what is left of something you used: an empty jug, the other half of a pizza, a weapon with one charge less.
 
@@ -38,11 +38,11 @@ The plugin sends who you found, how many wrong guesses you made and the disguise
 - **Board on screen**: your team's board, small. Hold Alt to move it or change its size, point at a tile to read it. A finished tile lights up and a finished line flashes. When the whole board is finished, the secret tiles take its place, and then the final tile. It goes away once your team has finished everything.
 - **Glow on needed items**: items an open tile still needs glow in your inventory, and on the ground while **Send bingo screenshots** is off. When your own kill drops one, a chat line says so. Never in the Wilderness or on PvP worlds.
 - **Popups** come right away, also in a fight, so you know at once when a teammate finished what you're hunting. They show the item, who finished it and what your team found.
-- **Welcome back and cheers**: what teammates finished since you last logged in, and "gz" above your character when a teammate congratulates you.
-- **Cost of a kill**: what your setup costs near a Lower the Better boss and during an attempt. After your first kill and each cheaper one, a receipt says what it cost, what cost most and the difference with your best.
+- **Welcome back and gz**: what teammates finished since you last logged in, and "gz" above your character when a teammate congratulates you.
+- **Lower the Better kill cost**: what your setup costs near a Lower the Better boss and during an attempt. After your first kill and each cheaper one, a receipt says what it cost, what cost most and the difference with your best.
 - **Fireworks** around your own character, for you only.
 - **Say gz** next to a teammate's finished tile in the sidebar shows "gz" above their character. It is sent only when you click.
-- **Style**: Calm, Normal or Party for all popups at once.
+- **Popup style**: Calm, Normal or Party for all popups at once.
 - **Play sounds**: everything, only the big moments, or off.
 
 The settings are grouped by what they do: screenshots and recording, popups, sounds, your screen and the side panel. Settings from an earlier version that became one keep your choice where the new one allows it.
@@ -51,7 +51,7 @@ The settings are grouped by what they do: screenshots and recording, popups, sou
 
 **Killcams** also cover bingo. This needs **Send bingo screenshots**. With it, a kill or drop that counts also gets a 3D film of your own fight, sent after the screenshot. The screenshot is always sent and stays the proof. The film holds the same things as the Lower the Better killcam above, and whoever may open the screenshot can watch it.
 
-The separate **Screenshot taken** popup is off by default and only changes the live notification, not the upload preference. Confirmed objective and team-completion notifications remain independent.
+The separate **When a screenshot is taken** popup is off by default and only changes the live notification, not the upload preference. Confirmed objective and team-completion notifications remain independent.
 
 RuneLite shows confirmed completions for your active team boards in the in-game banner. Use **Tile popups** in Soulrend's settings to choose whose tiles you see. The first board read after sign-in establishes a silent baseline. The first-party live connection invalidates the board and triggers an authenticated refresh; polling remains the fallback. Official scoring and moderation remain on the website.
 
