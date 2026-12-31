@@ -6,12 +6,14 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.runelite.api.Client;
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
 
 /**
  * What the player ate, drank and picked up again, for Lower the Better. Game thread, only this player's own things.
@@ -24,6 +26,9 @@ final class BudgetSupplies {
         private final int tick, age;
         /** The levels it lifted above normal. */
         private final Set<Skill> raised = EnumSet.noneOf(Skill.class);
+        /** The timers of the game it started or renewed, by their place in {@link #timers}. */
+        private final Set<Integer> started = new HashSet<>();
+        private boolean energy;
         /** Part of a kill that was already paid for. */
         private boolean counted;
         /** Seconds before the fight, as sent. */
@@ -33,11 +38,17 @@ final class BudgetSupplies {
             this.tick = tick;
             this.age = age;
         }
-        boolean raised() { return !raised.isEmpty(); }
+        /** Whether it did more than heal: it lifted a level above normal or gave run energy. */
+        boolean raised() { return !raised.isEmpty() || energy; }
     }
 
-    /** Everything used in the last five minutes, and up to twenty minutes back what still raises a level. */
+    /** Everything used in the last five minutes, and up to twenty minutes back what still works. */
     private static final int FRESH = 500, OLDEST = 2000, MOST = 40, CLICKED = 5, NEARBY = 2;
+    /** Run energy (of 10,000) that doesn't come back by itself in a tick. */
+    private static final int ENERGY = 200;
+    /** What runs on after a stamina, antifire, super antifire, prayer regeneration, goading and stat renewal potion. */
+    private static final int[] TIMERS = {VarbitID.STAMINA_DURATION, VarbitID.ANTIFIRE_POTION, VarbitID.SUPER_ANTIFIRE_POTION,
+        VarbitID.PRAYER_REGENERATION_POTION_TIMER, VarbitID.GOADING_POTION_TIMER, VarbitID.STATRENEWAL_POTION_TIMER};
     private static final Set<Skill> LEVELS = EnumSet.of(Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED,
         Skill.MAGIC, Skill.HITPOINTS, Skill.PRAYER);
 
@@ -49,6 +60,9 @@ final class BudgetSupplies {
     /** Own things that left the ground: item to {quantity, tick}. */
     private final Map<Integer, int[]> ground = new HashMap<>();
     private final Map<Skill, Integer> levels = new EnumMap<>(Skill.class), normal = new EnumMap<>(Skill.class);
+    /** The time left of {@link #TIMERS}, and last of being immune to poison and venom; null until read. */
+    private int[] timers;
+    private int energy;
     private Map<Integer, Integer> bag;
     private int now, cannonAt = Integer.MIN_VALUE / 2;
 
@@ -86,12 +100,31 @@ final class BudgetSupplies {
             if (before != null && level > before && level > full && !uses.isEmpty() && now - uses.getLast().age <= 1)
                 for (Use use : uses) if (use.age == uses.getLast().age) use.raised.add(skill);
         }
+        int[] left = timers(client);
+        int run = client.getEnergy();
+        if (timers != null && !uses.isEmpty() && now - uses.getLast().age <= 1) {
+            for (Use use : uses) {
+                if (use.age != uses.getLast().age) continue;
+                for (int i = 0; i < left.length; i++) if (left[i] > timers[i]) use.started.add(i);
+                if (run - energy >= ENERGY) use.energy = true;
+            }
+        }
+        timers = left;
+        energy = run;
         while (!uses.isEmpty() && now - uses.getFirst().age > OLDEST) uses.removeFirst();
+    }
+
+    private static int[] timers(Client client) {
+        int[] left = new int[TIMERS.length + 1];
+        for (int i = 0; i < TIMERS.length; i++) left[i] = client.getVarbitValue(TIMERS[i]);
+        left[TIMERS.length] = Math.max(0, -client.getVarpValue(VarPlayerID.POISON)); // Above 0 is poisoned, below it immune.
+        return left;
     }
 
     /** Logged out or hopped: the bag and the levels are read anew, but what was drunk still works. */
     void forget() {
         bag = null;
+        timers = null;
         levels.clear();
         normal.clear();
         clicked.clear();
@@ -105,10 +138,13 @@ final class BudgetSupplies {
     List<Use> before(int first) {
         List<Use> result = new ArrayList<>();
         Set<Skill> explained = EnumSet.noneOf(Skill.class);
+        Set<Integer> renewed = new HashSet<>();
         for (var it = uses.descendingIterator(); it.hasNext() && result.size() < MOST;) {
             Use use = it.next();
-            boolean works = use.raised.stream().anyMatch(skill -> !explained.contains(skill) && stillRaised(skill));
+            boolean works = use.raised.stream().anyMatch(skill -> !explained.contains(skill) && stillRaised(skill))
+                || timers != null && use.started.stream().anyMatch(timer -> !renewed.contains(timer) && timers[timer] > 0);
             explained.addAll(use.raised);
+            renewed.addAll(use.started);
             if (use.tick > first || !works && (use.counted || now - use.age > FRESH)) continue;
             use.seconds = Math.max(0, now - use.age) * 3 / 5;
             result.add(0, use);
