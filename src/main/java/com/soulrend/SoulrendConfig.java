@@ -148,7 +148,7 @@ public interface SoulrendConfig extends Config {
         description = "Film the fight behind a kill or drop that counts, to watch in 3D next to its screenshot. Needs Send bingo screenshots.",
         warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Sends a 3D film of your own fight to " + SoulrendBuild.SITE_HOST + ": your character's look and steps around the monster, hits, health, prayers, gear and inventory, your camera, the open tab of the side panel and, unless you turn off Mouse in killcams, your mouse and clicks. Never other players, chat or your keyboard. Whoever may open the screenshot can watch it.",
         position = 24, section = "bingoSection")
-    default boolean proofKillcams() { return false; }
+    default boolean proofKillcams() { return true; }
 
     @ConfigItem(keyName = "submitInferredDuplicates", name = "Submit likely duplicate drops for review",
         description = "For a uniquely matched pet or Champion's scroll, send a screenshot as pending staff review. Never grants automatic credit.",

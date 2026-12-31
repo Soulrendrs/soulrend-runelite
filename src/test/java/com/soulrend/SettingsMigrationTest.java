@@ -83,14 +83,17 @@ public class SettingsMigrationTest
 	}
 
 	@Test
-	public void theMouseInKillcamsFollowsTheNewDefaultOnceInTheTestBuildOnly() throws Exception
+	public void killcamSettingsFollowTheNewDefaultOnceInTheTestBuildOnly() throws Exception
 	{
-		SoulrendPlugin plugin = plugin(GROUP + ".killcamMouse=false\n");
-		plugin.migrateSettings();
-		assertEquals(String.valueOf(SoulrendBuild.STAGING_ONLY), plugin.cfgGet("killcamMouse"));
-		plugin.cfgSet("killcamMouse", "false");
-		plugin.migrateSettings();
-		assertEquals("a later choice is kept", "false", plugin.cfgGet("killcamMouse"));
+		for (String key : new String[]{"killcamMouse", "proofKillcams"})
+		{
+			SoulrendPlugin plugin = plugin(GROUP + "." + key + "=false\n");
+			plugin.migrateSettings();
+			assertEquals(String.valueOf(SoulrendBuild.STAGING_ONLY), plugin.cfgGet(key));
+			plugin.cfgSet(key, "false");
+			plugin.migrateSettings();
+			assertEquals("a later choice is kept", "false", plugin.cfgGet(key));
+		}
 	}
 
 	@Test

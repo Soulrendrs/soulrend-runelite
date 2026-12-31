@@ -46,7 +46,7 @@ The plugin sends who you found, how many wrong guesses you made and the disguise
 
 ## Bingo completion popups
 
-**Killcam with bingo proofs** is off by default. With it, a kill or drop that counts also gets a 3D film of your own fight, sent after the screenshot. The screenshot is always sent and stays the proof. The film holds the same things as the Lower the Better killcam above, and whoever may open the screenshot can watch it.
+**Killcam with bingo proofs** is on by default and needs **Send bingo screenshots**. With it, a kill or drop that counts also gets a 3D film of your own fight, sent after the screenshot. The screenshot is always sent and stays the proof. The film holds the same things as the Lower the Better killcam above, and whoever may open the screenshot can watch it.
 
 The separate **Evidence capture popup** setting is off by default and only changes the live notification, not the upload preference. Confirmed objective and team-completion notifications remain independent.
 

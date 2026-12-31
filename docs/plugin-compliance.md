@@ -335,7 +335,7 @@ Owner decision: connecting asks nothing, and **Send bingo screenshots** (`automa
 
 - RuneLite's wiki page "Information about the Plugin Hub" asks for a warning "either on the plugin, or on the configuration option". Ours is on both: the `warning=` line of the Hub file, shown before installing, and the setting itself. The Hub file must name the screenshots and the visible chatbox.
 - RuneLite's plugin template says that a setting that sends data to a third party is off by default. Plugins on the Hub with screenshots on by default and an install warning exist (ForgeBingo, Sixth Degree), but a reviewer can still ask for off by default. Then change the default in `SoulrendConfig` only.
-- Everything on top of it (second screenshot, live XP/KC preview, likely duplicates, killcam) stays off by default with its own warning. (Changed the same evening for Lower the Better, see below.)
+- Everything on top of it (second screenshot, live XP/KC preview, likely duplicates, killcam) stays off by default with its own warning. (Killcams changed later, see below.)
 - `EvidenceConsent` no longer holds an answer. Its marker ties queued screenshots to the connection and to the last time the setting was switched off.
 - Someone who chose **Disable screenshots** on their current connection stays off. Any other saved "off" came from never answering or from signing out, and is switched on once (`migrateSettings`).
 
@@ -345,7 +345,7 @@ Owner decision: no start button, no questions before an attempt, and its killcam
 
 - During an event the player signed up for, an attempt starts with their own first hit on the event's boss. Without such an event nothing is read or sent; the plugin only asks the website now and then whether there is one.
 - Both settings (`recordAttempts`, `attemptKillcams`) carry the third-party warning, and the `warning=` line of the Hub file must name automatic attempts and their killcams. If a reviewer wants them off by default, change the defaults in `SoulrendConfig` only.
-- The bingo killcam stays off by default.
+- The bingo killcam (`proofKillcams`) is on by default too, by the owner's decision of 2026-12-31. It keeps its own warning and off switch, does nothing without **Send bingo screenshots**, and the `warning=` line must name it.
 - Since 2026-12-31 a film also holds the camera, the open tab of the side panel and, with **Mouse in killcams** (`killcamMouse`, on by default by the owner's decision of 2026-12-31, own warning and off switch), the mouse and clicks (`KillcamScreen`). Only during the fight and inside the game window; not over the chatbox, minimap or bank PIN, and never the keyboard. Only read, never moved or clicked, and nothing of it is shown in game. No Jagex or RuneLite rule against it was found; the Hub plugin HC Kill Cam 2.0 records the cursor, clicks and tabs too. The `warning=` line must name it.
 - A film also holds effects that the game draws on the ground within 14 tiles (falling rocks, pools). They belong to nobody and no player is named or drawn, but in a group fight one can land where another player stands.
 - Help from others: the plugin sends only how much damage other players did to the boss. Never a name, gear or place: RuneLite rejects plugins that "crowdsource" data about other players.
