@@ -5,35 +5,31 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class BingoCompletionCardTest {
-    private static BingoBannerQueue.Card card(boolean self, boolean completed, boolean evidence, Long value, Long target) {
+    private static BingoBannerQueue.Card card(boolean self, boolean completed, Long value, Long target) {
         return new BingoBannerQueue.Card("1:2", "An extremely long objective name that must remain inside the card",
-            "Team", "Awaiting server confirmation", completed, () -> {}, 0, null, null, evidence,
+            "Team", "Awaiting server confirmation", completed, () -> {}, 0, null, null,
             self, value, target, 3, "Teammate", "team");
     }
 
     @Test public void visualVariantsReflectServerState() {
-        var own = card(true, false, false, 3L, 5L);
-        var team = card(false, false, false, 4L, 5L);
-        var done = card(true, true, false, 6L, 5L);
-        var evidence = card(true, false, true, 5L, 5L);
+        var own = card(true, false, 3L, 5L);
+        var team = card(false, false, 4L, 5L);
+        var done = card(true, true, 6L, 5L);
         assertEquals("You got closer!", BingoCompletionCard.heading(own));
         assertEquals("Teammate made progress!", BingoCompletionCard.heading(team));
         assertEquals("You finished it!", BingoCompletionCard.heading(done));
-        assertEquals("Evidence captured", BingoCompletionCard.heading(evidence));
         assertNotEquals(BingoCompletionCard.accent(own), BingoCompletionCard.accent(team));
         assertNotEquals(BingoCompletionCard.accent(own), BingoCompletionCard.accent(done));
         assertEquals("3 / 5", BingoCompletionCard.progressLabel(own));
         assertEquals(0.6, own.fraction(), 0.0001);
         assertEquals(1.0, done.fraction(), 0.0001);
-        assertFalse(evidence.hasProgress());
-        assertEquals("", BingoCompletionCard.progressLabel(evidence));
-        assertFalse(card(true, false, false, 1L, 0L).hasProgress());
+        assertFalse(card(true, false, 1L, 0L).hasProgress());
     }
 
     @Test public void typedProgressDoesNotInventUnits() {
         for (String unit : new String[]{"GP", "sets", "unique items", "XP", "KC", "kills", "items", "<html>invalid"}) {
             var card = new BingoBannerQueue.Card("1:2", "Objective", "Team", "", false,
-                () -> {}, 0, null, null, false, true, 5_000_000_000L, 10_000_000_000L,
+                () -> {}, 0, null, null, true, 5_000_000_000L, 10_000_000_000L,
                 0, null, "solo", unit);
             assertEquals("5,000,000,000 / 10,000,000,000" + BingoApiClient.unitSuffix(unit),
                 BingoCompletionCard.progressLabel(card));
@@ -49,7 +45,7 @@ public class BingoCompletionCardTest {
         var g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
         try {
             var card = new BingoBannerQueue.Card("1:2", "Hammer", "Team", "", true, () -> {}, 0, null, null,
-                false, false, 1L, 1L, 0, "Momo", "team", "requirements");
+                false, 1L, 1L, 0, "Momo", "team", "requirements");
             assertEquals("Momo finished it!", BingoCompletionCard.heading(card));
             assertEquals("1 / 1", BingoCompletionCard.progressLabel(card));
             assertEquals(BingoCompletionCard.HEIGHT, BingoCompletionCard.height(g, card));
@@ -105,6 +101,11 @@ public class BingoCompletionCardTest {
         assertEquals(94, top + bottom, 1);
     }
 
+    @Test public void everyEventTypeHasItsPicture() {
+        for (var type : com.soulrend.overhaul.EventType.values())
+            assertNotNull(type.wire, getClass().getResource("/com/soulrend/events/" + type.wire + ".png"));
+    }
+
     @Test public void manyTilesStayASmallCard() {
         var g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
         try {
@@ -139,11 +140,11 @@ public class BingoCompletionCardTest {
             assertEquals(milestone[1], BingoCompletionCard.heading(card));
             assertEquals(5000L, card.holdMs());
         }
-        assertNotEquals(BingoCompletionCard.accent(finish), BingoCompletionCard.accent(card(true, true, false, 1L, 1L)));
+        assertNotEquals(BingoCompletionCard.accent(finish), BingoCompletionCard.accent(card(true, true, 1L, 1L)));
         assertEquals(7000L, finish.holdMs());
         assertEquals(5000L, unlock.holdMs());
         var queue = new BingoBannerQueue();
-        queue.offer(card(true, false, false, 1L, 2L));
+        queue.offer(card(true, false, 1L, 2L));
         queue.offer(unlock);
         queue.offer(finish);
         assertSame(finish, queue.current(1L));
@@ -152,8 +153,8 @@ public class BingoCompletionCardTest {
 
     @Test public void eachVariantRendersWithoutAnimationsOrIcon() {
         var cards = new BingoBannerQueue.Card[]{
-            card(true, false, false, 3L, 5L), card(false, false, false, 4L, 5L),
-            card(true, true, false, 5L, 5L), card(true, false, true, null, null),
+            card(true, false, 3L, 5L), card(false, false, 4L, 5L),
+            card(true, true, 5L, 5L), card(true, false, null, null),
             new BingoBannerQueue.Card("1:team-finished", "Event", "Team", "All objectives confirmed", true, () -> {}, 0, null, null),
             new BingoBannerQueue.Card("1:unlock:2", "Next objective", "Team", "Now available", false, () -> {}, 0, null, null)};
         for (var card : cards) {

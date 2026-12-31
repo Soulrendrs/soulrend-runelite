@@ -103,7 +103,7 @@ public class SettingsMigrationTest
 		SoulrendPlugin plugin = migrated("attemptKillcams=false", "proofKillcams=true", "teamCompletionBanner=false", "selfTileBanner=true",
 			"fireworks=false", "bingoPopupAnimations=true", "teammateProgressSound=false", "ownProgressSound=true",
 			"bannerSound=true", "saveUncertainEvidence=true", "submitInferredDuplicates=false", "killReceipt=false",
-			"showCheers=false", "companionReducedMotion=true", "companionMotion=ENHANCED", "quietFights=true");
+			"showCheers=false", "companionReducedMotion=true", "companionMotion=ENHANCED", "quietFights=true", "evidenceCaptureBanner=true");
 		assertEquals("false", plugin.cfgGet("killcams"));
 		assertEquals("MINE", plugin.cfgGet("tilePopups"));
 		assertEquals("NO_FIREWORKS", plugin.cfgGet("popupEffects"));
@@ -113,7 +113,7 @@ public class SettingsMigrationTest
 		assertEquals("false", plugin.cfgGet("welcomeBack"));
 		assertEquals("PERFORMANCE", plugin.cfgGet("companionMotion"));
 		for (String gone : new String[]{"attemptKillcams", "proofKillcams", "teamCompletionBanner", "teammateProgressSound", "bannerSound",
-			"showCheers", "companionReducedMotion", "quietFights"}) assertNull(gone, plugin.cfgGet(gone));
+			"showCheers", "companionReducedMotion", "quietFights", "evidenceCaptureBanner"}) assertNull(gone, plugin.cfgGet(gone));
 		plugin.cfgSet("killcams", "true");
 		plugin.cfgSet("sounds", "EVERYTHING");
 		plugin.cfgSet("welcomeBack", "true");

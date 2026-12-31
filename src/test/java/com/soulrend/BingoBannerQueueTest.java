@@ -47,19 +47,6 @@ public class BingoBannerQueueTest {
         queue.clear();
         assertNull(queue.current(5002L));
     }
-    @Test
-    public void confirmedProgressReplacesEvidenceAndCannotBeOverwrittenByLateCapture() {
-        var queue = new BingoBannerQueue();
-        var evidence = new BingoBannerQueue.Card("1:4", "Coins", null, "Awaiting server confirmation",
-            false, () -> {}, 0, null, null, true);
-        var confirmed = card("1:4", "2 / 5", false);
-        queue.offer(evidence);
-        assertSame(evidence, queue.current(1));
-        assertTrue(queue.offer(confirmed));
-        assertSame(confirmed, queue.current(2));
-        assertFalse(queue.offer(evidence));
-        assertSame(confirmed, queue.current(3));
-    }
 
     @Test
     public void everyCompletionIsShownAndStartsAudioOnce() {

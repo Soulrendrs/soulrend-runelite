@@ -818,6 +818,7 @@ final class AutomaticEvidence {
         var card = new BingoBannerQueue.Card("tracking-health", problem == null ? "Your drops are tracked again" : problem,
             null, problem == null ? "" : "Until then the plugin may miss your drops", false, () -> {}, 0, null, null);
         card.heading = problem == null ? "Tracking works again!" : "Tracking has a problem";
+        card.about = null;
         card.warning = problem != null;
         return card;
     }
@@ -951,10 +952,6 @@ final class AutomaticEvidence {
                         saved = true;
                         plugin.optimistic.queued(proof.runeliteCaptureId, snapshot.session, snapshot.character,
                             proof.eventId, proof.tileId, System.currentTimeMillis());
-                        plugin.clientThread.invokeLater(() -> {
-                            if (sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration) && plugin.config.evidenceCaptureBanner())
-                                plugin.clogBanner.bingoCards.offer(card);
-                        });
                     }
                 }
                 if (saved) flushSoon();

@@ -1142,7 +1142,7 @@ public class BingoApiClient {
 		var k = Math.min(1, Math.min(w / (double) src.getWidth(), h / (double) src.getHeight()));
 		int tw = Math.max(1, (int) Math.round(src.getWidth() * k));
 		int th = Math.max(1, (int) Math.round(src.getHeight() * k));
-		var out = new BufferedImage(tw, th, BufferedImage.TYPE_INT_RGB);
+		var out = new BufferedImage(tw, th, BufferedImage.TYPE_INT_ARGB);
 		var g = out.createGraphics();
 		g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 		g.drawImage(src, 0, 0, tw, th, null);

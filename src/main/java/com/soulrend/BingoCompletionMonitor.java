@@ -547,7 +547,7 @@ final class BingoCompletionMonitor {
                 plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.COMPLETION);
                 celebrate(CelebrationOverlay.TILE, tile.self);
             },
-            picture.itemId, picture.iconPath, picture.skill, false, tile.self, tile.value, tile.target,
+            picture.itemId, picture.iconPath, picture.skill, tile.self, tile.value, tile.target,
             0, tile.contributor, tile.scope, tile.unit);
         card.pictures = pictures(tile.items);
         card.names = itemNames(tile.items, tile.name);
@@ -565,8 +565,7 @@ final class BingoCompletionMonitor {
             : BannerSoundService.BingoCue.TEAM_PROGRESS;
         var card = new BingoBannerQueue.Card(event.id + ":" + tile.id,
             tile.name, event.team, "", false,
-            () -> plugin.bannerSound.playBingoCue(cue), picture.itemId, picture.iconPath, picture.skill,
-            false, tile.self, tile.value, tile.target, tile.quantity, tile.contributor, tile.scope, tile.unit);
+            () -> plugin.bannerSound.playBingoCue(cue), picture.itemId, picture.iconPath, picture.skill, tile.self, tile.value, tile.target, tile.quantity, tile.contributor, tile.scope, tile.unit);
         card.pictures = pictures(tile.items);
         card.names = itemNames(tile.items, tile.name);
         if (cue.wanted(plugin.config)) card.chat = "Progress on " + tile.name + ": " + progress

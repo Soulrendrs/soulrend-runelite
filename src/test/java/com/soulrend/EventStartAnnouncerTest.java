@@ -27,9 +27,9 @@ public class EventStartAnnouncerTest {
             + "{\"type\":\"something_new\",\"id\":1,\"name\":\"Later type\",\"start_at_epoch\":200,\"started\":false},"
             + "null,{\"type\":\"<b>\",\"id\":1,\"name\":\"Bad\"},{\"type\":\"prop_hunt\",\"id\":0,\"name\":\"Bad\"}]}"), "Main");
         assertEquals(3, rows.size());
-        assertEquals("Soulrend | Classic Bingo", EventStartAnnouncer.card(rows.get(0), () -> {}).source);
-        assertEquals("Soulrend | Lower the Better", EventStartAnnouncer.card(rows.get(1), () -> {}).source);
-        assertEquals("Soulrend", EventStartAnnouncer.card(rows.get(2), () -> {}).source);
+        assertEquals("Soulrend Bingo", EventStartAnnouncer.card(rows.get(0), () -> {}).source());
+        assertEquals("Soulrend Lower the Better", EventStartAnnouncer.card(rows.get(1), () -> {}).source());
+        assertEquals("Soulrend", EventStartAnnouncer.card(rows.get(2), () -> {}).source());
         var card = EventStartAnnouncer.card(rows.get(1), () -> {});
         assertTrue(card.started());
         assertEquals("The event has started!", BingoCompletionCard.heading(card));

@@ -15,6 +15,7 @@ REQUIRED = {
     PACKAGE + "SoulrendPlugin.class",
     PACKAGE + "version.txt",
     PACKAGE + "sidebar_icon.png",
+    *(PACKAGE + "events/" + name + ".png" for name in ("classic_bingo", "lower_the_better", "hide_seek", "prop_hunt")),
     *(PACKAGE + "sounds/" + name for name in (
         "soulrend-teammate-progress.wav", "soulrend-personal-progress.wav",
         "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav",

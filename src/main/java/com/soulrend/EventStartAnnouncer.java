@@ -130,8 +130,7 @@ final class EventStartAnnouncer {
 		// Not an "<event>:" key: closing a board must not take this card away.
 		var card = new BingoBannerQueue.Card("schedule:" + row.type + ":" + row.id + ":started",
 			row.name, null, "Good luck!", false, onShown, 0, null, null);
-		EventType type = EventType.of(row.type);
-		card.source = type == null ? "Soulrend" : "Soulrend | " + type.label;
+		card.about = EventType.of(row.type);
 		return card;
 	}
 }

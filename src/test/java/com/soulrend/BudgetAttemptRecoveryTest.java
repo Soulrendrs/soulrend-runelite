@@ -236,8 +236,6 @@ public class BudgetAttemptRecoveryTest {
         assertEquals(800, kill.gp);
         assertEquals(900, kill.best);
         assertFalse(kill.verified);
-        assertEquals("Shark", kill.charges.get(0).name);
-        assertEquals(800, kill.charges.get(0).gp);
         hit(cow()); // The next one needs no button either.
         assertTrue(controller.active());
     }
@@ -653,6 +651,6 @@ public class BudgetAttemptRecoveryTest {
             BannerSoundService.BingoCue.EVENT_RECORD);
         for (int i = 0; i < kills.length; i++)
             assertEquals(sounds.get(i), SoulrendPlugin.killSound(new BudgetPilotController.KillResult(
-                "Test", "Cow", kills[i][0], kills[i][1], kills[i][2], false, List.of())));
+                "Test", "Cow", kills[i][0], kills[i][1], kills[i][2], false)));
     }
 }

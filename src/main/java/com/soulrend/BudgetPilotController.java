@@ -57,19 +57,6 @@ final class BudgetPilotController {
         }
     }
 
-    /** One item the player paid for in an attempt. */
-    static final class Charge {
-        final int item, quantity;
-        final String name;
-        final long gp;
-        Charge(int item, String name, long[] paid) {
-            this.item = item;
-            this.name = name;
-            quantity = (int) Math.min(Integer.MAX_VALUE, paid[0]);
-            gp = paid[1];
-        }
-    }
-
     /** A kill the website accepted. */
     static final class KillResult {
         final String event, boss;
@@ -80,16 +67,13 @@ final class BudgetPilotController {
         final long leader;
         /** False while staff still have to check it. */
         final boolean verified;
-        /** Everything that was paid for, the most expensive first. */
-        final List<Charge> charges;
-        KillResult(String event, String boss, long gp, long best, long leader, boolean verified, List<Charge> charges) {
+        KillResult(String event, String boss, long gp, long best, long leader, boolean verified) {
             this.event = event;
             this.boss = boss;
             this.gp = gp;
             this.best = best;
             this.leader = leader;
             this.verified = verified;
-            this.charges = List.copyOf(charges);
         }
 
         /** The first kill or a cheaper one. A kill that costs the same or more is no news. */
@@ -211,7 +195,6 @@ final class BudgetPilotController {
         End end = End.CONNECTION;
         long gp = -1;
         final BudgetValue value;
-        List<Charge> charges = List.of();
         Run(Armed event, boolean freeToPlay, BudgetValue value, KillcamRecorder film) {
             this.event = event;
             this.freeToPlay = freeToPlay;
@@ -635,14 +618,6 @@ final class BudgetPilotController {
             supplies.counted();
             current.capture.finish();
             current.stopping = true;
-            List<Charge> charges = new ArrayList<>();
-            current.value.charged.forEach((id, paid) -> charges.add(new Charge(id, name(client, id), paid)));
-            for (int i = 0; i < current.prepotCosts.length; i++) {
-                var use = current.prepot.get(i);
-                if (current.prepotCosts[i] > 0) charges.add(new Charge(use.item, name(client, use.item) + " before the fight", new long[]{1, current.prepotCosts[i]}));
-            }
-            charges.sort(Comparator.comparingLong((Charge charge) -> charge.gp).reversed());
-            current.charges = charges;
         } else if (teleported(client, current)) {
             end(current, End.TELEPORT, null);
             return;
@@ -996,7 +971,7 @@ final class BudgetPilotController {
                     films.add(new Film(current.film, current.event.transport, current.attemptId));
             }
             result = new KillResult(current.event.choice.event, current.event.choice.boss, gp, best,
-                current.event.prices.leader, verified, current.charges);
+                current.event.prices.leader, verified);
         } catch (Exception ex) {
             failed(current, ex);
             return;

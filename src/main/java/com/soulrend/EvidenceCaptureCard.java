@@ -23,7 +23,7 @@ final class EvidenceCaptureCard {
                 ? kind + " #" + proof.evidenceId : proof.evidenceName.strip()) + " (+" + proof.amount + ")",
             proof.objectiveName == null || proof.objectiveName.isBlank() ? "Bingo objective" : proof.objectiveName.strip(), proof.inferredDuplicate ? "Inferred — staff review required" : "Awaiting server confirmation", false,
             () -> {}, "drop".equals(proof.evidenceKind) || "gain".equals(proof.evidenceKind)
-                ? proof.evidenceId : 0, proof.evidenceIconPath, null, true);
+                ? proof.evidenceId : 0, proof.evidenceIconPath, null);
     }
 
     /** Snapshot a loaded local item sprite before handing it to the evidence worker.
