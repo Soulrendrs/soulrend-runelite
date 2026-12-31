@@ -42,7 +42,7 @@ final class BingoCompletionCard {
     }
 
     static String heading(BingoBannerQueue.Card card) {
-        return card.heading != null ? card.heading : card.teamFinished() ? "BINGOOOOO!" : card.unlocked() ? unlockHeading(card.stage, card.names.size() > 1)
+        return card.heading != null ? card.heading : card.teamFinished() ? "BINGOOOOO!" : card.unlocked() ? unlockHeading(card.stage, card.pictures.size() > 1)
             : card.started() ? "The event has started!" : card.ended() ? "The bingo has ended"
             : card.evidence ? "Evidence captured" : who(card) + (card.completed ? " finished it!" : card.self ? " got closer!" : " made progress!");
     }
@@ -116,7 +116,7 @@ final class BingoCompletionCard {
             at.y += 27;
         }
         at.add(g, card.detail, small, LAVENDER, 3);
-        at.add(g, fitNames(g, card.names, small), small, LAVENDER, NAME_LINES);
+        if (card.pictures.size() <= MAX_PICTURES) at.add(g, fitNames(g, card.names, small), small, LAVENDER, NAME_LINES);
         at.add(g, card.note, small, LAVENDER, 2);
         if (card.evidence) at.add(g, card.team, small, LAVENDER, 1);
         if (!card.pictures.isEmpty()) {
@@ -256,13 +256,19 @@ final class BingoCompletionCard {
     }
 
     private static void paintPictures(Graphics2D g, BingoBannerQueue.Card card, int top) {
-        int size = PICTURE;
-        for (int i = 0; i < Math.min(MAX_PICTURES, card.pictures.size()); i++) {
+        int size = PICTURE, count = card.pictures.size();
+        for (int i = 0; i < Math.min(MAX_PICTURES, count); i++) {
             int x = TEXT_X + i * (size + 1), y = top;
             g.setColor(new Color(0x1c, 0x14, 0x26, 200));
             g.fillRoundRect(x, y, size - 1, size - 1, 6, 6);
             g.setColor(new Color(0x564462));
             g.drawRoundRect(x, y, size - 1, size - 1, 6, 6);
+            if (i == MAX_PICTURES - 1 && count > MAX_PICTURES) {
+                String more = "+" + (count - i);
+                var font = FontManager.getRunescapeSmallFont();
+                draw(g, more, font, x + (size - g.getFontMetrics(font).stringWidth(more)) / 2, y + 10, PARCHMENT);
+                break;
+            }
             var icon = card.pictures.get(i).icon;
             if (icon != null) {
                 drawPicture(g, icon, x + 1, y + 1, size - 3, 1);

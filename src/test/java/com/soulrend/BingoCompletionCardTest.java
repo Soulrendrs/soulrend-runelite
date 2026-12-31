@@ -87,7 +87,7 @@ public class BingoCompletionCardTest {
             card.names = java.util.Collections.nCopies(64, "A tile with quite a long name");
             card.pictures = BingoCompletionMonitor.pictures(java.util.Collections.nCopies(64, 1));
             assertEquals("Secret tiles unlocked!", BingoCompletionCard.heading(card));
-            assertTrue(BingoCompletionCard.height(g, card) <= 150);
+            assertTrue(BingoCompletionCard.height(g, card) <= 130);
         } finally {
             g.dispose();
         }

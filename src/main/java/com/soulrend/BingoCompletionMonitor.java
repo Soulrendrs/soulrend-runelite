@@ -490,7 +490,6 @@ final class BingoCompletionMonitor {
         card.stage = stage;
         if (stage == UnlockedTile.MISSION && !several) card.note = missionEnd(first.timing, System.currentTimeMillis());
         if (several) {
-            card.names = names;
             var pictures = new ArrayList<BingoBannerQueue.Picture>();
             for (var tile : unlocked) pictures.add(new BingoBannerQueue.Picture(tile.item_id, tile.icon_path, tile.skill));
             card.pictures = pictures;
