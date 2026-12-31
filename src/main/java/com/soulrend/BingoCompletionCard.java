@@ -131,7 +131,6 @@ final class BingoCompletionCard {
         }
         at.add(g, card.detail, small, LAVENDER, 3);
         if (card.pictures.size() <= MAX_PICTURES) at.add(g, fitNames(g, card.names, small), small, LAVENDER, NAME_LINES);
-        at.add(g, card.note, small, LAVENDER, 2);
         if (!card.badges.isEmpty()) {
             int x = 0;
             at.y += 3;

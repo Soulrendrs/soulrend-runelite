@@ -57,8 +57,6 @@ final class BingoBannerQueue {
         boolean warning;
         /** Replaces the usual heading, for cards that aren't about one tile. */
         String heading;
-        /** A second line under the detail, or null. */
-        String note;
         /** Said in the chatbox together with the sound, or null when the news was already said. */
         String chat;
         /** Names of what the card is about, when there are several: as many as fit, then "+N more". */

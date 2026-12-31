@@ -72,8 +72,6 @@ final class WelcomeBack {
 			+ (news.size() == 1 ? first.name : news.size() + " tiles"), team, "", false, onShown,
 			first.item_id, first.icon_path, first.skill);
 		card.heading = "Welcome back!";
-		card.note = next;
-		if (news.size() > 1) card.names = news.stream().map(tile -> tile.name).collect(Collectors.toList());
 		if (news.size() > 1) card.pictures = news.stream()
 			.map(tile -> new BingoBannerQueue.Picture(tile.item_id, tile.icon_path, tile.skill)).collect(Collectors.toList());
 		card.chat = "Welcome back! " + card.objective + (names.isEmpty() ? "" : ": " + names) + "." + (next == null ? "" : " " + next + ".");
