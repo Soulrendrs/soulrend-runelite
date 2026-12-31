@@ -27,6 +27,8 @@ final class HuntRound {
 		String area_name;
 		Area area;
 		Long hiding_ends_epoch, seeking_ends_epoch;
+		/** The round ended because no seeker had a guess left. False on an older website. */
+		boolean no_guesses;
 	}
 
 	/** World map corners, both included. */

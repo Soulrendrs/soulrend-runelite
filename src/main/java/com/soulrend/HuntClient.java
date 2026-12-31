@@ -2,10 +2,8 @@ package com.soulrend;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -69,7 +67,8 @@ final class HuntClient implements HuntGame.Reports {
 	private String told = "";
 
 	// Waiting to be sent. The server accepts every one of these twice without counting it twice.
-	private final Set<Long> finds = new LinkedHashSet<>();
+	/** Each find with the wrong guesses made before it: the last guess can end the round, so the order matters. */
+	private final Map<Long, Integer> finds = new LinkedHashMap<>();
 	private volatile int misses;
 	private int missesSent;
 	private Map<String, Object> state;
@@ -141,7 +140,7 @@ final class HuntClient implements HuntGame.Reports {
 	@Override public void reportFind(long hiderId) {
 		if (round == null || !round.mayFind() || guessesLeft() == 0) return;
 		notice = "";
-		finds.add(hiderId);
+		finds.putIfAbsent(hiderId, misses);
 		work();
 	}
 
@@ -169,12 +168,11 @@ final class HuntClient implements HuntGame.Reports {
 		if (shown != null && state != null) {
 			Map<String, Object> sending = state;
 			send(current, shown, "state", "state", sending, () -> { if (state == sending) state = null; });
-		} else if (shown != null && misses > missesSent) {
-			// Before finds, so a guess limit is judged in the order it was played.
-			int total = misses;
+		} else if (shown != null && (finds.isEmpty() ? misses : finds.values().iterator().next()) > missesSent) {
+			int total = finds.isEmpty() ? misses : finds.values().iterator().next();
 			send(current, shown, "guesses", "total", total, () -> missesSent = Math.max(missesSent, total));
 		} else if (shown != null && !finds.isEmpty()) {
-			long hider = finds.iterator().next();
+			long hider = finds.keySet().iterator().next();
 			send(current, shown, "find", "hider", hider, () -> finds.remove(hider));
 		} else if (now >= nextRead || soon && now >= soonest) {
 			String known = shown == null ? null : shown.token;

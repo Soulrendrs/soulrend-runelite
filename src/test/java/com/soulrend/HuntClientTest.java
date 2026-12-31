@@ -215,6 +215,20 @@ public class HuntClientTest {
 		assertEquals(List.of("guesses 7 total=5", "find 7 hider=2"), site.sent.subList(2, 4));
 	}
 
+	/** The last guess can end the round: a find made before it has to arrive first. */
+	@Test public void aMissAfterAFindIsSentAfterIt() {
+		play("prop_hunt");
+		hunts.reportMiss();
+		hunts.reportFind(2);
+		hunts.reportMiss();
+		now += 10_000;
+		answer(200, view("prop_hunt", 7, "seeking", 1));
+		answer(200, view("prop_hunt", 7, "seeking", 1));
+		answer(200, view("prop_hunt", 7, "finished", 2));
+		tick();
+		assertEquals(List.of("guesses 7 total=1", "find 7 hider=2", "guesses 7 total=2"), site.sent.subList(2, 5));
+	}
+
 	@Test public void anotherCharacterNeverSendsWhatWaited() {
 		play("hide_seek");
 		hunts.reportFind(2);
