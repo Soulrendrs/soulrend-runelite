@@ -1064,6 +1064,10 @@ public class BingoApiClient {
 		}
 	}
 
+	/** A picture the site doesn't have yet is asked again after a minute, not with every change of the board. */
+	static final long ICON_RETRY_MS = 60_000;
+	private final Map<String, Long> missingIcons = new ConcurrentHashMap<>();
+
 	void objectiveIcon(String path, Consumer<Icon> done) {
 		if (!isBingoIconPath(path)) {
 			done.accept(null);
@@ -1072,6 +1076,10 @@ public class BingoApiClient {
 		Icon hit = cachedObjectiveIcon(path);
 		if (hit != null) {
 			done.accept(hit);
+			return;
+		}
+		if (System.currentTimeMillis() < missingIcons.getOrDefault(path, 0L)) {
+			done.accept(null);
 			return;
 		}
 		var url = HttpUrl.parse(siteLink(path));
@@ -1098,7 +1106,7 @@ public class BingoApiClient {
 				}
 				if (img != null) {
 					synchronized (thumbs) { thumbs.put(path, img); }
-				}
+				} else missingIcons.put(path, System.currentTimeMillis() + ICON_RETRY_MS);
 				done.accept(img);
 			}
 		});

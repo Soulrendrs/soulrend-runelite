@@ -457,7 +457,7 @@ final class BingoCompletionCard {
     }
 
     /** The website's picture of an event type, or the Soulrend mask. */
-    private static Icon eventPicture(EventType type) {
+    static Icon eventPicture(EventType type) {
         return EVENT_PICTURES.computeIfAbsent(type == null ? "sidebar_icon.png" : "events/" + type.wire + ".png",
             file -> new ImageIcon(ImageUtil.loadImageResource(BingoCompletionCard.class, file)));
     }

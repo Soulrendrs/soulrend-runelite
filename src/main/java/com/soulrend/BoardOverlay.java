@@ -1,6 +1,7 @@
 package com.soulrend;
 
 import com.soulrend.BingoApiClient.UnlockedTile;
+import com.soulrend.overhaul.EventType;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
@@ -134,7 +135,7 @@ final class BoardOverlay extends Overlay {
 		boolean done = cell.tile.done;
 		g.setColor(done ? DONE : OPEN);
 		g.fillRect(x, y, size, size);
-		drawIcon(g, cell.icon, x + 2, y + 2, size - 4, done);
+		drawIcon(g, cell.icon, x + 2, y + 2, size - 4);
 		double progress = TeamScreen.progress(cell.tile);
 		if (!done && progress > 0) {
 			g.setColor(PURPLE);
@@ -158,14 +159,10 @@ final class BoardOverlay extends Overlay {
 		return animations ? (1 - age / (double) length) * (0.55 + 0.45 * Math.cos(age / 160.0)) : 0.3;
 	}
 
-	private static void drawIcon(Graphics2D g, Icon icon, int x, int y, int size, boolean done) {
-		if (icon == null || icon.getIconWidth() <= 0 || icon.getIconHeight() <= 0) {
-			g.setColor(done ? GOLD : FAINT);
-			int middle = size / 2, r = Math.max(2, size / 4);
-			g.fillPolygon(new int[]{x + middle, x + middle + r, x + middle, x + middle - r},
-				new int[]{y + middle - r, y + middle, y + middle + r, y + middle}, 4);
-			return;
-		}
+	private static void drawIcon(Graphics2D g, Icon icon, int x, int y, int size) {
+		// A tile without a picture of its own gets the bingo picture, as on the popups.
+		if (icon == null || icon.getIconWidth() <= 0 || icon.getIconHeight() <= 0) icon = BingoCompletionCard.eventPicture(EventType.CLASSIC_BINGO);
+		if (icon == null) return;
 		var image = (Graphics2D) g.create(x, y, size, size);
 		try {
 			double scale = Math.min(size / (double) icon.getIconWidth(), size / (double) icon.getIconHeight());
