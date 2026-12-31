@@ -1097,6 +1097,9 @@ public class SoulrendPlugin extends Plugin {
 			npcKillEvidenceSignals.clear();
 			npcItemEvidenceSignals.clear();
 			sessionGains.reset();
+			// The tile rules are gone now. Without a new stamp they came back only with the next half-minute
+			// round, and every drop and kill until then was lost.
+			identityStamped = false;
 		}
 		// Refresh the in-game tracker only on a real login, not on loading zones or hops.
 		if (on && freshLoginPending) {

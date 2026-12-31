@@ -89,6 +89,9 @@ final class AutomaticEvidence {
     private String previousHealth, healthScope; // client thread only
     private boolean wasTracking;
     private long nextHealthCheck;
+    /** The tile rules are always gone for a moment after a login, a world hop or a slow answer. That is no news yet. */
+    static final long MISSING_RULES_GRACE_MS = 15_000;
+    private volatile long rulesMissingSince;
     // Sync runs on the worker. Bound retries for missing portraits; capture never waits for a fetch.
     private final Map<String, Long> portraitAttempts = new LinkedHashMap<String, Long>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Long> entry) {
@@ -122,6 +125,7 @@ final class AutomaticEvidence {
         synchronized (activityEpochs) {
             evidenceGeneration.incrementAndGet();
             rules = null;
+            rulesMissingSince = 0;
             plugin.optimistic.clearQueue();
             activityEpochs.invalidate();
             queuedThisSync.set(0);
@@ -789,12 +793,18 @@ final class AutomaticEvidence {
             wasTracking = false;
         }
         var snapshot = rules;
+        boolean missing = snapshot == null || now >= snapshot.expires;
+        if (!missing) rulesMissingSince = 0;
+        else if (rulesMissingSince == 0) rulesMissingSince = now;
         String reason;
         if (plugin.apiClient.needsSignIn()) reason = "Sign in again";
         else if (plugin.apiClient.isAccountPaused()) reason = "Paused for this character";
         else if (!enabled()) reason = "Bingo screenshots are off";
         else if (plugin.statsAreArtificial()) reason = "This world doesn't count";
-        else if (snapshot == null || now >= snapshot.expires) reason = "No connection to Soulrend";
+        else if (missing) {
+            if (now - rulesMissingSince < MISSING_RULES_GRACE_MS) return;
+            reason = "No connection to Soulrend";
+        }
         else if (snapshot.pending + queuedThisSync.get() >= MAX_PENDING_FOR_SESSION) reason = "Too many screenshots are waiting to be sent";
         else if (snapshot.events.stream().anyMatch(event -> event != null && "active".equals(event.status)
                  && !snapshot.reachable.contains(event.id))) reason = "Some of your bingo tiles could not be loaded";
