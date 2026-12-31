@@ -2,7 +2,7 @@ package com.soulrend;
 
 /** How much moves with a popup. */
 public enum PopupEffects {
-	FIREWORKS("With fireworks"), NO_FIREWORKS("No fireworks"), NONE("None");
+	FIREWORKS("With fireworks"), NO_FIREWORKS("No fireworks"), NONE("Off");
 
 	private final String label;
 

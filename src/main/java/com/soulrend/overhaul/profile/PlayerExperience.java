@@ -30,12 +30,12 @@ public final class PlayerExperience {
     public enum AwardState { LOCKED, EARNED }
     public enum Preference {
         TILE_POPUPS("tilePopups", "Tile popups", com.soulrend.TilePopups.class),
-        CAPTURE_POPUP("evidenceCaptureBanner", "Screenshot taken popup"),
-        POPUP_EFFECTS("popupEffects", "Effects", com.soulrend.PopupEffects.class),
+        CAPTURE_POPUP("evidenceCaptureBanner", "When a screenshot is taken"),
+        POPUP_EFFECTS("popupEffects", "Popup animations", com.soulrend.PopupEffects.class),
         POPUP_SIZE("bingoPopupScale", "Popup size (%)", 75, 150),
         SOUNDS("sounds", "Play sounds", com.soulrend.SoundLevel.class),
         VOLUME("bannerSoundVolume", "Sound volume (%)", 0, 100),
-        ONE_PANEL("trackerOnePanel", "Pinned tiles together");
+        ONE_PANEL("trackerOnePanel", "Pinned tiles in one panel");
         public final String key, label;
         final int min, max;
         /** The values of a dropdown, or null for a switch or a number. */

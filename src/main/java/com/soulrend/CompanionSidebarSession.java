@@ -163,7 +163,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             var ready = CompanionCatalogResponse.GameplayState.RECORDING_READY;
             String boss = pilot.waitingFor();
             controls.add(running ? visuals.message("Recording", pilot.status(), VisualComponents.State.SUCCESS)
-                : !pilot.on() ? visuals.message("Recording is off", "Turn on \"Record my attempts\" in the plugin settings to take part.", VisualComponents.State.NEUTRAL)
+                : !pilot.on() ? visuals.message("Recording is off", "Turn on \"Record Lower the Better\" in the plugin settings to take part.", VisualComponents.State.NEUTRAL)
                 : visuals.message(ready.title, boss == null ? ready.message : ready.message.replace("the boss", boss), VisualComponents.State.SUCCESS));
             if (!running && pilot.setupGp() >= 0) {
                 controls.add(Box.createVerticalStrut(4));
@@ -353,8 +353,8 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         motionChoice.setSelectedItem(motion);
         motionChoice.getAccessibleContext().setAccessibleName("Animation profile");
         for (JComponent control : List.of(themeChoice, motionChoice)) control.setAlignmentX(Component.LEFT_ALIGNMENT);
-        preferences.add(visuals.body("Theme")); preferences.add(themeChoice);
-        preferences.add(visuals.body("Animations")); preferences.add(motionChoice);
+        preferences.add(visuals.body("Colours")); preferences.add(themeChoice);
+        preferences.add(visuals.body("Panel animations")); preferences.add(motionChoice);
         JPanel settings = visuals.stack();
         settings.add(preferences); settings.add(profile.settingsPanel());
         JScrollPane scroll = new JScrollPane(settings);
