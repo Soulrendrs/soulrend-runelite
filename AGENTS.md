@@ -23,7 +23,7 @@ These instructions apply to all work in this repository.
 - The owner has resumed RuneLite plugin development. This supersedes the "RuneLite will not be used" pause in the 2026-12-03 directive below; the website-first priority for the 2026-12-18 event still applies to website work.
 - All authenticated plugin testing (sign-in, boards, evidence, gameplay) happens against staging: https://staging.soulrend.events with seeded test accounts. Use the isolated staging build (`./gradlew -PstagingBuild runClient`); the release build has no site picker and only talks to production. Production stays off-limits per the production access boundary below.
 - Do not build certificate workarounds into the plugin; staging must serve a publicly trusted certificate.
-- CI: GitHub-hosted minutes are nearly used up. Build and test locally (`./gradlew test`) before pushing, keep PRs draft while iterating and batch small changes.
+- CI: GitHub-hosted minutes are nearly used up. Build and test locally (`./gradlew test`) before pushing, keep PRs draft while iterating and batch small changes. The checks use the latest RuneLite and list every library with its checksum in the run's summary; repeat one with `./gradlew -PruneLiteVersion=<version> test` or the workflow's `runelite_version` input.
 
 ## Current owner directive — Production access boundary (2026-12-04)
 
