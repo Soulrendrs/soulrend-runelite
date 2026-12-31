@@ -509,13 +509,6 @@ final class BingoCompletionMonitor {
                 celebrate(CelebrationOverlay.BOARD, true);
             },
             0, null, null);
-        var board = plugin.teamScreen.board(event.id);
-        if (board != null) {
-            var pictures = new ArrayList<BingoBannerQueue.Picture>();
-            for (var cell : board.cells)
-                if (cell != null) pictures.add(new BingoBannerQueue.Picture(cell.tile.item_id, cell.tile.icon_path, cell.tile.skill));
-            card.pictures = pictures;
-        }
         plugin.clogBanner.bingoCards.offer(card);
         plugin.sendChatMessage(ChatPalette.Tone.DONE, team + " completed " + event.name + "!");
     }

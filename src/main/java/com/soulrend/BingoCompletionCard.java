@@ -21,8 +21,8 @@ final class BingoCompletionCard {
     static final int WIDTH = 320;
     /** Cards with more text or a row of pictures grow. */
     static final int HEIGHT = 96;
-    static final int MAX_PICTURES = 60;
-    private static final int PLATE = 72, PLATE_AT = 11, TEXT_X = 95, TEXT_WIDTH = WIDTH - TEXT_X - 14, NAME_LINES = 5;
+    static final int MAX_PICTURES = 6;
+    private static final int PLATE = 72, PLATE_AT = 11, TEXT_X = 95, TEXT_WIDTH = WIDTH - TEXT_X - 14, NAME_LINES = 2, PICTURE = 34;
     private static final long FADE_MS = 250, POP_MS = 380, SHINE_FROM = 300, SHINE_MS = 650, BURST_MS = 1100;
     static final int EVIDENCE_STRIP_HEIGHT = 64;
     private static final Color GOLD = new Color(0xf0ca79);
@@ -121,8 +121,7 @@ final class BingoCompletionCard {
         if (card.evidence) at.add(g, card.team, small, LAVENDER, 1);
         if (!card.pictures.isEmpty()) {
             at.picturesY = at.y + 1;
-            int rows = (Math.min(MAX_PICTURES, card.pictures.size()) + perRow(card) - 1) / perRow(card);
-            at.y += rows * (pictureSize(card) + 1) + 1;
+            at.y += PICTURE + 2;
         }
         at.height = Math.max(HEIGHT, at.y + 10);
         return at;
@@ -137,11 +136,6 @@ final class BingoCompletionCard {
         }
         return text;
     }
-
-    /** Up to twelve pictures at their own size; a whole board gets small ones. */
-    private static int pictureSize(BingoBannerQueue.Card card) { return card.pictures.size() <= 12 ? 34 : 20; }
-
-    private static int perRow(BingoBannerQueue.Card card) { return card.pictures.size() <= 12 ? 6 : 10; }
 
     /** "1 / 1" says nothing that the heading doesn't. */
     private static boolean showsBar(BingoBannerQueue.Card card) { return card.hasProgress() && card.target > 1; }
@@ -262,14 +256,9 @@ final class BingoCompletionCard {
     }
 
     private static void paintPictures(Graphics2D g, BingoBannerQueue.Card card, int top) {
-        int count = card.pictures.size(), shown = count > MAX_PICTURES ? MAX_PICTURES - 1 : count;
-        int size = pictureSize(card), perRow = perRow(card);
-        for (int i = 0; i < Math.min(count, shown + 1); i++) {
-            int x = TEXT_X + i % perRow * (size + 1), y = top + i / perRow * (size + 1);
-            if (i == shown) {
-                draw(g, "+" + (count - shown), FontManager.getRunescapeSmallFont(), x + 1, y + 4, PARCHMENT);
-                break;
-            }
+        int size = PICTURE;
+        for (int i = 0; i < Math.min(MAX_PICTURES, card.pictures.size()); i++) {
+            int x = TEXT_X + i * (size + 1), y = top;
             g.setColor(new Color(0x1c, 0x14, 0x26, 200));
             g.fillRoundRect(x, y, size - 1, size - 1, 6, 6);
             g.setColor(new Color(0x564462));

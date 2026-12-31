@@ -79,7 +79,7 @@ public class BingoCompletionCardTest {
         assertNull(BingoCompletionMonitor.missionEnd(timing, 0));
     }
 
-    @Test public void manyTilesStillFitTheScreen() {
+    @Test public void manyTilesStayASmallCard() {
         var g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
         try {
             var card = new BingoBannerQueue.Card("1:unlock:2", "64 secret tiles", "Team", "", false, () -> {}, 0, null, null);
@@ -87,8 +87,7 @@ public class BingoCompletionCardTest {
             card.names = java.util.Collections.nCopies(64, "A tile with quite a long name");
             card.pictures = BingoCompletionMonitor.pictures(java.util.Collections.nCopies(64, 1));
             assertEquals("Secret tiles unlocked!", BingoCompletionCard.heading(card));
-            assertTrue(BingoCompletionCard.height(g, card) < 280);
-            assertEquals(8000L, card.holdMs());
+            assertTrue(BingoCompletionCard.height(g, card) <= 150);
         } finally {
             g.dispose();
         }

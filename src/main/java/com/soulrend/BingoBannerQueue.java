@@ -99,7 +99,7 @@ final class BingoBannerQueue {
         boolean ended() { return key.endsWith(":ended"); }
         /** News about the board itself, not progress on one tile. */
         boolean milestone() { return heading != null || unlocked() || started() || ended(); }
-        long holdMs() { return names.size() > 3 ? 8000 : teamFinished() || heading != null ? 7000 : completed || milestone() ? COMPLETION_MS : PROGRESS_MS; }
+        long holdMs() { return teamFinished() || heading != null ? 7000 : completed || milestone() ? COMPLETION_MS : PROGRESS_MS; }
     }
 
     private final Deque<Card> waiting = new ArrayDeque<>();
