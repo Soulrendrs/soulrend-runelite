@@ -1,6 +1,8 @@
 package com.soulrend;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +34,9 @@ final class BudgetValue {
         private final Map<Integer, Long> prices = new HashMap<>(), alch = new HashMap<>();
         /** What an ornamented, charged, locked or noted item is made of. */
         private final Map<Integer, Map<Integer, Integer>> parts = new HashMap<>();
+        /** What an item turns into when it is used, and what stays behind when something was eaten or drunk. */
+        private final Map<Integer, List<Integer>> leftovers = new HashMap<>();
+        private final List<Integer> empties;
         /** Whether staff listed the allowed items. Otherwise an item without any price costs nothing. */
         private final boolean allowlist;
         final long best, leader;
@@ -59,6 +64,18 @@ final class BudgetValue {
                     parts.put(Integer.parseInt(id), pieces);
                 }
             }
+            if (payload.has("leftovers")) {
+                JsonObject left = payload.getAsJsonObject("leftovers");
+                if (left.size() > LIMIT) throw new IllegalArgumentException("Invalid catalogue");
+                for (String id : left.keySet()) leftovers.put(Integer.parseInt(id), ids(left.getAsJsonArray(id)));
+            }
+            empties = payload.has("empties") ? ids(payload.getAsJsonArray("empties")) : List.of();
+        }
+
+        private static List<Integer> ids(JsonArray items) {
+            List<Integer> result = new ArrayList<>();
+            for (var item : items) result.add(item.getAsInt());
+            return result;
         }
 
         private Map<Integer, Integer> inParts(Map<Integer, Integer> items) {
@@ -186,7 +203,7 @@ final class BudgetValue {
         return result;
     }
 
-    /** Quantities now held only because doses or charges were used since the last tick. */
+    /** Quantities now held only because something was used since the last tick, or poured together. */
     private Map<Integer, Integer> usedUp(Map<Integer, Integer> before, Map<Integer, Integer> now, IntFunction<String> names) {
         Map<Integer, Integer> free = new HashMap<>();
         if (before.equals(now)) return free;
@@ -195,7 +212,7 @@ final class BudgetValue {
         long vials = 0;
         for (var entry : had.entrySet()) {
             long[] old = entry.getValue(), left = have.getOrDefault(entry.getKey(), new long[2]);
-            if (left[0] >= old[0]) continue; // Nothing used, or more was added: normal charging applies.
+            if (left[0] > old[0]) continue; // More was added: normal charging applies.
             vials += Math.max(0, old[1] - left[1]);
             now.forEach((id, quantity) -> {
                 Family family = family(id, names);
@@ -205,6 +222,14 @@ final class BudgetValue {
         }
         if (vials > 0) free.put(EMPTY_VIAL, (int) Math.min(vials,
             Math.max(0, now.getOrDefault(EMPTY_VIAL, 0) - before.getOrDefault(EMPTY_VIAL, 0))));
+        int emptied = 0;
+        for (var entry : before.entrySet()) {
+            int item = entry.getKey(), gone = entry.getValue() - now.getOrDefault(item, 0);
+            if (gone <= 0) continue;
+            for (int left : prices.leftovers.getOrDefault(item, List.of())) free.merge(left, gone, Math::addExact);
+            if (!prices.empties.contains(item)) emptied = Math.addExact(emptied, gone);
+        }
+        if (emptied > 0) for (int item : prices.empties) free.merge(item, emptied, Math::addExact);
         return free;
     }
 

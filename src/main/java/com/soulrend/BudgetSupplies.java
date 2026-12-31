@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import net.runelite.api.Client;
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.VarPlayerID;
 
 /**
  * What the player ate, drank and picked up again, for Lower the Better. Game thread, only this player's own things.
@@ -40,13 +41,16 @@ final class BudgetSupplies {
     private static final Set<Skill> LEVELS = EnumSet.of(Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED,
         Skill.MAGIC, Skill.HITPOINTS, Skill.PRAYER);
 
+    /** The parts of a cannon, plain and ornamented, and its balls: they come back without lying on the ground. */
+    private static final Set<Integer> CANNON = Set.of(6, 8, 10, 12, 26520, 26522, 26524, 26526, 2, 21728);
+
     private final ArrayDeque<Use> uses = new ArrayDeque<>();
     private final Map<Integer, Integer> clicked = new HashMap<>();
     /** Own things that left the ground: item to {quantity, tick}. */
     private final Map<Integer, int[]> ground = new HashMap<>();
     private final Map<Skill, Integer> levels = new EnumMap<>(Skill.class), normal = new EnumMap<>(Skill.class);
     private Map<Integer, Integer> bag;
-    private int now;
+    private int now, cannonAt = Integer.MIN_VALUE / 2;
 
     void clicked(String option, int item) {
         if (item > 0 && ("Eat".equalsIgnoreCase(option) || "Drink".equalsIgnoreCase(option))) clicked.put(item, now);
@@ -73,6 +77,7 @@ final class BudgetSupplies {
             }
         }
         bag = held;
+        if (client.getVarpValue(VarPlayerID.DROPCANNON) > 0) cannonAt = now;
         for (Skill skill : LEVELS) {
             int level = client.getBoostedSkillLevel(skill), full = client.getRealSkillLevel(skill);
             Integer before = levels.put(skill, level);
@@ -91,6 +96,7 @@ final class BudgetSupplies {
         normal.clear();
         clicked.clear();
         ground.clear();
+        cannonAt = Integer.MIN_VALUE / 2;
     }
 
     private boolean stillRaised(Skill skill) { return levels.getOrDefault(skill, 0) > normal.getOrDefault(skill, 0); }
@@ -119,7 +125,7 @@ final class BudgetSupplies {
     /** A kill was counted with everything used so far. */
     void counted() { uses.forEach(use -> use.counted = true); }
 
-    /** How much of what was added this tick came from the player's own things on the ground. */
+    /** How much of what was added this tick came from the player's own things on the ground or their cannon. */
     Map<Integer, Integer> ownAgain(Map<Integer, Integer> before, Map<Integer, Integer> held) {
         Map<Integer, Integer> result = new HashMap<>();
         ground.values().removeIf(seen -> seen[1] < now - NEARBY);
@@ -130,6 +136,11 @@ final class BudgetSupplies {
             result.put(item, back);
         });
         ground.values().removeIf(seen -> seen[0] <= 0);
+        // The website only believes this up to what was paid for before, so a cannon from before the fight still costs.
+        if (now - cannonAt <= NEARBY) for (int item : CANNON) {
+            int back = held.getOrDefault(item, 0) - before.getOrDefault(item, 0);
+            if (back > 0) result.put(item, back);
+        }
         return result;
     }
 

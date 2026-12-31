@@ -82,6 +82,26 @@ public class BudgetValueTest {
         }
     }
 
+    @Test public void usingSomethingUpNeverBuysWhatIsLeftOfIt() {
+        var prices = new BudgetValue.Prices(new com.google.gson.Gson().fromJson("{\"allowlist\":false,"
+            + "\"prices\":{\"8901\":900,\"8921\":800,\"1993\":5,\"1935\":2,\"385\":80,\"1002\":7,\"1000\":20,\"229\":1},"
+            + "\"parts\":{\"8903\":[[8921,1]]},\"leftovers\":{\"8901\":[8921]},\"empties\":[1935]}", JsonObject.class));
+        // The expected cost, what is held before and after.
+        Object[][] cases = {
+            {900L, Map.of(8901, 1), Map.of(8903, 1)}, // The first hit with a full black mask.
+            {1700L, Map.of(8901, 1), Map.of(8901, 1, 8921, 1)},
+            {15L, Map.of(1993, 3), Map.of(1993, 2, 1935, 1)}, // Wine leaves a jug.
+            {7L, Map.of(1993, 1), Map.of(1935, 2)},
+            {82L, Map.of(385, 1), Map.of(385, 1, 1935, 1)},
+            {14L, Map.of(1002, 2), Map.of(1000, 1, 229, 1)}}; // Two half potions poured together.
+        for (Object[] row : cases) {
+            var value = new BudgetValue(prices, id -> false);
+            value.update(items(row[1]), Map.of(), true, POTIONS::get);
+            value.update(items(row[2]), Map.of(), true, POTIONS::get);
+            assertEquals(row[1] + " to " + row[2], row[0], value.total);
+        }
+    }
+
     @SuppressWarnings("unchecked") private static Map<Integer, Integer> items(Object map) { return (Map<Integer, Integer>) map; }
 
     @Test public void unpricedItemsAreOnlyFreeWhenADoseWasUsed() {

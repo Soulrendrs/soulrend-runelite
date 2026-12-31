@@ -46,7 +46,8 @@ A game implements `HuntGame` and holds only what is special about it:
 6. Fights worth watching: `KillcamRecorder` films one for any type. Give it the boss's NPC IDs, pass on
    the client ticks, hits and deaths, and send what `take()` returns. The clip runs from the first attack until the
    monster is gone. The player chooses with a setting: on by default for Lower the Better, off by default
-   for bingo proofs (`ProofKillcams`, which finds the fight behind a proof).
+   for bingo proofs (`ProofKillcams`, which finds the fight behind a proof). `KillcamClip` keeps room for the
+   death at the end of a long fight, and cuts the start off a film that would be too big to send.
 7. Test it with `./gradlew test` and `./gradlew -PstagingBuild test`.
 
 ## Rules for every type

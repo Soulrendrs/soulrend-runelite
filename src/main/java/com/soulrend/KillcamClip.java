@@ -22,11 +22,14 @@ import java.util.zip.GZIPOutputStream;
  */
 final class KillcamClip {
     static final int MAX_CYCLES = 30_000; // Ten minutes: of a longer fight the last part is kept.
+    static final int SHORTEST = 1500; // Half a minute.
     static final int MAX_BYTES = 3 * 1024 * 1024;
     static final int MAX_MESHES = 600, MAX_POSES = 1200, MAX_CORNERS = 65_535;
     /** Corners in all poses together: 12 MB before compression. */
     static final int MAX_TOTAL_CORNERS = 2_000_000;
-    static final int MAX_PICTURES = 64;
+    static final int MAX_PICTURES = 64, MAX_HITS = 3000;
+    /** A long fight leaves this much room for the death at the end of it. */
+    static final int MAX_FIGHT_POSES = 1000, MAX_FIGHT_CORNERS = 1_600_000;
 
     /** One of the game's textures: square, 16 bits a pixel (0 is see-through), and how far it slides each cycle. */
     static final class Picture {
@@ -48,7 +51,6 @@ final class KillcamClip {
         /** The picture on each face or -1, and where its three corners are in it (1024 is the whole picture); null without any. */
         final int[] wears;
         final short[] spots;
-        int firstPose = -1;
 
         /** Three corner numbers and three HSL colours per face; alpha is null for a solid shape. */
         Mesh(int corners, int[] faces, int[] colors, byte[] alpha) { this(corners, faces, colors, alpha, null, null); }
@@ -197,13 +199,14 @@ final class KillcamClip {
             for (int id = 0; id < poses.size(); id++)
                 if (poseMesh.get(id) == meshId && Arrays.equals(poses.get(id), points)) return id;
         }
-        if (poses.size() >= MAX_POSES || corners + mesh.corners > MAX_TOTAL_CORNERS) return -1;
+        boolean alive = killedAt < 0;
+        if (poses.size() >= (alive ? MAX_FIGHT_POSES : MAX_POSES)
+            || corners + mesh.corners > (alive ? MAX_FIGHT_CORNERS : MAX_TOTAL_CORNERS)) return -1;
         if (meshId < 0) {
-            if (meshes.size() >= MAX_MESHES) return -1;
+            if (meshes.size() >= (alive ? MAX_MESHES - 50 : MAX_MESHES)) return -1;
             meshId = meshes.size();
             meshes.add(mesh);
             alike.add(meshId);
-            mesh.firstPose = poses.size();
         }
         corners += mesh.corners;
         poses.add(points);
@@ -259,9 +262,22 @@ final class KillcamClip {
 
     byte[] encode(com.google.gson.Gson gson) throws IOException { return encode(gson, true); }
 
+    byte[] encode(com.google.gson.Gson gson, boolean extras) throws IOException { return encode(gson, extras, MAX_CYCLES); }
+
+    /** A film the website takes: of a fight that is too big, as much of the end as fits. */
+    byte[] fitting(com.google.gson.Gson gson, boolean extras) throws IOException {
+        int longest = Math.min(MAX_CYCLES, end - from);
+        byte[] film = encode(gson, extras, longest);
+        while (film.length > MAX_BYTES && longest > SHORTEST) {
+            longest = Math.max(SHORTEST, longest * 2 / 3);
+            film = encode(gson, extras, longest);
+        }
+        return film;
+    }
+
     /** Without the extras (textures, the prayers above monsters, the player's screen) it is a film that every website version knows. */
-    byte[] encode(com.google.gson.Gson gson, boolean extras) throws IOException {
-        int start = Math.max(from, end - MAX_CYCLES);
+    private byte[] encode(com.google.gson.Gson gson, boolean extras, int longest) throws IOException {
+        int start = Math.max(from, killedAt < 0 ? end - longest : Math.min(killedAt, end - longest));
         // Actors that were gone before the kept part begins have no place in it.
         int[] actorIds = new int[actors.size()];
         List<Map<String, Object>> cast = new ArrayList<>();
@@ -286,6 +302,41 @@ final class KillcamClip {
         List<int[]> kept = new ArrayList<>();
         for (int[] hit : hits)
             if (hit[0] >= start && actorIds[hit[1]] >= 0) kept.add(new int[]{hit[0] - start, actorIds[hit[1]], hit[2], hit[3]});
+        // Shapes that only the part left out needed stay out too. The rest gets new numbers.
+        List<short[]> poses = new ArrayList<>();
+        List<Integer> poseMesh = new ArrayList<>();
+        List<Mesh> meshes = new ArrayList<>();
+        int[] poseIds = new int[this.poses.size()], meshIds = new int[this.meshes.size()];
+        Arrays.fill(poseIds, -1);
+        Arrays.fill(meshIds, -1);
+        for (Map<String, Object> row : cast) {
+            int[] used = (int[]) row.get("pose");
+            for (int i = 1; i < used.length; i += 2) poseIds[used[i]] = 0;
+        }
+        for (int[] piece : this.scene) poseIds[piece[0]] = 0;
+        Map<Integer, short[]> firsts = new HashMap<>();
+        for (int id = 0; id < poseIds.length; id++) {
+            if (poseIds[id] < 0) continue;
+            int old = this.poseMesh.get(id);
+            if (meshIds[old] < 0) {
+                meshIds[old] = meshes.size();
+                meshes.add(this.meshes.get(old));
+                firsts.put(meshIds[old], this.poses.get(id));
+            }
+            poseIds[id] = poses.size();
+            poses.add(this.poses.get(id));
+            poseMesh.add(meshIds[old]);
+        }
+        for (Map<String, Object> row : cast) {
+            int[] used = (int[]) row.get("pose");
+            for (int i = 1; i < used.length; i += 2) used[i] = poseIds[used[i]];
+        }
+        List<int[]> scene = new ArrayList<>();
+        for (int[] piece : this.scene) {
+            int[] moved = piece.clone();
+            moved[0] = poseIds[piece[0]];
+            scene.add(moved);
+        }
         List<int[]> shapes = new ArrayList<>();
         for (Mesh mesh : meshes) shapes.add(new int[]{mesh.corners, mesh.faces.length / 3, mesh.alpha == null ? 0 : 1});
 
@@ -323,7 +374,7 @@ final class KillcamClip {
                 out.write(shorts(mesh.colors));
             }
             for (int id = 0; id < poses.size(); id++) {
-                short[] points = poses.get(id), first = poses.get(meshes.get(poseMesh.get(id)).firstPose);
+                short[] points = poses.get(id), first = firsts.get(poseMesh.get(id));
                 int[] change = new int[points.length];
                 // Most corners barely move between poses, so the difference with the first compresses far better.
                 for (int i = 0; i < points.length; i++) change[i] = points == first ? points[i] : points[i] - first[i];
