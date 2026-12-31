@@ -1,9 +1,11 @@
 package com.soulrend;
 
 import com.soulrend.BingoApiClient.ConfirmedTile;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -49,12 +51,57 @@ public class QuietPopupsTest {
 		assertNull(queue.current(100, true));
 		var card = queue.current(20_000, false);
 		assertEquals("While you were fighting", BingoCompletionCard.heading(card));
-		assertEquals("2 tiles finished, 1 tile closer", card.objective);
-		assertEquals("Whip +2 more", card.detail);
+		assertEquals("3 updates", card.objective);
+		assertEquals("2 tiles finished: Whip, Fangs | 1 tile closer: Visage", rows(card));
 		assertEquals(1, sounds.get());
 		assertEquals("only the most important one plays", 0, other.get());
 		assertNull(queue.current(40_000, false));
 		assertEquals("once, with the sound", List.of("While you were fighting: 2 tiles finished, 1 tile closer."), said);
+	}
+
+	private static String rows(BingoBannerQueue.Card card) {
+		var g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+		try {
+			return card.rows.stream().map(row -> BingoCompletionCard.rowText(g, row)).collect(Collectors.joining(" | "));
+		} finally {
+			g.dispose();
+		}
+	}
+
+	@Test public void theFightCardCountsAndNamesEverything() {
+		var queue = new BingoBannerQueue();
+		queue.offer(card("1:1", "Slay 5 cows", true, () -> { }));
+		var lines = new BingoBannerQueue.Card("1:line:Row 2 + Column 1", "Row 2 + Column 1", "Team", "Team", false, () -> { }, 0, null, null);
+		lines.names = List.of("Row 2", "Column 1");
+		queue.offer(lines);
+		var opened = new BingoBannerQueue.Card("1:unlock:4", "Bury bones", "Team", "", false, () -> { }, 0, null, null);
+		opened.names = List.of("Bury bones");
+		queue.offer(opened);
+		assertNull(queue.current(100, true));
+		var card = queue.current(20_000, false);
+		assertEquals("4 updates", card.objective);
+		assertEquals("1 tile finished: Slay 5 cows | 2 lines complete: Row 2, Column 1 | 1 new tile: Bury bones", rows(card));
+		assertEquals("While you were fighting: 1 tile finished, 2 lines complete, 1 new tile.", card.chat);
+		draw(card);
+
+		var many = new ArrayList<String>();
+		for (int i = 1; i <= 9; i++) many.add("A tile with a long name " + i);
+		card.rows = List.of(new BingoBannerQueue.Row("9 tiles finished", many), card.rows.get(1),
+			new BingoBannerQueue.Row("9 new tiles", many), new BingoBannerQueue.Row("9 tiles closer", many));
+		assertTrue(rows(card), rows(card).contains(" more"));
+		assertTrue("grows with its rows", draw(card) > BingoCompletionCard.HEIGHT);
+	}
+
+	/** Paints with room to spare and checks that no text lands below the card. */
+	private static int draw(BingoBannerQueue.Card card) {
+		var image = new BufferedImage(BingoCompletionCard.WIDTH, 300, BufferedImage.TYPE_INT_ARGB);
+		var g = image.createGraphics();
+		int height = BingoCompletionCard.height(g, card);
+		BingoCompletionCard.paint(g, card, 2000, true);
+		g.dispose();
+		for (int y = height; y < 300; y++)
+			for (int x = 0; x < image.getWidth(); x++) assertEquals(0, image.getRGB(x, y) >>> 24);
+		return height;
 	}
 
 	@Test public void oneWaitingCardStaysItselfAndTheWholeBoardKeepsItsOwn() {
@@ -68,7 +115,7 @@ public class QuietPopupsTest {
 		queue.offer(card("1:team-finished", "Bingo", true, () -> { }));
 		assertNull(queue.current(300, true));
 		assertTrue(queue.current(400, false).teamFinished());
-		assertEquals("2 tiles finished", queue.current(8_000, false).objective);
+		assertEquals("2 tiles finished: Whip, Fangs", rows(queue.current(8_000, false)));
 	}
 
 	@Test public void aCardOnScreenFinishesWhenAFightStarts() {

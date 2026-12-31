@@ -13,6 +13,10 @@ final class BingoCompletionCard {
     static final int WIDTH = 320;
     static final int HEIGHT = 116;
     static final int EVIDENCE_STRIP_HEIGHT = 64;
+    private static final int ROWS_TOP = 70;
+    private static final int ROW_LINES = 2;
+    private static final int ROW_LINE_HEIGHT = 14;
+    private static final int ROW_GAP = 3;
     private static final Color GOLD = new Color(0xf0ca79);
     private static final Color PURPLE = new Color(0xb59af4);
     private static final Color BLUE = new Color(0x92c5f5);
@@ -54,28 +58,52 @@ final class BingoCompletionCard {
         paint(graphics, card, elapsed, true);
     }
 
+    /** The usual height, or more when the rows need it. */
+    static int height(Graphics2D g, BingoBannerQueue.Card card) {
+        int y = ROWS_TOP;
+        for (var row : card.rows) {
+            String text = rowText(g, row);
+            var metrics = g.getFontMetrics(Ui.fit(FontManager.getRunescapeSmallFont(), text));
+            y += BingoClogBannerOverlay.wrap(text, metrics, WIDTH - 31, ROW_LINES).size() * ROW_LINE_HEIGHT + ROW_GAP;
+        }
+        return Math.max(HEIGHT, y + 8);
+    }
+
+    /** "2 lines complete: Row 2, Column 1", with "+N more" only when the names don't fit on two lines. */
+    static String rowText(Graphics2D g, BingoBannerQueue.Row row) {
+        String text = "";
+        for (int shown = row.names.size(); shown > 0; shown--) {
+            int left = row.names.size() - shown;
+            text = row.label + ": " + String.join(", ", row.names.subList(0, shown)) + (left > 0 ? " +" + left + " more" : "");
+            var metrics = g.getFontMetrics(Ui.fit(FontManager.getRunescapeSmallFont(), text));
+            if (BingoClogBannerOverlay.wrap(text, metrics, WIDTH - 31, Integer.MAX_VALUE).size() <= ROW_LINES) break;
+        }
+        return text;
+    }
+
     static void paint(Graphics2D graphics, BingoBannerQueue.Card card, long elapsed, boolean animations) {
         var g = (Graphics2D) graphics.create();
         try {
+            int height = height(g, card);
             float opening = animations ? Math.max(0f, Math.min(1f, (elapsed + 30) / 180f)) : 1f;
             g.setComposite(AlphaComposite.SrcOver.derive(opening));
             if (animations) {
                 double scale = 0.96 + 0.04 * opening;
-                g.translate(WIDTH * (1 - scale) / 2, HEIGHT * (1 - scale) / 2);
+                g.translate(WIDTH * (1 - scale) / 2, height * (1 - scale) / 2);
                 g.scale(scale, scale);
             }
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             var accent = accent(card);
             g.setColor(new Color(0x100b16));
-            g.fillRoundRect(2, 3, WIDTH - 2, HEIGHT - 3, 14, 14);
+            g.fillRoundRect(2, 3, WIDTH - 2, height - 3, 14, 14);
             g.setPaint(new GradientPaint(0, 0, card.teamFinished() ? new Color(0x204332) : card.completed ? new Color(0x382937) : new Color(0x292038),
-                0, HEIGHT, new Color(0x18121f)));
-            g.fillRoundRect(1, 1, WIDTH - 3, HEIGHT - 4, 14, 14);
+                0, height, new Color(0x18121f)));
+            g.fillRoundRect(1, 1, WIDTH - 3, height - 4, 14, 14);
             g.setColor(accent);
-            g.drawRoundRect(1, 1, WIDTH - 3, HEIGHT - 4, 14, 14);
+            g.drawRoundRect(1, 1, WIDTH - 3, height - 4, 14, 14);
             if (card.completed) {
                 g.setColor(new Color(0x8f7042));
-                g.drawRoundRect(4, 4, WIDTH - 9, HEIGHT - 10, 11, 11);
+                g.drawRoundRect(4, 4, WIDTH - 9, height - 10, 11, 11);
                 if (animations) {
                     for (int i = 0; i < (card.teamFinished() ? 12 : 8); i++) {
                         int x = i % 2 == 0 ? 9 + (i / 2) * 4 : WIDTH - 10 - (i / 2) * 4;
@@ -128,6 +156,25 @@ final class BingoCompletionCard {
                 }
                 if (!card.self && card.contributor != null && !card.contributor.isBlank())
                     line(g, "By: " + card.contributor, 15, 96, WIDTH - 31, LAVENDER);
+            } else if (!card.rows.isEmpty()) {
+                int y = ROWS_TOP;
+                for (var row : card.rows) {
+                    String text = rowText(g, row);
+                    g.setFont(Ui.fit(FontManager.getRunescapeSmallFont(), text));
+                    var metrics = g.getFontMetrics();
+                    boolean first = true;
+                    for (String part : BingoClogBannerOverlay.wrap(text, metrics, WIDTH - 31, ROW_LINES)) {
+                        g.setColor(PARCHMENT);
+                        g.drawString(part, 15, y + metrics.getAscent());
+                        if (first && part.startsWith(row.label + ":")) {
+                            g.setColor(MINT);
+                            g.drawString(row.label + ":", 15, y + metrics.getAscent());
+                        }
+                        first = false;
+                        y += ROW_LINE_HEIGHT;
+                    }
+                    y += ROW_GAP;
+                }
             } else {
                 line(g, card.detail, 15, 72, WIDTH - 31, card.completed || card.milestone() ? MINT : LAVENDER);
                 if (card.note != null) line(g, card.note, 15, 91, WIDTH - 31, LAVENDER);

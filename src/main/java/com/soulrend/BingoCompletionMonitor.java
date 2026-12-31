@@ -480,21 +480,24 @@ final class BingoCompletionMonitor {
             () -> { if (cue != null) plugin.bannerSound.playBingoCue(cue); },
             first.item_id, first.icon_path, first.skill);
         card.stage = stage;
-        plugin.clogBanner.bingoCards.offer(card);
         var names = new ArrayList<String>();
         for (var tile : unlocked) names.add(tile.name);
+        card.names = names;
+        plugin.clogBanner.bingoCards.offer(card);
         plugin.sendChatMessage(ChatPalette.Tone.DONE, unlockWords(stage) + String.join(", ", names));
     }
 
     private void showLines(EventSummary event, List<String> lines) {
         if (!plugin.config.teamCompletionBanner()) return;
         String names = String.join(" + ", lines);
-        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card(event.id + ":line:" + names,
+        var card = new BingoBannerQueue.Card(event.id + ":line:" + names,
             names, event.team, event.team == null ? "Your team finished this line" : event.team, false,
             () -> {
                 plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.LINE_COMPLETE);
                 celebrate(CelebrationOverlay.LINE, true);
-            }, 0, null, null));
+            }, 0, null, null);
+        card.names = lines;
+        plugin.clogBanner.bingoCards.offer(card);
         // The game's chat font has no arrows ("Diagonal ↘").
         plugin.sendChatMessage(ChatPalette.Tone.DONE, "Line complete: " + names.replaceAll(" ?[^\\x20-\\x7e]", ""));
     }

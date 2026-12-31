@@ -153,7 +153,7 @@ public class BingoClogBannerOverlay extends Overlay {
 				}
 				double scale = config == null ? 1.0 : Math.max(75, Math.min(150, config.bingoPopupScale())) / 100.0;
 				int width = (int) Math.ceil(BingoCompletionCard.WIDTH * scale);
-				int height = (int) Math.ceil(BingoCompletionCard.HEIGHT * scale);
+				int height = (int) Math.ceil(BingoCompletionCard.height(g, bingo) * scale);
 				var cardGraphics = (Graphics2D) g.create();
 				try {
 					var offset = dodge(width, height);

@@ -1,7 +1,10 @@
 package com.soulrend;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
+import java.util.stream.Collectors;
 import javax.swing.Icon;
 
 /** Keeps one visible bingo alert and one latest queued update per event tile. */
@@ -9,6 +12,17 @@ final class BingoBannerQueue {
     private static final int MAX_WAITING = 8;
     static final long PROGRESS_MS = 3000;
     static final long COMPLETION_MS = 5000;
+
+    /** One kind of news on a card about several things: "2 lines complete" and which ones. */
+    static final class Row {
+        final String label;
+        final List<String> names;
+
+        Row(String label, List<String> names) {
+            this.label = label;
+            this.names = names;
+        }
+    }
 
     static final class Card {
         final String key, objective, team, detail;
@@ -31,6 +45,10 @@ final class BingoBannerQueue {
         String note;
         /** Said in the chatbox together with the sound, or null when the news was already said. */
         String chat;
+        /** Everything this card is about: one card can hold two lines or a few unlocked tiles. */
+        List<String> names;
+        /** Shown instead of the detail; the card grows to fit them. */
+        List<Row> rows = List.of();
         volatile Icon icon;
 
         Card(String key, String objective, String team, String detail, boolean completed,
@@ -64,6 +82,7 @@ final class BingoBannerQueue {
             this.scope = scope;
             this.key = key;
             this.objective = objective;
+            this.names = List.of(objective == null ? "Unnamed" : objective);
             this.team = team;
             this.detail = detail;
             this.completed = completed;
@@ -82,7 +101,7 @@ final class BingoBannerQueue {
         boolean ended() { return key.endsWith(":ended"); }
         /** News about the board itself, not progress on one tile. */
         boolean milestone() { return heading != null || unlocked() || line() || started() || ended(); }
-        long holdMs() { return teamFinished() || heading != null ? 7000 : completed || milestone() ? COMPLETION_MS : PROGRESS_MS; }
+        long holdMs() { return rows.size() > 2 ? 9000 : teamFinished() || heading != null ? 7000 : completed || milestone() ? COMPLETION_MS : PROGRESS_MS; }
     }
 
     private final Deque<Card> waiting = new ArrayDeque<>();
@@ -163,32 +182,34 @@ final class BingoBannerQueue {
 
     /** Ordinary tile news that waited becomes one card. The whole board, starts and ends keep their own. */
     private void gather() {
-        var news = new java.util.ArrayList<Card>();
+        var news = new ArrayList<Card>();
         for (var card : waiting)
             if (!card.teamFinished() && card.heading == null && !card.started() && !card.ended()
                 && (card.completed || card.milestone() || card.hasProgress())) news.add(card);
         if (news.size() < 2) return;
-        int tiles = 0, lines = 0, opened = 0, moved = 0;
+        var finished = new ArrayList<String>();
+        var lines = new ArrayList<String>();
+        var opened = new ArrayList<String>();
+        var moved = new ArrayList<String>();
         Card best = null;
         for (var card : news) {
-            if (card.completed) tiles++;
-            else if (card.line()) lines++;
-            else if (card.unlocked()) opened++;
-            else moved++;
+            (card.completed ? finished : card.line() ? lines : card.unlocked() ? opened : moved).addAll(card.names);
             if (best == null || rank(card) > rank(best)) best = card;
         }
-        var parts = new java.util.StringJoiner(", ");
-        if (tiles > 0) parts.add(count(tiles, "tile") + " finished");
-        if (lines > 0) parts.add(count(lines, "line") + " complete");
-        if (opened > 0) parts.add(count(opened, "new tile"));
-        if (moved > 0) parts.add(count(moved, "tile") + " closer");
+        var rows = new ArrayList<Row>();
+        if (!finished.isEmpty()) rows.add(new Row(count(finished.size(), "tile") + " finished", finished));
+        if (!lines.isEmpty()) rows.add(new Row(count(lines.size(), "line") + " complete", lines));
+        if (!opened.isEmpty()) rows.add(new Row(count(opened.size(), "new tile"), opened));
+        if (!moved.isEmpty()) rows.add(new Row(count(moved.size(), "tile") + " closer", moved));
+        int total = finished.size() + lines.size() + opened.size() + moved.size();
         waiting.removeAll(news);
-        var together = new Card("while-fighting", parts.toString(), best.team,
-            best.objective + " +" + (news.size() - 1) + " more", tiles > 0, best.onShown,
-            best.itemId, best.iconPath, best.skill);
+        var together = new Card("while-fighting", count(total, "update"), best.team, "", !finished.isEmpty(),
+            best.onShown, best.itemId, best.iconPath, best.skill);
         together.heading = "While you were fighting";
+        together.rows = rows;
         together.icon = best.icon;
-        together.chat = "While you were fighting: " + parts + ".";
+        together.chat = "While you were fighting: "
+            + rows.stream().map(row -> row.label).collect(Collectors.joining(", ")) + ".";
         waiting.addFirst(together);
     }
 
