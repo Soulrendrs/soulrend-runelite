@@ -1078,7 +1078,7 @@ public class SoulrendPlugin extends Plugin {
 		if (off) {
 			if (pushSocket != null) pushSocket.scope(null);
 			bingoCompletions.clear();
-			clogBanner.removeBanners(BingoStartReminder.TITLE);
+			clogBanner.clear();
 			lastCaPoints = -1;
 			caPointsInitialized = false;
 			pendingCaTasks.clear();

@@ -45,7 +45,7 @@ final class BingoCompletionCard {
     private BingoCompletionCard() {}
 
     static Color accent(BingoBannerQueue.Card card) {
-        return card.evidence ? EVIDENCE : card.teamFinished() || card.milestone() ? MINT
+        return card.evidence ? EVIDENCE : card.warning ? RED : card.teamFinished() || card.milestone() ? MINT
             : card.completed ? GOLD : card.self ? PURPLE : BLUE;
     }
 

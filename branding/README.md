@@ -11,8 +11,6 @@ remains **soulrendbingo**, independent from Anvil's configuration.
   `src/main/resources/com/soulrend/sidebar_icon.png`.
 - Source artwork: the owner's embroidered silver/red mask, rendered as a clean, readable
   flat emblem for RuneLite's very small display sizes.
-- `src/main/resources/com/soulrend/clog_banner.png` is a notification-panel background,
-  not an icon; deliberately unchanged by this branding update.
 
 **Do not flatten the icons against black or white.** Transparency is necessary for RuneLite's
 light/dark UI. The static isolation test checks transparency, the exact dimensions,

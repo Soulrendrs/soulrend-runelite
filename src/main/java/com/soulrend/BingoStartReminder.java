@@ -8,7 +8,6 @@ import java.util.Map;
 /** Show one local logout reminder per event and scheduled start. */
 final class BingoStartReminder {
     private static final long WINDOW_SECONDS = 10 * 60L;
-    static final String TITLE = "Soulrend Events";
 
     // Only read and written on the RuneLite client thread.
     private final Map<Integer, Long> announcedStarts = new HashMap<>();
@@ -19,6 +18,14 @@ final class BingoStartReminder {
         announcedStarts.values().removeIf(start -> start <= now);
         Long previous = announcedStarts.put(event.id, event.start_at_epoch);
         return previous == null || previous.longValue() != event.start_at_epoch;
+    }
+
+    static BingoBannerQueue.Card card(BingoApiClient.EventSummary event, long now) {
+        long minutes = Math.max(1, (event.start_at_epoch - now + 59) / 60);
+        var card = new BingoBannerQueue.Card("schedule:" + event.id + ":soon", event.name, event.team,
+            "Log out now, so Wise Old Man has your newest stats", false, () -> {}, 0, null, null);
+        card.heading = "Starts in " + minutes + (minutes == 1 ? " minute!" : " minutes!");
+        return card;
     }
 
     static boolean enabled(SoulrendPlugin plugin) {
@@ -39,7 +46,7 @@ final class BingoStartReminder {
                 if (event == null || event.characters == null
                     || event.characters.stream().noneMatch(name -> Rsn.same(name, character))
                     || !claim(event, now)) continue;
-                plugin.clogBanner.show(TITLE, "Bingo starts soon", "Log out for Wise Old Man");
+                plugin.clogBanner.bingoCards.offer(card(event, now));
             }
         });
     }

@@ -16,7 +16,6 @@ import java.util.Set;
 
 /** Diffs the signed-in player's team board, independently of automatic evidence capture. */
 final class BingoCompletionMonitor {
-    static final String TITLE = "Soulrend Bingo";
     private static final int MAX_BOARDS = 5;
 
     private static final class Scope {
@@ -77,7 +76,7 @@ final class BingoCompletionMonitor {
         if (plugin != null && plugin.clogBanner != null) {
             plugin.teamScreen.clear();
             plugin.clientThread.invokeLater(() -> {
-                plugin.clogBanner.removeBanners(TITLE);
+                plugin.clogBanner.clear();
                 if (plugin.celebration != null) plugin.celebration.clear();
             });
         }

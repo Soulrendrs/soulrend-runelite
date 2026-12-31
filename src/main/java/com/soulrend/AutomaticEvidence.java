@@ -791,17 +791,17 @@ final class AutomaticEvidence {
         var snapshot = rules;
         String reason;
         if (plugin.apiClient.needsSignIn()) reason = "Sign in again";
-        else if (plugin.apiClient.isAccountPaused()) reason = "Tracking paused for this character";
-        else if (!enabled()) reason = "Automatic evidence disabled or consent required";
-        else if (plugin.statsAreArtificial()) reason = "This world is not eligible";
-        else if (snapshot == null || now >= snapshot.expires) reason = "No fresh authorized objective rules — check connection";
-        else if (snapshot.pending + queuedThisSync.get() >= MAX_PENDING_FOR_SESSION) reason = "Evidence queue full — waiting for upload";
+        else if (plugin.apiClient.isAccountPaused()) reason = "Paused for this character";
+        else if (!enabled()) reason = "Bingo screenshots are off";
+        else if (plugin.statsAreArtificial()) reason = "This world doesn't count";
+        else if (snapshot == null || now >= snapshot.expires) reason = "No connection to Soulrend";
+        else if (snapshot.pending + queuedThisSync.get() >= MAX_PENDING_FOR_SESSION) reason = "Too many screenshots are waiting to be sent";
         else if (snapshot.events.stream().anyMatch(event -> event != null && "active".equals(event.status)
-                 && !snapshot.reachable.contains(event.id))) reason = "Some active bingo rules unavailable — check eligibility or server";
+                 && !snapshot.reachable.contains(event.id))) reason = "Some of your bingo tiles could not be loaded";
         else if (snapshot.matches.isEmpty()) reason = null; // No objectives is normal.
         else reason = null;
         if (reason == null && snapshot != null && !snapshot.matches.isEmpty()) {
-            if (previousHealth != null && wasTracking) trackingBanner("Tracking restored");
+            if (previousHealth != null && wasTracking) trackingBanner(null);
             wasTracking = true;
         } else if (wasTracking && reason != null && !reason.equals(previousHealth)) {
             trackingBanner(reason);
@@ -809,9 +809,17 @@ final class AutomaticEvidence {
         previousHealth = reason;
     }
 
-    private void trackingBanner(String reason) {
-        plugin.clogBanner.bingoCards.offer(new BingoBannerQueue.Card("tracking-health", "Tracking status",
-            "Soulrend Events", reason, false, () -> {}, 0, null, null));
+    private void trackingBanner(String problem) {
+        plugin.clogBanner.bingoCards.offer(trackingCard(problem));
+    }
+
+    /** No problem means that tracking works again. */
+    static BingoBannerQueue.Card trackingCard(String problem) {
+        var card = new BingoBannerQueue.Card("tracking-health", problem == null ? "Your drops are tracked again" : problem,
+            null, problem == null ? "" : "Until then the plugin may miss your drops", false, () -> {}, 0, null, null);
+        card.heading = problem == null ? "Tracking works again!" : "Tracking has a problem";
+        card.warning = problem != null;
+        return card;
     }
 
     void saveUncertainSignal(String reason) {

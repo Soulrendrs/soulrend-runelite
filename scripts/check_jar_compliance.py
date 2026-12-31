@@ -31,7 +31,6 @@ REQUIRED = {
 # Every shipped non-class entry must be explicitly reviewed, and match source bytes.
 RESOURCES = (REQUIRED - {PACKAGE + "SoulrendPlugin.class"}) | {
     PACKAGE + "chat-patterns.json",
-    PACKAGE + "clog_banner.png",
     PACKAGE + "sounds/README.md",
 }
 # Match resolved constant-pool member references, including lambda method handles.
