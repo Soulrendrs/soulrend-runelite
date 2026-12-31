@@ -44,6 +44,7 @@ final class BudgetPilotController {
         LOGOUT("logout", "You logged out, so that attempt is over."),
         HOP("hop", "You switched worlds, so that attempt is over."),
         TELEPORT("teleport", "You teleported away, so this attempt is over."),
+        UNTRADEABLE("untradeable", "You used an untradeable item, and this event doesn't allow those."),
         LEFT("left", "You were away from the boss for a minute, so this attempt is over."),
         NO_KILL_COUNT("no_kill_count", "The game showed no kill count, so this kill doesn't count."),
         SWITCHED_OFF("switched_off", "Recording was switched off, so that attempt is over."),
@@ -83,8 +84,8 @@ final class BudgetPilotController {
     /** The moments of an attempt, for sounds and popups. Any thread, and never while the controller is locked. */
     interface Listener {
         default void started() { }
-        /** Ended without a counted kill. */
-        default void stopped() { }
+        /** Ended without a counted kill, with the reason for the player. */
+        default void stopped(String why) { }
         /** Once, when ten minutes are left. */
         default void timeNearlyUp() { }
         default void counted(KillResult kill) { }
@@ -193,6 +194,8 @@ final class BudgetPilotController {
         boolean unseenBoost;
         BudgetAttemptCapture.Sample last;
         End end = End.CONNECTION;
+        /** The item that ended it, or 0. */
+        int refused;
         long gp = -1;
         final BudgetValue value;
         Run(Armed event, boolean freeToPlay, BudgetValue value, KillcamRecorder film) {
@@ -429,14 +432,13 @@ final class BudgetPilotController {
             if (npc.isDead() && dying != npc) return;
             Integer first = earlier.putIfAbsent(npc, gameTick);
             Armed event = run == null && on() ? eventFor(npc.getId()) : null;
-            if (event == null || !start(client, event, first == null ? gameTick : first)) return;
+            if (event == null || !start(client, event, npc, first == null ? gameTick : first)) return;
             earlier.remove(npc);
-            run.hit.add(npc);
         }
         if (dying == npc) killed(npc, client.getTickCount(), client.getGameCycle());
     }
 
-    private boolean start(Client client, Armed event, int firstHit) {
+    private boolean start(Client client, Armed event, NPC npc, int firstHit) {
         // Someone who changed gear after the first hit would get a cheaper attempt than the one they fought.
         boolean midway = firstHit < gameTick && firstHit <= gameTick - lead.size();
         if (midway || settled < SETTLE || unreadable || !event.transport.sameIdentity()) {
@@ -456,19 +458,29 @@ final class BudgetPilotController {
             current.prepotCosts = current.value.before(current.prepot, id -> BudgetItemContainers.name(client, id));
             current.unseenBoost = supplies.unexplained();
         }
-        if (current.value.refused != 0) {
+        if (current.value.refused != 0 && !current.value.untradeable) {
             show(event, "Not recorded: " + name(client, current.value.refused) + " isn't allowed in this event.", -1);
             return false;
         }
         lead.clear();
         film = null;
         run = current;
+        current.hit.add(npc);
         teleports.reset();
         current.contactAt = gameTick;
         status = addition = "";
         changes++;
         execute(current, () -> begin(current));
+        if (run == current && current.value.untradeable) untradeable(client, current);
         return run == current;
+    }
+
+    /** The attempt is used up, so it does go to the website, where the player finds the reason too. */
+    private void untradeable(Client client, Run current) {
+        current.refused = current.value.refused;
+        String item = BudgetItemContainers.name(client, current.refused);
+        end(current, End.UNTRADEABLE, null, item == null ? End.UNTRADEABLE.text
+            : item + " is untradeable, and this event doesn't allow that. This attempt is over.");
     }
 
     private static boolean freeWorld(Client client) {
@@ -602,6 +614,7 @@ final class BudgetPilotController {
         if (beside(client, current)) current.contactAt = gameTick;
         try { sample(client, current, BudgetItemContainers.read(client)); }
         catch (RuntimeException ex) { end(current, End.RECORDING, ex); return; }
+        if (current.value.untradeable) { untradeable(client, current); return; }
         if (current.value.added > 0) {
             addedItem = Math.max(0, current.value.addedItem);
             addition = String.format("+%,d GP · ", current.value.added) + (addedItem > 0 ? "Item #" + addedItem : "new items");
@@ -732,9 +745,11 @@ final class BudgetPilotController {
     }
 
     private void end(Run current, End reason, Exception cause) {
+        end(current, reason, cause, cause instanceof BudgetPilotTransport.Refused ? refusal((BudgetPilotTransport.Refused) cause) : reason.text);
+    }
+
+    private void end(Run current, End reason, Exception cause, String text) {
         if (run != current) return;
-        String text = reason.text;
-        if (cause instanceof BudgetPilotTransport.Refused) text = refusal((BudgetPilotTransport.Refused) cause);
         if (cause == null) log.info("Lower the Better attempt {} ended without a counted kill: {}", current.number, reason.wire);
         else log.warn("Lower the Better attempt {} ended without a counted kill: {}", current.number, reason.wire, cause);
         current.end = reason;
@@ -746,10 +761,9 @@ final class BudgetPilotController {
         addition = "";
         show(current.event, text, -1);
         nextLook = 0;
-        if (current.attemptId > 0) {
-            close(current, current.attemptId);
-            tell(Listener::stopped);
-        }
+        if (current.attemptId > 0) close(current, current.attemptId);
+        // With an untradeable on from the start the website may not even have answered yet.
+        if (current.attemptId > 0 || reason == End.UNTRADEABLE) tell(moment -> moment.stopped(text));
     }
 
     private static String refusal(BudgetPilotTransport.Refused answer) {
@@ -757,6 +771,7 @@ final class BudgetPilotController {
             case "challenge_expired": return "Your time for this event is up.";
             case "capture_expired": return "Your time is up, or the website didn't hear from RuneLite for too long.";
             case "item_not_in_pilot_allowlist": return "You used an item that isn't allowed in this event.";
+            case "untradeable_item": return End.UNTRADEABLE.text;
             case "kill_count_replayed": return "This kill was already counted.";
             case "capture_disabled": return "Recording is switched off on the website right now.";
             case "unauthorized": return "You're signed out. Sign in again in the Soulrend sidebar.";
@@ -770,7 +785,7 @@ final class BudgetPilotController {
         String reason = current.end.wire;
         try {
             executor.execute(() -> {
-                try { current.event.transport.abort(attemptId, reason); }
+                try { current.event.transport.abort(attemptId, reason, current.refused); }
                 catch (Exception ex) { log.debug("Lower the Better attempt stays open until the website closes it", ex); }
                 synchronized (this) {
                     changes++;

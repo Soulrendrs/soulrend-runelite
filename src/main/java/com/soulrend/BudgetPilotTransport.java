@@ -188,10 +188,15 @@ final class BudgetPilotTransport {
      * after the local character changes, so the server does not keep an orphaned attempt open (which
      * blocks the next start). It only ever ends capture, and never while the account is paused.
      */
-    void abort(int attemptId, String reason) throws IOException {
+    void abort(int attemptId, String reason) throws IOException { abort(attemptId, reason, 0); }
+
+    /** @param item what ended it, or 0; only for a website that sent a list of refused items */
+    void abort(int attemptId, String reason, int item) throws IOException {
         if (attemptId <= 0) throw new IllegalArgumentException("Invalid attempt ID");
         try {
-            request("abort", Map.of("attempt_id", attemptId, "reason", reason), true);
+            Map<String, Object> fields = new LinkedHashMap<>(Map.of("attempt_id", attemptId, "reason", reason));
+            if (item > 0) fields.put("item", item);
+            request("abort", fields, true);
         } catch (Refused answer) {
             // A closed attempt is answered with 409.
             if (answer.code != 409) throw answer;

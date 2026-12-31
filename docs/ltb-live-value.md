@@ -7,6 +7,7 @@
 - `BudgetItemContainers` also reads the rune pouch and Dizana's quiver, only while the player holds one, and only for a website that says `evidence: 3`. One that is picked up again brings back its contents as the player's own.
 - A container the game never sent is empty, unless the character visibly wears something.
 - Every end has a reason (`End`), which goes to the website, the sidebar and RuneLite's log.
+- When the preview has `untradeables`, the event doesn't allow them: an attempt with one worn, carried or used before the fight ends at once with `End.UNTRADEABLE`, and `abort` names the item. It does use up an attempt. Items in a staff list (`allowlist`) still stop the attempt from starting.
 - `Listener` tells when an attempt starts, stops or counts and when ten minutes are left, for sounds and popups.
 - The best and leader amounts are from just before the attempt. The best includes kills that wait for a staff check and is lowered as soon as a kill is accepted.
 - The player's time runs only in the game, and the website keeps count (`lower_the_better/clock.py`): each call from the plugin counts the time since the last one. Logging out sends `pause`; a crash is noticed by the silence.
