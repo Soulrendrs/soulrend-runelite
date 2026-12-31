@@ -4,6 +4,10 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.EnumComposition;
+import java.util.HashMap;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -124,15 +128,19 @@ public class BudgetAttemptRecoveryTest {
     private final PlayerComposition outfit = fake(PlayerComposition.class, Map.of("getEquipmentId", () -> geared ? 4151 : -1));
     private final Player me = fake(Player.class, Map.of("getPlayerComposition", () -> outfit, "getWorldLocation", () -> new WorldPoint(x, 3200, 0)));
     private final ItemContainer inventory = fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(bag, amount)}));
-    private final Client client = fake(Client.class, Map.of(
-        "getLocalPlayer", () -> me, "getTickCount", () -> tick, "getVarpValue", () -> cannon,
+    private int evidence = 2, runes, ammo;
+    private final Client client = fake(Client.class, more(Map.of(
+        "getLocalPlayer", () -> me, "getTickCount", () -> tick, "getVarpValue", (Answer) args -> (int) args[0] == VarPlayerID.DROPCANNON ? cannon
+            : (int) args[0] == VarPlayerID.DIZANAS_QUIVER_TEMP_AMMO ? 11212 : (int) args[0] == VarPlayerID.DIZANAS_QUIVER_TEMP_AMMO_AMOUNT ? ammo : 0,
         // The worn container is null, as it is for someone who has worn nothing since logging in.
         "getItemContainer", (Answer) args -> (int) args[0] == InventoryID.INV && bag != null ? inventory : null,
         "getBoostedSkillLevel", (Answer) args -> args[0] == Skill.HITPOINTS ? hitpoints : args[0] == Skill.STRENGTH ? strength : 99,
         "getRealSkillLevel", () -> 99,
         "getWorldType", () -> freeWorld ? EnumSet.noneOf(WorldType.class) : EnumSet.of(WorldType.MEMBERS),
         "getItemDefinition", () -> fake(ItemComposition.class, Map.of("getName", () -> itemName, "getNote", () -> -1, "isMembers", () -> true)),
-        "getTopLevelWorldView", () -> fake(WorldView.class, Map.of("npcs", () -> fake(IndexedObjectSet.class, Map.of("iterator", npcs::iterator))))));
+        "getTopLevelWorldView", () -> fake(WorldView.class, Map.of("npcs", () -> fake(IndexedObjectSet.class, Map.of("iterator", npcs::iterator))))),
+        "getEnum", () -> fake(EnumComposition.class, Map.of("getIntValue", (Answer) args -> (int) args[0] == 9 ? 560 : -1)),
+        "getVarbitValue", (Answer) args -> (int) args[0] == VarbitID.RUNE_POUCH_TYPE_2 ? 9 : (int) args[0] == VarbitID.RUNE_POUCH_QUANTITY_2 ? runes : 0));
     private final List<String> moments = new ArrayList<>();
     private BudgetPilotController.KillResult kill;
     private BudgetPilotController controller;
@@ -141,6 +149,13 @@ public class BudgetAttemptRecoveryTest {
     private interface Answer extends Supplier<Object> {
         Object to(Object[] args);
         @Override default Object get() { return to(new Object[0]); }
+    }
+
+    private static Map<String, Supplier<Object>> more(Map<String, Supplier<Object>> answers, String one, Supplier<Object> first, String two, Answer second) {
+        Map<String, Supplier<Object>> all = new HashMap<>(answers);
+        all.put(one, first);
+        all.put(two, second);
+        return all;
     }
 
     @SuppressWarnings("unchecked")
@@ -162,7 +177,7 @@ public class BudgetAttemptRecoveryTest {
         switch (sent.get("action").getAsString()) {
             case "discover": return "{\"ranking_enabled\":false,\"pilots\":[{\"pilot_id\":5,\"name\":\"Test\",\"boss\":\"Cow\",\"character\":\"zezima jr\","
                 + "\"boss_adapter\":{\"npc_ids\":[" + BOSS + "],\"kill_count_label\":\"\"}}]}";
-            case "preview": return "{\"ranking_enabled\":false,\"evidence\":2,\"allowlist\":false,\"prices\":{\"385\":800,\"4151\":2000000},\"equipment_split\":true" + best + "}";
+            case "preview": return "{\"ranking_enabled\":false,\"evidence\":" + evidence + ",\"allowlist\":false,\"prices\":{\"560\":100,\"11212\":1000,\"385\":800,\"4151\":2000000},\"equipment_split\":true" + best + "}";
             case "begin": begun = sent; number++; next = 0; return attempt(number, number, 0, "capturing");
             case "append": for (var frame : sent.getAsJsonArray("frames")) { frames.add(frame.getAsJsonObject()); next++; } return attempt(number, number, next, "capturing");
             case "kill": killed = sent; cheapest = Math.min(cheapest, cost); best = ",\"best_gp\":" + cheapest; return attempt(number, number, next, "sealed").replace("}", ",\"verification\":\"pending\",\"scored_gp\":" + cost + "}");
@@ -376,6 +391,40 @@ public class BudgetAttemptRecoveryTest {
         var own = new ArrayList<String>();
         for (var frame : frames) if (frame.has("own")) own.add(frame.get("own").toString());
         assertEquals(List.of("{\"6\":1}"), own);
+    }
+
+    @Test
+    public void runesInAPouchAndAmmoInAQuiverCountLikeTheBag() {
+        int[][] cases = {{2, 12791, 0}, {3, 12791, 5000}, {3, 28951, 20000}, {3, 385, 800}}; // An older website; no pouch or quiver with them.
+        runes = 50;
+        ammo = 20;
+        for (int[] row : cases) {
+            evidence = row[0];
+            bag = row[1];
+            ready();
+            assertEquals(row[1] + " with evidence " + row[0], row[2], controller.setupGp());
+        }
+        evidence = 3;
+        bag = 27281;
+        ready();
+        frames.clear();
+        NPC cow = cow();
+        hit(cow);
+        wait(2);
+        runes = 40; // Cast.
+        wait(1);
+        bag = 385; // Dropped, and picked up again.
+        wait(2);
+        bag = 27281;
+        wait(2);
+        runes = 45; // Looted into it: not theirs before.
+        wait(2);
+        controller.npcDied(cow, tick, 0);
+        wait(12);
+        assertEquals("{\"27281\":1,\"560\":50}", frames.get(0).get("holdings").toString().replace("{\"560\":50,\"27281\":1}", "{\"27281\":1,\"560\":50}"));
+        var own = new ArrayList<String>();
+        for (var frame : frames) if (frame.has("own")) own.add(frame.get("own").toString());
+        assertEquals(List.of("{\"560\":40}"), own);
     }
 
     @Test

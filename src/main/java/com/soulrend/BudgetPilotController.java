@@ -504,8 +504,17 @@ final class BudgetPilotController {
     }
 
     private void sample(Client client, Run current, BudgetItemContainers.Holdings held) {
-        var sample = current.capture.sample(held.tick, held.inventory, held.worn);
-        if (current.last != null && current.event.transport.detailed()) sample.own = supplies.ownAgain(current.last.holdings, sample.holdings);
+        boolean inside = current.event.transport.countsInside();
+        var sample = current.capture.sample(held.tick, held.bag(inside), held.worn);
+        if (current.last != null && current.event.transport.detailed()) {
+            var before = current.last.holdings;
+            Map<Integer, Integer> own = supplies.ownAgain(before, sample.holdings);
+            if (inside) held.cameBack(before).forEach((id, quantity) -> {
+                int added = sample.holdings.get(id) - before.getOrDefault(id, 0);
+                if (added > 0) own.put(id, Math.min(added, own.getOrDefault(id, 0) + quantity));
+            });
+            sample.own = own;
+        }
         current.last = sample;
         current.value.update(sample.holdings, sample.worn, sample.own, true, id -> BudgetItemContainers.name(client, id));
         current.pending.addLast(sample);
@@ -574,7 +583,7 @@ final class BudgetPilotController {
         try {
             var next = armed.get(0);
             var value = value(client, next);
-            Map<Integer, Integer> all = new HashMap<>(held.inventory);
+            Map<Integer, Integer> all = new HashMap<>(held.bag(next.transport.countsInside()));
             held.worn.forEach((id, quantity) -> all.merge(id, quantity, Math::addExact));
             value.update(all, held.worn, false, id -> null);
             if (next.transport.detailed()) value.before(supplies.before(held.tick), id -> BudgetItemContainers.name(client, id));
