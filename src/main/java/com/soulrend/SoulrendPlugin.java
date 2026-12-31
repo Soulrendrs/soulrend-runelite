@@ -1760,10 +1760,13 @@ public class SoulrendPlugin extends Plugin {
 				cfgSet("automaticEvidence", "true");
 			cfgSet("screenshotsOnByDefault", "true");
 		}
-		// One test build had the mouse in killcams off and RuneLite saved that. No released build did, so there "off" was chosen.
-		if (SoulrendBuild.STAGING_ONLY && cfgGet("killcamMouseOnByDefault") == null) {
-			if ("false".equals(cfgGet("killcamMouse"))) cfgSet("killcamMouse", "true");
-			cfgSet("killcamMouseOnByDefault", "true");
+		// Test builds had these off and RuneLite saved that. No released build did, so there "off" was chosen.
+		if (SoulrendBuild.STAGING_ONLY) {
+			for (String key : List.of("killcamMouse", "proofKillcams")) {
+				if (cfgGet(key + "OnByDefault") != null) continue;
+				if ("false".equals(cfgGet(key))) cfgSet(key, "true");
+				cfgSet(key + "OnByDefault", "true");
+			}
 		}
 		bindEvidenceToSession();
 	}
