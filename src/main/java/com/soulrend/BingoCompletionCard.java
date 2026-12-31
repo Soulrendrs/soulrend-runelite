@@ -2,21 +2,29 @@ package com.soulrend;
 
 import java.awt.AlphaComposite;
 import java.awt.Color;
+import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
+import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import javax.swing.Icon;
 import net.runelite.client.ui.FontManager;
 
 /** Lightweight native-font cards; evidence is never presented as confirmed progress. */
 final class BingoCompletionCard {
     static final int WIDTH = 320;
-    static final int HEIGHT = 116;
+    /** Cards with more text or a row of pictures grow. */
+    static final int HEIGHT = 96;
+    static final int MAX_PICTURES = 6;
+    private static final int PLATE = 72, PLATE_AT = 11, TEXT_X = 95, TEXT_WIDTH = WIDTH - TEXT_X - 14, PICTURE = 34;
+    private static final long FADE_MS = 250, POP_MS = 380, SHINE_FROM = 300, SHINE_MS = 650, BURST_MS = 1100;
     static final int EVIDENCE_STRIP_HEIGHT = 64;
-    private static final int ROWS_TOP = 70;
-    private static final int ROW_LINES = 2;
-    private static final int ROW_LINE_HEIGHT = 14;
-    private static final int ROW_GAP = 3;
     private static final Color GOLD = new Color(0xf0ca79);
     private static final Color PURPLE = new Color(0xb59af4);
     private static final Color BLUE = new Color(0x92c5f5);
@@ -34,10 +42,13 @@ final class BingoCompletionCard {
     }
 
     static String heading(BingoBannerQueue.Card card) {
-        return card.heading != null ? card.heading : card.teamFinished() ? "TEAM BINGO COMPLETE!" : card.unlocked() ? unlockHeading(card.stage)
-            : card.line() ? "LINE COMPLETE!" : card.started() ? "THE EVENT HAS STARTED!" : card.ended() ? "THE BINGO HAS ENDED"
-            : card.evidence ? "Evidence captured" : card.completed ? "BINGOOOOO!"
-            : card.self ? "Objective progress" : "Teammate progress";
+        return card.heading != null ? card.heading : card.teamFinished() ? "BINGOOOOO!" : card.unlocked() ? unlockHeading(card.stage)
+            : card.started() ? "The event has started!" : card.ended() ? "The bingo has ended"
+            : card.evidence ? "Evidence captured" : who(card) + (card.completed ? " finished it!" : card.self ? " got closer!" : " made progress!");
+    }
+
+    private static String who(BingoBannerQueue.Card card) {
+        return card.self ? "You" : card.contributor == null || card.contributor.isBlank() ? "Your team" : card.contributor;
     }
 
     private static String unlockHeading(int stage) {
@@ -45,145 +56,217 @@ final class BingoCompletionCard {
             case BingoApiClient.UnlockedTile.SECRET: return "Secret tile unlocked!";
             case BingoApiClient.UnlockedTile.FINAL: return "Final tile unlocked!";
             case BingoApiClient.UnlockedTile.MISSION: return "New mission!";
-            default: return "Objective unlocked";
+            default: return "New tile unlocked!";
         }
     }
 
     static String progressLabel(BingoBannerQueue.Card card) {
         if (!card.hasProgress()) return "";
-        return String.format(Locale.ROOT, "%,d / %,d%s", card.value, card.target, BingoApiClient.unitSuffix(card.unit));
+        return String.format(Locale.ROOT, "%,d / %,d%s", card.value, card.target,
+            "requirements".equals(card.unit) ? "" : BingoApiClient.unitSuffix(card.unit));
     }
+
+    /** One line of text on its place. */
+    private static final class Text {
+        final String value;
+        final Font font;
+        final int y;
+        final Color color;
+
+        Text(String value, Font font, int y, Color color) {
+            this.value = value;
+            this.font = font;
+            this.y = y;
+            this.color = color;
+        }
+    }
+
+    /** Where everything goes: the text, then the bar, then the pictures. */
+    private static final class Layout {
+        final List<Text> texts = new ArrayList<>();
+        int y = 9, barY, picturesY, height;
+
+        void add(Graphics2D g, String value, Font wanted, Color color, int maxLines) {
+            if (value == null || value.isBlank()) return;
+            var font = Ui.fit(wanted, value);
+            var metrics = g.getFontMetrics(font);
+            for (String part : BingoClogBannerOverlay.wrap(value, metrics, TEXT_WIDTH, maxLines)) {
+                texts.add(new Text(part, font, y, color));
+                y += metrics.getAscent() + 2;
+            }
+        }
+    }
+
+    private static Layout layout(Graphics2D g, BingoBannerQueue.Card card) {
+        var small = FontManager.getRunescapeSmallFont();
+        var bold = FontManager.getRunescapeBoldFont();
+        var at = new Layout();
+        at.add(g, card.source.toUpperCase(Locale.ROOT), small, EVIDENCE, 1);
+        at.y += 1;
+        at.add(g, heading(card), bold, accent(card), 1);
+        at.y += 3;
+        // The game's font only stays sharp at exact multiples of its own size.
+        var large = bold.deriveFont(bold.getSize2D() * 2);
+        boolean fits = card.objective != null && large.canDisplayUpTo(card.objective) < 0
+            && g.getFontMetrics(large).stringWidth(card.objective) <= TEXT_WIDTH;
+        at.add(g, card.objective, fits ? large : bold, PARCHMENT, 2);
+        at.y += 3;
+        if (showsBar(card)) {
+            at.barY = at.y + 15;
+            at.y += 27;
+        }
+        at.add(g, card.detail, small, LAVENDER, 3);
+        at.add(g, card.note, small, LAVENDER, 2);
+        if (card.evidence) at.add(g, card.team, small, LAVENDER, 1);
+        if (!card.pictures.isEmpty()) {
+            at.picturesY = at.y + 1;
+            at.y += PICTURE + 2;
+        }
+        at.height = Math.max(HEIGHT, at.y + 10);
+        return at;
+    }
+
+    /** "1 / 1" says nothing that the heading doesn't. */
+    private static boolean showsBar(BingoBannerQueue.Card card) { return card.hasProgress() && card.target > 1; }
+
+    static int height(Graphics2D g, BingoBannerQueue.Card card) { return layout(g, card).height; }
 
     static void paint(Graphics2D graphics, BingoBannerQueue.Card card, long elapsed) {
         paint(graphics, card, elapsed, true);
     }
 
-    /** The usual height, or more when the rows need it. */
-    static int height(Graphics2D g, BingoBannerQueue.Card card) {
-        int y = ROWS_TOP;
-        for (var row : card.rows) {
-            String text = rowText(g, row);
-            var metrics = g.getFontMetrics(Ui.fit(FontManager.getRunescapeSmallFont(), text));
-            y += BingoClogBannerOverlay.wrap(text, metrics, WIDTH - 31, ROW_LINES).size() * ROW_LINE_HEIGHT + ROW_GAP;
-        }
-        return Math.max(HEIGHT, y + 8);
-    }
-
-    /** "2 lines complete: Row 2, Column 1", with "+N more" only when the names don't fit on two lines. */
-    static String rowText(Graphics2D g, BingoBannerQueue.Row row) {
-        String text = "";
-        for (int shown = row.names.size(); shown > 0; shown--) {
-            int left = row.names.size() - shown;
-            text = row.label + ": " + String.join(", ", row.names.subList(0, shown)) + (left > 0 ? " +" + left + " more" : "");
-            var metrics = g.getFontMetrics(Ui.fit(FontManager.getRunescapeSmallFont(), text));
-            if (BingoClogBannerOverlay.wrap(text, metrics, WIDTH - 31, Integer.MAX_VALUE).size() <= ROW_LINES) break;
-        }
-        return text;
-    }
-
     static void paint(Graphics2D graphics, BingoBannerQueue.Card card, long elapsed, boolean animations) {
         var g = (Graphics2D) graphics.create();
         try {
-            int height = height(g, card);
-            float opening = animations ? Math.max(0f, Math.min(1f, (elapsed + 30) / 180f)) : 1f;
-            g.setComposite(AlphaComposite.SrcOver.derive(opening));
+            var layout = layout(g, card);
+            int height = layout.height;
+            var accent = accent(card);
+            boolean big = card.completed || card.milestone();
             if (animations) {
-                double scale = 0.96 + 0.04 * opening;
-                g.translate(WIDTH * (1 - scale) / 2, height * (1 - scale) / 2);
-                g.scale(scale, scale);
+                float opening = clamp((elapsed + 30) / 180f), closing = clamp((card.holdMs() - elapsed) / (float) FADE_MS);
+                g.setComposite(AlphaComposite.SrcOver.derive(Math.min(opening, closing)));
+                g.translate(0, Math.round(-10 * (1 - opening)));
             }
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            var accent = accent(card);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+            var inside = new RoundRectangle2D.Float(1, 1, WIDTH - 3, height - 4, 14, 14);
             g.setColor(new Color(0x100b16));
             g.fillRoundRect(2, 3, WIDTH - 2, height - 3, 14, 14);
-            g.setPaint(new GradientPaint(0, 0, card.teamFinished() ? new Color(0x204332) : card.completed ? new Color(0x382937) : new Color(0x292038),
-                0, height, new Color(0x18121f)));
-            g.fillRoundRect(1, 1, WIDTH - 3, height - 4, 14, 14);
-            g.setColor(accent);
-            g.drawRoundRect(1, 1, WIDTH - 3, height - 4, 14, 14);
-            if (card.completed) {
-                g.setColor(new Color(0x8f7042));
-                g.drawRoundRect(4, 4, WIDTH - 9, height - 10, 11, 11);
-                if (animations) {
-                    for (int i = 0; i < (card.teamFinished() ? 12 : 8); i++) {
-                        int x = i % 2 == 0 ? 9 + (i / 2) * 4 : WIDTH - 10 - (i / 2) * 4;
-                        int y = 12 + (int) ((Math.max(0, elapsed) / 30 + i * 13) % 86);
-                        g.setColor(new Color(240, 202, 121, 90 + (int) ((elapsed / 10 + i * 19) % 100)));
-                        g.fillPolygon(new int[]{x, x + 2, x, x - 2}, new int[]{y - 3, y, y + 3, y}, 4);
-                    }
-                }
+            g.setPaint(new GradientPaint(0, 0, new Color(card.teamFinished() ? 0x1d3f30 : 0x2f2442), 0, height, new Color(0x15101c)));
+            g.fill(inside);
+            var shape = g.getClip();
+            g.clip(inside);
+            int middle = PLATE_AT + PLATE / 2;
+            g.setPaint(new RadialGradientPaint(middle, middle, 120, new float[]{0, 1},
+                new Color[]{fade(accent, big ? 120 : 60), fade(accent, 0)}));
+            g.fillRect(0, 0, WIDTH, height);
+            if (big) paintRays(g, middle, accent, animations ? elapsed / 9000.0 : 0);
+            if (big && animations) paintBurst(g, middle, accent, elapsed);
+            if (big && animations && elapsed > SHINE_FROM && elapsed < SHINE_FROM + SHINE_MS) {
+                float x = -60 + (WIDTH + 120) * (elapsed - SHINE_FROM) / (float) SHINE_MS;
+                g.setPaint(new LinearGradientPaint(x - 30, 0, x + 30, 12, new float[]{0, .5f, 1},
+                    new Color[]{fade(Color.WHITE, 0), fade(Color.WHITE, 60), fade(Color.WHITE, 0)}));
+                g.fillRect(0, 0, WIDTH, height);
             }
-            g.setColor(new Color(0x34283e));
-            g.fillRoundRect(14, 14, 43, 43, 8, 8);
+            g.setClip(shape);
             g.setColor(accent);
-            g.drawRoundRect(14, 14, 43, 43, 8, 8);
-            drawIcon(g, card, accent);
-
-            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-            g.setFont(FontManager.getRunescapeSmallFont());
-            line(g, card.source.toUpperCase(Locale.ROOT), 67, 9, WIDTH - 83, accent);
-            g.setFont(FontManager.getRunescapeBoldFont());
-            line(g, heading(card), 67, 23, WIDTH - 83, card.completed || card.milestone() ? accent : PARCHMENT);
-            String gain = !card.completed && !card.evidence && card.quantity > 0
-                ? String.format(Locale.ROOT, "+%,d", card.quantity) : "";
-            int gainWidth = gain.isEmpty() ? 0 : Math.min(100, g.getFontMetrics().stringWidth(gain) + 12);
-            line(g, card.objective, 67, 42, WIDTH - 83 - gainWidth, PARCHMENT);
-            if (!gain.isEmpty()) line(g, gain, WIDTH - 15 - gainWidth, 42, gainWidth, accent);
-
-            g.setColor(new Color(0x564462));
-            g.drawLine(15, 64, WIDTH - 16, 64);
-            g.setFont(FontManager.getRunescapeSmallFont());
-            if (card.hasProgress()) {
-                String count = progressLabel(card);
-                int countWidth = g.getFontMetrics().stringWidth(count);
-                String status = card.completed ? "Completed"
-                    : "solo".equals(card.scope) ? "Solo best" : "Team";
-                int available = WIDTH - 31;
-                if (countWidth + g.getFontMetrics().stringWidth(status) + 10 <= available) {
-                    line(g, status, 15, 69, available - countWidth - 10, card.completed ? MINT : LAVENDER);
-                    line(g, count, WIDTH - 16 - countWidth, 69, countWidth + 1, PARCHMENT);
-                } else {
-                    line(g, count, 15, 69, available, PARCHMENT);
-                }
-                g.setColor(TRACK);
-                g.fillRoundRect(15, 86, WIDTH - 31, 6, 6, 6);
-                double fraction = card.fraction();
-                if (animations && !card.completed) fraction *= Math.min(1.0, Math.max(0, elapsed) / 220.0);
-                int filled = (int) Math.round((WIDTH - 31) * fraction);
-                if (filled > 0) {
-                    g.setColor(card.completed ? MINT : accent);
-                    g.fillRoundRect(15, 86, filled, 6, 6, 6);
-                }
-                if (!card.self && card.contributor != null && !card.contributor.isBlank())
-                    line(g, "By: " + card.contributor, 15, 96, WIDTH - 31, LAVENDER);
-            } else if (!card.rows.isEmpty()) {
-                int y = ROWS_TOP;
-                for (var row : card.rows) {
-                    String text = rowText(g, row);
-                    g.setFont(Ui.fit(FontManager.getRunescapeSmallFont(), text));
-                    var metrics = g.getFontMetrics();
-                    boolean first = true;
-                    for (String part : BingoClogBannerOverlay.wrap(text, metrics, WIDTH - 31, ROW_LINES)) {
-                        g.setColor(PARCHMENT);
-                        g.drawString(part, 15, y + metrics.getAscent());
-                        if (first && part.startsWith(row.label + ":")) {
-                            g.setColor(MINT);
-                            g.drawString(row.label + ":", 15, y + metrics.getAscent());
-                        }
-                        first = false;
-                        y += ROW_LINE_HEIGHT;
-                    }
-                    y += ROW_GAP;
-                }
-            } else {
-                line(g, card.detail, 15, 72, WIDTH - 31, card.completed || card.milestone() ? MINT : LAVENDER);
-                if (card.note != null) line(g, card.note, 15, 91, WIDTH - 31, LAVENDER);
-                else if ((card.evidence || card.teamFinished()) && card.team != null)
-                    line(g, card.team, 15, 91, WIDTH - 31, LAVENDER);
+            g.draw(inside);
+            if (big) {
+                g.setColor(fade(accent, 90));
+                g.drawRoundRect(4, 4, WIDTH - 9, height - 10, 10, 10);
             }
+
+            g.setColor(new Color(0x1c, 0x14, 0x26, 200));
+            g.fillRoundRect(PLATE_AT, PLATE_AT, PLATE, PLATE, 12, 12);
+            g.setColor(fade(accent, 190));
+            g.drawRoundRect(PLATE_AT, PLATE_AT, PLATE, PLATE, 12, 12);
+            drawIcon(g, card, accent, PLATE_AT, PLATE, animations ? pop(elapsed) : 1);
+
+            for (var text : layout.texts) draw(g, text.value, text.font, TEXT_X, text.y, text.color);
+            if (showsBar(card)) paintBar(g, card, layout.barY, accent, animations ? elapsed : Long.MAX_VALUE);
+            paintPictures(g, card, layout.picturesY);
         } finally {
             g.dispose();
         }
+    }
+
+    private static float clamp(float value) { return Math.max(0f, Math.min(1f, value)); }
+
+    private static Color fade(Color color, int alpha) { return new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha); }
+
+    /** The picture jumps in a little too large and settles. */
+    private static double pop(long elapsed) {
+        double t = clamp(elapsed / (float) POP_MS) - 1;
+        return Math.max(0.05, 1 + 2.70158 * t * t * t + 1.70158 * t * t);
+    }
+
+    private static void paintRays(Graphics2D g, int middle, Color accent, double turn) {
+        g.setPaint(new RadialGradientPaint(middle, middle, 95, new float[]{0, 1}, new Color[]{fade(accent, 95), fade(accent, 0)}));
+        for (int ray = 0; ray < 12; ray++) {
+            double angle = 2 * Math.PI * (ray / 12.0 + turn);
+            var wedge = new Path2D.Double();
+            wedge.moveTo(middle, middle);
+            wedge.lineTo(middle + 110 * Math.cos(angle), middle + 110 * Math.sin(angle));
+            wedge.lineTo(middle + 110 * Math.cos(angle + .22), middle + 110 * Math.sin(angle + .22));
+            wedge.closePath();
+            g.fill(wedge);
+        }
+    }
+
+    /** Sparks fly out from behind the picture, once. */
+    private static void paintBurst(Graphics2D g, int middle, Color accent, long elapsed) {
+        double t = elapsed / (double) BURST_MS;
+        if (t < 0 || t >= 1) return;
+        double out = 1 - Math.pow(1 - t, 3);
+        for (int i = 0; i < 18; i++) {
+            double angle = i * 2.399, reach = (45 + i * 37 % 60) * out;
+            int x = (int) (middle + Math.cos(angle) * reach * 1.5), y = (int) (middle + Math.sin(angle) * reach + 20 * t * t);
+            g.setColor(fade(i % 3 == 0 ? PARCHMENT : accent, (int) (230 * (1 - t))));
+            g.fillPolygon(new int[]{x, x + 3, x, x - 3}, new int[]{y - 4, y, y + 4, y}, 4);
+        }
+    }
+
+    private static void paintBar(Graphics2D g, BingoBannerQueue.Card card, int y, Color accent, long elapsed) {
+        var small = FontManager.getRunescapeSmallFont();
+        String count = progressLabel(card);
+        String gain = !card.completed && card.quantity > 0 ? String.format(Locale.ROOT, "+%,d", card.quantity)
+            : "solo".equals(card.scope) ? "Best solo" : "";
+        var metrics = g.getFontMetrics(small);
+        int width = metrics.stringWidth(count);
+        if (metrics.stringWidth(gain) + width + 8 <= TEXT_WIDTH) draw(g, gain, small, TEXT_X, y - 14, accent);
+        draw(g, count, small, TEXT_X + TEXT_WIDTH - width, y - 14, PARCHMENT);
+        g.setColor(TRACK);
+        g.fillRoundRect(TEXT_X, y, TEXT_WIDTH, 8, 8, 8);
+        double fraction = card.fraction() * (card.completed ? 1 : 1 - Math.pow(1 - Math.min(1.0, Math.max(0, elapsed) / 500.0), 3));
+        int filled = (int) Math.round(TEXT_WIDTH * fraction);
+        if (filled <= 0) return;
+        g.setPaint(new GradientPaint(0, y, accent.brighter(), 0, y + 8, accent.darker()));
+        g.fillRoundRect(TEXT_X, y, filled, 8, 8, 8);
+    }
+
+    private static void paintPictures(Graphics2D g, BingoBannerQueue.Card card, int y) {
+        int count = card.pictures.size(), shown = count > MAX_PICTURES ? MAX_PICTURES - 1 : count;
+        for (int i = 0; i < shown; i++) {
+            int x = TEXT_X + i * (PICTURE + 1);
+            g.setColor(new Color(0x1c, 0x14, 0x26, 200));
+            g.fillRoundRect(x, y, PICTURE - 1, PICTURE - 1, 7, 7);
+            g.setColor(new Color(0x564462));
+            g.drawRoundRect(x, y, PICTURE - 1, PICTURE - 1, 7, 7);
+            var icon = card.pictures.get(i).icon;
+            if (icon != null) drawPicture(g, icon, x + 1, y + 1, PICTURE - 3, 1);
+        }
+        if (shown < count) draw(g, "+" + (count - shown), FontManager.getRunescapeBoldFont(),
+            TEXT_X + shown * (PICTURE + 1) + 6, y + 10, PARCHMENT);
+    }
+
+    private static void draw(Graphics2D g, String value, Font font, int x, int y, Color color) {
+        if (value.isEmpty()) return;
+        g.setFont(font);
+        int baseline = y + g.getFontMetrics().getAscent();
+        g.setColor(new Color(0x0a070e));
+        g.drawString(value, x + 1, baseline + 1);
+        g.setColor(color);
+        g.drawString(value, x, baseline);
     }
 
     /** A capture-only footer, deliberately outside the gameplay frame and notification queue. */
@@ -197,7 +280,7 @@ final class BingoCompletionCard {
             g.drawLine(0, 0, width - 1, 0);
             g.setColor(new Color(0x34283e));
             g.fillRoundRect(14, 14, 43, 43, 8, 8);
-            drawIcon(g, card, EVIDENCE);
+            drawIcon(g, card, EVIDENCE, 14, 43, 1);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
             int available = width - 81;
             g.setFont(FontManager.getRunescapeSmallFont());
@@ -211,28 +294,50 @@ final class BingoCompletionCard {
         }
     }
 
-    private static void drawIcon(Graphics2D g, BingoBannerQueue.Card card, Color accent) {
-        var icon = card.icon;
-        if (icon != null && icon.getIconWidth() > 0 && icon.getIconHeight() > 0) {
-            var image = (Graphics2D) g.create(15, 15, 41, 41);
-            try {
-                double scale = Math.min(34.0 / icon.getIconWidth(), 34.0 / icon.getIconHeight());
-                image.translate((41 - icon.getIconWidth() * scale) / 2, (41 - icon.getIconHeight() * scale) / 2);
-                image.scale(scale, scale);
-                icon.paintIcon(null, image, 0, 0);
-            } finally {
-                image.dispose();
+    /** The picture in a square: as large as fits in whole pixels, so game sprites stay sharp. */
+    private static void drawPicture(Graphics2D g, Icon icon, int x, int y, int size, double grow) {
+        int width = icon.getIconWidth(), height = icon.getIconHeight();
+        if (width <= 0 || height <= 0) return;
+        double scale = Math.min(size / (double) width, size / (double) height);
+        if (scale >= 1) scale = Math.floor(scale);
+        scale *= grow;
+        var image = (Graphics2D) g.create();
+        try {
+            image.setRenderingHint(RenderingHints.KEY_INTERPOLATION, scale >= 1 && grow == 1
+                ? RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            image.translate(x + (size - width * scale) / 2, y + (size - height * scale) / 2);
+            image.scale(scale, scale);
+            icon.paintIcon(null, image, 0, 0);
+        } finally {
+            image.dispose();
+        }
+    }
+
+    private static void drawIcon(Graphics2D g, BingoBannerQueue.Card card, Color accent, int at, int size, double grow) {
+        if (card.icon != null && card.icon.getIconWidth() > 0 && card.icon.getIconHeight() > 0) {
+            drawPicture(g, card.icon, at, at, size, grow);
+            return;
+        }
+        // Drawn for a square of 43.
+        var shape = (Graphics2D) g.create();
+        try {
+            double scale = size / 43.0 * grow, middle = at + size / 2.0;
+            shape.translate(middle, middle);
+            shape.scale(scale, scale);
+            shape.translate(-35, -35);
+            if (card.teamFinished()) {
+                shape.setColor(GOLD);
+                shape.fillRoundRect(25, 22, 20, 15, 4, 4);
+                shape.drawRoundRect(19, 23, 10, 12, 6, 6);
+                shape.drawRoundRect(41, 23, 10, 12, 6, 6);
+                shape.fillRect(33, 36, 4, 9);
+                shape.fillRoundRect(27, 45, 16, 4, 2, 2);
+            } else {
+                shape.setColor(accent);
+                shape.fillPolygon(new int[]{35, 43, 35, 27}, new int[]{24, 35, 46, 35}, 4);
             }
-        } else if (card.teamFinished()) {
-            g.setColor(GOLD);
-            g.fillRoundRect(25, 22, 20, 15, 4, 4);
-            g.drawRoundRect(19, 23, 10, 12, 6, 6);
-            g.drawRoundRect(41, 23, 10, 12, 6, 6);
-            g.fillRect(33, 36, 4, 9);
-            g.fillRoundRect(27, 45, 16, 4, 2, 2);
-        } else {
-            g.setColor(accent);
-            g.fillPolygon(new int[]{35, 43, 35, 27}, new int[]{24, 35, 46, 35}, 4);
+        } finally {
+            shape.dispose();
         }
     }
 

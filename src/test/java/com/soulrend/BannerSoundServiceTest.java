@@ -30,7 +30,6 @@ public class BannerSoundServiceTest
 	public void newSoundsHaveTheirOwnSwitches() {
 		var off = new SoulrendConfig() {
 			@Override public boolean teamBingoCompleteSound() { return false; }
-			@Override public boolean lineCompleteSound() { return false; }
 			@Override public boolean bonusUnlockSound() { return false; }
 			@Override public boolean bingoStartEndSound() { return false; }
 			@Override public boolean lowerTheBetterSounds() { return false; }

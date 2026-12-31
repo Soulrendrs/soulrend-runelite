@@ -7,8 +7,7 @@ writes these files; no recordings or samples are used. Each is at most 3 seconds
 | --- | --- |
 | A teammate adds progress | `soulrend-teammate-progress.wav` |
 | You add progress | `soulrend-personal-progress.wav` |
-| A tile is completed (BINGOOOOO!) | `soulrend-bingo-complete.wav` |
-| A line is completed | `soulrend-line-complete.wav` |
+| A tile is completed | `soulrend-bingo-complete.wav` |
 | A mission opens | `soulrend-mission-unlocked.wav` |
 | A secret tile opens | `soulrend-secret-unlocked.wav` |
 | The final tile opens | `soulrend-final-unlocked.wav` |
