@@ -96,21 +96,11 @@ final class BudgetPilotTransport {
             if (id <= 0 || !Rsn.same(character, pilot.get("character").getAsString())) {
                 throw new IOException("Invalid pilot choice");
             }
-            int[] npcIds = new int[0];
-            String killLabel = null;
-            var adapter = pilot.get("boss_adapter");
-            if (adapter != null && adapter.isJsonObject()) {
-                var ids = adapter.getAsJsonObject().getAsJsonArray("npc_ids");
-                if (ids == null || ids.size() == 0 || ids.size() > 16) throw new IOException("Invalid boss adapter");
-                npcIds = new int[ids.size()];
-                for (int i = 0; i < ids.size(); i++) {
-                    npcIds[i] = ids.get(i).getAsInt();
-                    if (npcIds[i] <= 0) throw new IOException("Invalid boss adapter");
-                }
-                var label = adapter.getAsJsonObject().get("kill_count_label");
-                // Test targets (e.g. cows) have no kill-count message: an empty label.
-                killLabel = label == null || label.isJsonNull() ? "" : label.getAsString();
-                if (killLabel.length() > 40) throw new IOException("Invalid boss adapter");
+            BossFight fight = null;
+            // Older websites only know bosses that are one monster.
+            for (String key : new String[]{"boss_fight", "boss_adapter"}) {
+                var adapter = pilot.get(key);
+                if (fight == null && adapter != null && adapter.isJsonObject()) fight = BossFight.read(adapter.getAsJsonObject());
             }
             Long deadline = null;
             if (pilot.has("activated") && pilot.get("activated").getAsBoolean())
@@ -118,7 +108,7 @@ final class BudgetPilotTransport {
             Integer left = null;
             if (pilot.has("max_attempts") && !pilot.get("max_attempts").isJsonNull())
                 left = pilot.get("max_attempts").getAsInt() - pilot.get("attempts_used").getAsInt();
-            choices.add(new PilotChoice(id, name, boss, npcIds, killLabel, deadline, left));
+            choices.add(new PilotChoice(id, name, boss, fight, deadline, left));
         }
         return List.copyOf(choices);
     }
@@ -127,32 +117,25 @@ final class BudgetPilotTransport {
     static final class PilotChoice {
         final int id;
         final String event, boss;
-        /** Server-owned boss adapter; empty when the boss cannot be verified. */
-        final int[] npcIds;
-        final String killLabel;
+        /** Null when the boss cannot be recorded. */
+        final BossFight fight;
         /** Epoch second at which the player's time is up; null before it started. */
         final Long deadline;
         /** Null without a limit. */
         final Integer attemptsLeft;
 
-        PilotChoice(int id, String event, String boss, int[] npcIds, String killLabel, Long deadline, Integer attemptsLeft) {
+        PilotChoice(int id, String event, String boss, BossFight fight, Long deadline, Integer attemptsLeft) {
             this.id = id;
             this.event = event;
             this.boss = boss;
-            this.npcIds = npcIds.clone();
-            this.killLabel = killLabel;
+            this.fight = fight;
             this.deadline = deadline;
             this.attemptsLeft = attemptsLeft;
         }
 
         boolean playable(long now) {
-            return npcIds.length > 0 && killLabel != null && (deadline == null || now < deadline)
+            return fight != null && (deadline == null || now < deadline)
                 && (attemptsLeft == null || attemptsLeft > 0);
-        }
-
-        boolean isBoss(int npcId) {
-            for (int id : npcIds) if (id == npcId) return true;
-            return false;
         }
     }
 

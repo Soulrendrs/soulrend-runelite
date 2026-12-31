@@ -19,6 +19,9 @@ final class KillCountLine {
 		+ "(?<word>kill |completion |success |chest |harvest |lap |Total Ticket )?count is: (?<count>[\\d,]+)");
 	private static final Pattern EXACT = Pattern.compile("^Your (?:(?<name>.+?) (?<word>kill|completion)"
 		+ "|completed (?<raid>.+?)) count is: (?<count>[0-9,]+)\\.?$");
+	// Bosses that end with a chest or a success, and the Doom of Mokhaiotl, which counts deep delves.
+	private static final Pattern WHOLE = Pattern.compile("^(?:Your (?:completed )?(?<name>.+?)(?: (?<word>kill|completion|success|chest))? count is"
+		+ "|(?<delves>Deep delves) completed): ?(?<count>[0-9,]+)\\.?$");
 	private static final Pattern NUMBER = Pattern.compile("[1-9][0-9]*|[1-9][0-9]{0,2}(?:,[0-9]{3})+");
 
 	final String name;
@@ -45,6 +48,14 @@ final class KillCountLine {
 		if (!m.matches()) return null;
 		String raid = m.group("raid");
 		return new KillCountLine(raid == null ? m.group("name") : raid, m.group("word"), m.group("count"));
+	}
+
+	/** {@code line} when all of it is any kind of count, or null. Only for someone who knows which name to expect. */
+	static KillCountLine whole(String line) {
+		Matcher m = WHOLE.matcher(line);
+		if (!m.matches()) return null;
+		String delves = m.group("delves");
+		return new KillCountLine(delves == null ? m.group("name") : delves, m.group("word"), m.group("count"));
 	}
 
 	private static int number(String digits) {

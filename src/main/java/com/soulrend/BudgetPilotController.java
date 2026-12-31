@@ -46,6 +46,9 @@ final class BudgetPilotController {
         TELEPORT("teleport", "You teleported away, so this attempt is over."),
         UNTRADEABLE("untradeable", "You used an untradeable item, and this event doesn't allow those."),
         LEFT("left", "You were away from the boss for a minute, so this attempt is over."),
+        OUTSIDE("left", "You left before the end, so this attempt is over."),
+        INCOMPLETE("incomplete", "Not every boss was beaten before the chest was opened, so this one doesn't count."),
+        OTHER_MODE("incomplete", "That was a different mode than this event asks for, so it doesn't count."),
         NO_KILL_COUNT("no_kill_count", "The game showed no kill count, so this kill doesn't count."),
         SWITCHED_OFF("switched_off", "Recording was switched off, so that attempt is over."),
         CONNECTION("connection", "The connection was lost, so this attempt couldn't be finished."),
@@ -124,6 +127,10 @@ final class BudgetPilotController {
     private static final int BEFORE_HIT = 5;
     /** Ticks kept while nothing is recorded, enough to start with a hit that landed while the last kill was sent. */
     private static final int LEAD = 15;
+    /** Ticks outside the boss's place before the player has surely left it: a last message can follow. */
+    private static final int OUT = 8;
+    /** Of the boss's health that may be missing in the hits the game shows of a fight with phases. */
+    private static final int UNSEEN = 20;
     private static final int SETTLE = 3, AWAY = 100, NEARLY_UP = 600;
     private static final long LOOK_MS = 60_000L, LOOK_IDLE_MS = 120_000L, LOOK_SOONEST_MS = 10_000L, LOOK_LATEST_MS = 600_000L,
         PRICES_MS = 15 * 60_000L, RESULT_MS = 10_000L;
@@ -154,6 +161,10 @@ final class BudgetPilotController {
     /** A monster's full health by NPC ID, or null when it isn't known. */
     private volatile IntFunction<Integer> fullHealth = id -> null;
     private NPC dying;
+    /** The events whose boss has a place of its own where the player is now. */
+    private final Set<Integer> inside = new HashSet<>();
+    /** For each such event whether a fresh fight can start: the player came in from outside, or finished one there. */
+    private final Map<Integer, Boolean> fresh = new HashMap<>();
     private int settled, gameTick;
     private volatile boolean inGame;
     private boolean near, unreadable;
@@ -195,9 +206,15 @@ final class BudgetPilotController {
         List<BudgetAttemptCapture.Sample> unanswered;
         int attemptId, number, nextSequence, killTick = -1, contactAt, retryAt, failingSince = -1;
         boolean inFlight, stopping, sentFirst;
-        /** The boss that died, what other players took off it, and what was off it before the attempt. */
-        NPC dead;
-        int others, earlier;
+        /** The boss that died or was fought last, what other players took off it, and what was off it before the attempt. */
+        NPC dead, boss;
+        int bossId, others, earlier;
+        /** Damage in the whole fight: on the boss by anyone, and by other players on any part of it. */
+        int taken, helped;
+        /** What the player held in the ticks since they left the boss's place. */
+        final List<BudgetItemContainers.Holdings> outside = new ArrayList<>();
+        /** Which of the boss's {@link BossFight#finished} were seen. */
+        final Set<Integer> finished = new HashSet<>();
         List<BudgetSupplies.Use> prepot = List.of();
         long[] prepotCosts = {};
         boolean unseenBoost;
@@ -212,7 +229,9 @@ final class BudgetPilotController {
             this.freeToPlay = freeToPlay;
             this.value = value;
             this.film = film;
-            tracker = new BudgetKillTracker(event.choice.npcIds, event.choice.killLabel);
+            tracker = new BudgetKillTracker(event.choice.fight);
+            bossId = event.choice.fight.npcIds[0];
+            value.supplied = event.choice.fight.supplies;
         }
     }
 
@@ -392,7 +411,7 @@ final class BudgetPilotController {
             filmAt = cycle + FILM_PAUSE;
         }
         if (film == null && (run == null || run.stopping) && cycle >= filmAt && !armed.isEmpty() && on() && killcam.getAsBoolean())
-            film = new KillcamRecorder(npc -> eventFor(npc.getId()) != null, true, mouse);
+            film = new KillcamRecorder(this::isBoss, true, mouse);
         recorders().forEach(recorder -> recorder.clientTick(client));
         for (Film done : List.copyOf(films)) if (done.recorder.finished(cycle)) send(done);
     }
@@ -405,10 +424,46 @@ final class BudgetPilotController {
         return all;
     }
 
+    /** The event for which hitting this monster starts an attempt. */
     private Armed eventFor(int npcId) {
         long now = System.currentTimeMillis() / 1000;
-        for (Armed event : armed) if (event.choice.isBoss(npcId) && event.choice.playable(now)) return event;
+        for (Armed event : armed) if (belongs(event, npcId) && event.choice.playable(now)) return event;
         return null;
+    }
+
+    private boolean belongs(Armed event, int npcId) {
+        BossFight fight = event.choice.fight;
+        return fight.everything() ? inside.contains(event.choice.id) : fight.has(npcId);
+    }
+
+    /** What the killcam films: of a raid only its last boss. */
+    private boolean isBoss(NPC npc) {
+        long now = System.currentTimeMillis() / 1000;
+        for (Armed event : armed) if (event.choice.fight.isBoss(npc.getId()) && event.choice.playable(now)) return true;
+        return false;
+    }
+
+    /** Where the player is, for the bosses with a place of their own. */
+    private void look(Client client) {
+        for (Armed event : armed) {
+            if (!event.choice.fight.hasPlace()) continue;
+            Boolean here = event.choice.fight.inside(client);
+            if (here == null) continue;
+            if (here) {
+                inside.add(event.choice.id);
+                fresh.putIfAbsent(event.choice.id, false); // Already there when recording began.
+            } else {
+                inside.remove(event.choice.id);
+                fresh.put(event.choice.id, true);
+            }
+        }
+    }
+
+    /** Whether a fight that starts now is a whole one. */
+    private boolean fromTheStart(Client client, Armed event) {
+        BossFight fight = event.choice.fight;
+        return (!fight.hasPlace() || inside.contains(event.choice.id) && fresh.getOrDefault(event.choice.id, false))
+            && BossFight.set(client, fight.untouched) == 0;
     }
 
     /** Game thread. The player's own first hit on the boss starts an attempt. */
@@ -418,15 +473,21 @@ final class BudgetPilotController {
         NPC npc = (NPC) actor;
         // Poison, venom and the like carry no owner. They count for the player: an honest kill is never short.
         // So does the player's own thrall, which never hits higher than 3.
+        boolean fighting = run != null && !run.stopping;
         if (splat.getAmount() > 0 && splat.getHitsplatType() != HitsplatID.HEAL) {
             boolean others = splat.isOthers()
                 && !(splat.getAmount() <= 3 && client.getVarbitValue(VarbitID.ARCEUUS_RESURRECTION_ACTIVE) == 1);
             damage.computeIfAbsent(npc, hit -> new int[2])[others ? 1 : 0] += splat.getAmount();
+            if (fighting && belongs(run.event, npc.getId())) {
+                if (run.event.choice.fight.isBoss(npc.getId())) run.taken += splat.getAmount();
+                if (others) run.helped += splat.getAmount();
+            }
         }
         if (!splat.isMine()) return;
-        if (run != null && !run.stopping) {
-            if (!run.event.choice.isBoss(npc.getId())) return;
+        if (fighting) {
+            if (!belongs(run.event, npc.getId())) return;
             run.hit.add(npc);
+            seen(run, npc);
             run.contactAt = gameTick;
         } else {
             // A hit can land after the death it belongs to, but never starts a fight with something dead.
@@ -439,11 +500,21 @@ final class BudgetPilotController {
         if (dying == npc) killed(npc, client.getTickCount(), client.getGameCycle());
     }
 
+    private static void seen(Run current, NPC npc) {
+        if (!current.event.choice.fight.isBoss(npc.getId())) return;
+        current.boss = npc;
+        current.bossId = npc.getId();
+    }
+
     private boolean start(Client client, Armed event, NPC npc, int firstHit) {
         // Someone who changed gear after the first hit would get a cheaper attempt than the one they fought.
         boolean midway = firstHit < gameTick && firstHit <= gameTick - lead.size();
         if (midway || settled < SETTLE || unreadable || !event.transport.sameIdentity()) {
             if (firstHit >= 0 && (midway || status.isEmpty())) status = "This fight began before recording was ready. The next one is recorded.";
+            return false;
+        }
+        if (!fromTheStart(client, event)) {
+            status = "This fight began before recording was ready. The next one is recorded.";
             return false;
         }
         while (lead.size() > gameTick - firstHit + BEFORE_HIT) lead.removeFirst();
@@ -467,6 +538,10 @@ final class BudgetPilotController {
         film = null;
         run = current;
         current.hit.add(npc);
+        seen(current, npc);
+        int[] before = damage.getOrDefault(npc, new int[2]);
+        if (current.bossId == npc.getId()) current.taken = before[0] + before[1];
+        current.helped = before[1];
         teleports.reset();
         current.contactAt = gameTick;
         status = "";
@@ -523,6 +598,7 @@ final class BudgetPilotController {
         gameTick++;
         inGame = on();
         settled++;
+        look(client);
         recorders().forEach(recorder -> recorder.gameTick(client));
         supplies.tick(client);
         if (!on()) {
@@ -563,7 +639,7 @@ final class BudgetPilotController {
     }
 
     private void prepare(Client client) {
-        near = beside(client, null);
+        near = beside(client, null) && armed.stream().allMatch(event -> !inside.contains(event.choice.id) || fromTheStart(client, event));
         if (settled < SETTLE) return;
         BudgetItemContainers.Holdings held;
         try { held = BudgetItemContainers.read(client); }
@@ -594,9 +670,10 @@ final class BudgetPilotController {
         var view = client.getTopLevelWorldView();
         var me = client.getLocalPlayer();
         if (view == null || me == null) return false;
+        if (current != null && inside.contains(current.event.choice.id)) return true;
         for (NPC npc : view.npcs()) {
             if (npc == null) continue;
-            if (current == null ? eventFor(npc.getId()) != null : current.event.choice.isBoss(npc.getId())
+            if (current == null ? eventFor(npc.getId()) != null : current.event.choice.fight.has(npc.getId())
                     && (npc.getInteracting() == me || me.getInteracting() == npc)) return true;
         }
         return false;
@@ -614,8 +691,21 @@ final class BudgetPilotController {
         }
         if (current.film != null) current.film.surroundings(client);
         if (beside(client, current)) current.contactAt = gameTick;
-        try { sample(client, current, BudgetItemContainers.read(client)); }
-        catch (RuntimeException ex) { end(current, End.RECORDING, ex); return; }
+        BossFight fight = current.event.choice.fight;
+        for (int id : fight.finished) if (client.getVarbitValue(id) > 0) current.finished.add(id);
+        try {
+            var held = BudgetItemContainers.read(client);
+            if (fight.hasPlace() && !inside.contains(current.event.choice.id)) {
+                // A cave or raid puts the player outside when it is done, sometimes with the reward in the bag already.
+                current.outside.add(held);
+                if (current.outside.size() > OUT) end(current, End.OUTSIDE, null);
+                else pump(current);
+                return;
+            }
+            for (var missed : current.outside) sample(client, current, missed);
+            current.outside.clear();
+            sample(client, current, held);
+        } catch (RuntimeException ex) { end(current, End.RECORDING, ex); return; }
         if (current.value.untradeable) { untradeable(client, current); return; }
         if (current.value.added > 0) {
             addedItem = Math.max(0, current.value.addedItem);
@@ -623,17 +713,15 @@ final class BudgetPilotController {
             addedUntil = System.currentTimeMillis() + 3000;
         }
         if (current.tracker.died()) {
-            // The kill tick is the last scored tick: loot picked up later never counts.
-            current.killTick = client.getTickCount();
             int[] dealt = damage.getOrDefault(current.dead, new int[2]);
             Integer full = fullHealth.apply(current.dead.getId());
             current.others = dealt[1];
             // A boss that healed took more than its full health, so that never looks like help.
             if (full != null) current.earlier = Math.max(0, full - dealt[0] - dealt[1]);
-            supplies.counted();
-            current.capture.finish();
-            current.stopping = true;
-        } else if (teleported(client, current)) {
+            finish(current);
+        } else if (current.tracker.confirmed()) {
+            counted(current, client.getGameCycle());
+        } else if (!fight.hasPlace() && !fight.moves && teleported(client, current)) {
             end(current, End.TELEPORT, null);
             return;
         } else if (gameTick - current.contactAt > AWAY) {
@@ -644,6 +732,30 @@ final class BudgetPilotController {
             return;
         }
         pump(current);
+    }
+
+    /** The last recorded tick is the last one that costs anything: loot picked up later never counts. */
+    private void finish(Run current) {
+        current.killTick = current.last.tick;
+        supplies.counted();
+        current.capture.finish();
+        current.stopping = true;
+    }
+
+    /** The game counted a kill that no single death ends. */
+    private void counted(Run current, int cycle) {
+        BossFight fight = current.event.choice.fight;
+        if (current.finished.size() < fight.finished.size()) {
+            end(current, End.INCOMPLETE, null);
+            return;
+        }
+        current.others = current.helped;
+        Integer known = fight.health < 0 ? fullHealth.apply(current.bossId) : (Integer) fight.health;
+        int full = known == null ? 0 : known;
+        if (full - current.taken > full / UNSEEN) current.earlier = full - current.taken;
+        if (current.film != null && current.boss != null) current.film.counted(current.boss, cycle);
+        if (fight.hasPlace()) fresh.put(current.event.choice.id, !fight.visit);
+        finish(current);
     }
 
     private boolean teleported(Client client, Run current) {
@@ -668,7 +780,8 @@ final class BudgetPilotController {
     /** Game thread: an NPC died. Only the event's boss, hit by the player, can end an attempt. */
     synchronized void npcDied(NPC npc, int tick, int cycle) {
         dying = npc;
-        earlier.remove(npc);
+        // The next phase of a boss is not a new fight.
+        if (armed.stream().noneMatch(event -> event.choice.fight.byCount && belongs(event, npc.getId()))) earlier.remove(npc);
         if (run != null && !run.stopping && run.hit.contains(npc)) killed(npc, tick, cycle);
     }
 
@@ -691,10 +804,26 @@ final class BudgetPilotController {
     synchronized void ownItemLeftGround(int item, int quantity) { supplies.leftGround(item, quantity); }
 
     /** Game thread: a game message, used only to read the boss kill count. */
-    synchronized void gameMessage(String message, int tick) {
-        if (run == null) return;
-        run.tracker.chat(message, tick);
-        if (run.stopping) pump(run);
+    synchronized void gameMessage(String message, int tick, int cycle) {
+        if (run == null) {
+            for (Armed event : armed) {
+                BossFight fight = event.choice.fight;
+                if (!fight.byCount || !BudgetKillTracker.counts(fight, message)) continue;
+                // A kill that wasn't recorded is over now, so the next one can be.
+                earlier.clear();
+                if (fight.hasPlace()) fresh.put(event.choice.id, !fight.visit);
+            }
+            return;
+        }
+        Run current = run;
+        current.tracker.chat(message, tick);
+        if (!current.stopping && !current.tracker.died()) {
+            if (current.tracker.confirmed()) {
+                if (current.last != null) counted(current, cycle); // Else right after the first tick is recorded.
+            } else if (current.event.choice.fight.visit && BudgetKillTracker.otherMode(current.event.choice.fight, message))
+                end(current, End.OTHER_MODE, null);
+        }
+        if (current.stopping) pump(current);
     }
 
     // How an attempt ends without a kill -----------------------------------------------------------------
@@ -737,6 +866,8 @@ final class BudgetPilotController {
         forget();
         supplies.forget();
         earlier.clear();
+        inside.clear();
+        fresh.clear();
         settled = filmAt = 0;
     }
 
@@ -755,6 +886,8 @@ final class BudgetPilotController {
         if (cause == null) log.info("Lower the Better attempt {} ended without a counted kill: {}", current.number, reason.wire);
         else log.warn("Lower the Better attempt {} ended without a counted kill: {}", current.number, reason.wire, cause);
         current.end = reason;
+        // The rest of this visit is not a new attempt either.
+        fresh.computeIfPresent(current.event.choice.id, (id, was) -> !inside.contains(id));
         current.capture.invalidate();
         current.pending.clear();
         run = null;
@@ -963,7 +1096,7 @@ final class BudgetPilotController {
         KillResult result;
         try {
             if (over(current)) return;
-            int npc = current.tracker.npc(), count = current.tracker.killCount();
+            int npc = current.tracker.npc() > 0 ? current.tracker.npc() : current.bossId, count = current.tracker.killCount();
             JsonObject response = replayOnceIfLost(() -> current.event.transport.kill(current.attemptId,
                 current.nextSequence, npc, current.killTick, count, current.others, current.earlier, current.film != null));
             if (!acknowledges(response, current.attemptId, current.number, current.nextSequence, "sealed"))

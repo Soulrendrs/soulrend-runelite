@@ -8,6 +8,8 @@ import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.EnumComposition;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -29,8 +31,10 @@ import net.runelite.api.PlayerComposition;
 import net.runelite.api.Skill;
 import net.runelite.api.WorldType;
 import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.widgets.Widget;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -126,10 +130,15 @@ public class BudgetAttemptRecoveryTest {
     private final List<JsonObject> frames = new ArrayList<>();
     private boolean geared, freeWorld, recording = true, website = true;
     private final PlayerComposition outfit = fake(PlayerComposition.class, Map.of("getEquipmentId", () -> geared ? 4151 : -1));
-    private final Player me = fake(Player.class, Map.of("getPlayerComposition", () -> outfit, "getWorldLocation", () -> new WorldPoint(x, 3200, 0)));
+    private final Player me = fake(Player.class, Map.of("getPlayerComposition", () -> outfit, "getWorldLocation", () -> new WorldPoint(x, 3200, 0),
+        "getLocalLocation", () -> new LocalPoint(0, 0, -1)));
     private final ItemContainer inventory = fake(ItemContainer.class, Map.of("getItems", () -> new Item[]{new Item(bag, amount)}));
     private int stamina, immune, energy = 5000;
     private int evidence = 2, runes, ammo;
+    private boolean storage;
+    private final Set<Integer> varbits = new HashSet<>();
+    private final WorldView view = fake(WorldView.class, Map.of("npcs", () -> fake(IndexedObjectSet.class, Map.of("iterator", npcs::iterator)),
+        "getBaseX", () -> x, "getBaseY", () -> 3200));
     private final Client client = fake(Client.class, more(Map.of(
         "getLocalPlayer", () -> me, "getTickCount", () -> tick, "getVarpValue", (Answer) args -> (int) args[0] == VarPlayerID.POISON ? immune : (int) args[0] == VarPlayerID.DROPCANNON ? cannon
             : (int) args[0] == VarPlayerID.DIZANAS_QUIVER_TEMP_AMMO ? 11212 : (int) args[0] == VarPlayerID.DIZANAS_QUIVER_TEMP_AMMO_AMOUNT ? ammo : 0,
@@ -139,10 +148,11 @@ public class BudgetAttemptRecoveryTest {
         "getRealSkillLevel", () -> 99,
         "getWorldType", () -> freeWorld ? EnumSet.noneOf(WorldType.class) : EnumSet.of(WorldType.MEMBERS),
         "getItemDefinition", () -> fake(ItemComposition.class, Map.of("getName", () -> itemName, "getNote", () -> -1, "isMembers", () -> true)),
-        "getTopLevelWorldView", () -> fake(WorldView.class, Map.of("npcs", () -> fake(IndexedObjectSet.class, Map.of("iterator", npcs::iterator))))),
+        "getTopLevelWorldView", () -> view,
+        "getWorldView", () -> view), Map.of("getWidget", () -> storage ? fake(Widget.class, Map.of()) : null,
         "getEnum", () -> fake(EnumComposition.class, Map.of("getIntValue", (Answer) args -> (int) args[0] == 9 ? 560 : -1)),
         "getVarbitValue", (Answer) args -> (int) args[0] == VarbitID.RUNE_POUCH_TYPE_2 ? 9 : (int) args[0] == VarbitID.RUNE_POUCH_QUANTITY_2 ? runes
-            : (int) args[0] == VarbitID.STAMINA_DURATION ? stamina : 0, "getEnergy", () -> energy));
+            : (int) args[0] == VarbitID.STAMINA_DURATION ? stamina : varbits.contains(args[0]) ? 1 : 0, "getEnergy", () -> energy)));
     private final List<String> moments = new ArrayList<>();
     private BudgetPilotController.KillResult kill;
     private String told;
@@ -154,12 +164,9 @@ public class BudgetAttemptRecoveryTest {
         @Override default Object get() { return to(new Object[0]); }
     }
 
-    private static Map<String, Supplier<Object>> more(Map<String, Supplier<Object>> answers, String one, Supplier<Object> first, String two, Answer second,
-            String three, Supplier<Object> third) {
+    private static Map<String, Supplier<Object>> more(Map<String, Supplier<Object>> answers, Map<String, Supplier<Object>> others) {
         Map<String, Supplier<Object>> all = new HashMap<>(answers);
-        all.put(one, first);
-        all.put(two, second);
-        all.put(three, third);
+        all.putAll(others);
         return all;
     }
 
@@ -175,13 +182,14 @@ public class BudgetAttemptRecoveryTest {
         });
     }
 
-    private static NPC cow() { return fake(NPC.class, Map.of("getId", () -> BOSS)); }
+    private static NPC cow() { return npc(BOSS); }
+    private static NPC npc(int id) { return fake(NPC.class, Map.of("getId", () -> id)); }
 
     /** The website: one event with a cow, and the attempts it is sent. */
     private String answer(JsonObject sent) {
         switch (sent.get("action").getAsString()) {
             case "discover": return "{\"ranking_enabled\":false,\"pilots\":[{\"pilot_id\":5,\"name\":\"Test\",\"boss\":\"Cow\",\"character\":\"zezima jr\","
-                + "\"boss_adapter\":{\"npc_ids\":[" + BOSS + "],\"kill_count_label\":\"\"}}]}";
+                + "\"boss_adapter\":{\"npc_ids\":[" + BOSS + "],\"kill_count_label\":\"\"}" + bossFight + "}]}";
             case "preview": return "{\"ranking_enabled\":false,\"evidence\":" + evidence + ",\"allowlist\":false,\"prices\":{\"560\":100,\"11212\":1000,\"385\":800,\"4151\":2000000},\"equipment_split\":true" + best + "}";
             case "begin": begun = sent; number++; next = 0; return attempt(number, number, 0, "capturing");
             case "append": for (var frame : sent.getAsJsonArray("frames")) { frames.add(frame.getAsJsonObject()); next++; } return attempt(number, number, next, "capturing");
@@ -193,6 +201,7 @@ public class BudgetAttemptRecoveryTest {
     private int number, next, cost = 800, cheapest = Integer.MAX_VALUE;
     private String best = ",\"best_gp\":900";
     private Integer refusedItem;
+    private String bossFight = "";
 
     private void ready() {
         live = true;
@@ -736,5 +745,201 @@ public class BudgetAttemptRecoveryTest {
         for (int i = 0; i < kills.length; i++)
             assertEquals(sounds.get(i), SoulrendPlugin.killSound(new BudgetPilotController.KillResult(
                 "Test", "Cow", kills[i][0], kills[i][1], kills[i][2], false)));
+    }
+
+    // Bosses that no single death ends -------------------------------------------------------------------
+    private static final int INSIDE = 6400, REGION = 25650;
+
+    private void boss(String fight) {
+        bossFight = ",\"boss_fight\":{" + fight.replace('\'', '"') + "}";
+        ready();
+    }
+
+    private void damage(NPC npc, int type, int amount) {
+        controller.hitsplat(client, npc, splat(type, amount));
+        wait(1);
+    }
+
+    private void says(String message) { controller.gameMessage(message, tick, 0); }
+
+    private void enter() {
+        x = INSIDE;
+        wait(1);
+    }
+
+    @Test
+    public void aBossWithPhasesEndsWithTheCountNotWithADeath() {
+        boss("'npc_ids':[10,11],'part_ids':[12],'kill_count_label':'Alchemical Hydra','by_count':true,'health':100");
+        NPC first = npc(10), second = npc(11), tail = npc(12);
+        damage(first, HitsplatID.DAMAGE_ME, 50);
+        assertTrue(controller.active());
+        controller.npcDied(first, tick, 0);
+        wait(3);
+        assertTrue("the next phase", controller.active());
+        damage(tail, HitsplatID.DAMAGE_OTHER, 7);
+        damage(second, HitsplatID.DAMAGE_ME, 48);
+        controller.npcDied(second, tick, 0);
+        wait(2);
+        says("Your Vorkath kill count is: 3.");
+        assertTrue(controller.active());
+        int last = tick - 1;
+        says("Your Alchemical Hydra kill count is: 1,204.");
+        bag = 4151; // The loot is not part of it.
+        wait(3);
+        assertFalse(controller.active());
+        assertEquals(11, killed.get("npc_id").getAsInt());
+        assertEquals(1204, killed.get("kill_count").getAsInt());
+        assertEquals(last, killed.get("kill_tick").getAsInt());
+        assertEquals(7, killed.get("others_damage").getAsInt());
+        assertFalse("a few points can go unseen", killed.has("earlier_damage"));
+        assertFalse(frames.get(frames.size() - 1).get("holdings").toString().contains("4151"));
+        bag = 385;
+        killed = null;
+        damage(npc(10), HitsplatID.DAMAGE_ME, 60); // It had 60 left.
+        says("Your Alchemical Hydra kill count is: 1,205.");
+        wait(3);
+        assertEquals(40, killed.get("earlier_damage").getAsInt());
+    }
+
+    @Test
+    public void anUnrecordedKillIsOverOnceItIsCounted() {
+        boss("'npc_ids':[10,11],'kill_count_label':'Zulrah','by_count':true,'health':0");
+        NPC first = npc(10);
+        damage(first, HitsplatID.DAMAGE_ME, 5);
+        controller.bankOpened();
+        wait(3);
+        damage(first, HitsplatID.DAMAGE_ME, 5);
+        assertFalse(controller.active());
+        says("Your Zulrah kill count is: 8.");
+        damage(first, HitsplatID.DAMAGE_ME, 5);
+        assertTrue(controller.active());
+    }
+
+    @Test
+    public void aCaveOrRaidIsOneAttemptFromTheFirstMonsterToTheEnd() {
+        boss("'npc_ids':[10],'kill_count_label':'Chambers of Xeric','by_count':true,'health':50,'regions':[" + REGION + "],'visit':true,'supplies':true");
+        damage(npc(77), HitsplatID.DAMAGE_ME, 5);
+        assertFalse("outside", controller.active());
+        enter();
+        NPC guard = npc(77);
+        damage(guard, HitsplatID.DAMAGE_ME, 5);
+        assertTrue(controller.active());
+        controller.npcDied(guard, tick, 0);
+        wait(150);
+        assertTrue("walking to the next room", controller.active());
+        NPC olm = npc(10);
+        damage(olm, HitsplatID.DAMAGE_ME, 50);
+        x = 3000; // Put outside with the reward, just before the message.
+        bag = 4151;
+        wait(2);
+        says("Your completed Chambers of Xeric count is: 12.");
+        wait(3);
+        assertEquals(12, killed.get("kill_count").getAsInt());
+        assertFalse(frames.get(frames.size() - 1).get("holdings").toString().contains("4151"));
+        assertFalse(killed.has("others_damage") || killed.has("earlier_damage"));
+        bag = 385;
+        wait(5);
+        enter();
+        damage(npc(77), HitsplatID.DAMAGE_ME, 5);
+        assertTrue("a new visit", controller.active());
+        x = 3000;
+        wait(5);
+        assertTrue(controller.active());
+        x = INSIDE; // Back in time: nothing was lost.
+        wait(1);
+        assertTrue(controller.active());
+        actions.clear();
+        x = 3000;
+        wait(10);
+        assertFalse(controller.active());
+        assertTrue("" + actions, actions.contains("abort left"));
+    }
+
+    @Test
+    public void onlyAWholeVisitCountsAndOnlyInTheRightMode() {
+        boss("'npc_ids':[10],'kill_count_label':'Theatre of Blood: Hard Mode','by_count':true,'health':0,'regions':[" + REGION + "],'visit':true");
+        enter();
+        damage(npc(5), HitsplatID.DAMAGE_ME, 5);
+        actions.clear();
+        says("Your completed Theatre of Blood count is: 4.");
+        assertFalse(controller.active());
+        assertTrue("" + actions, actions.contains("abort incomplete"));
+        damage(npc(5), HitsplatID.DAMAGE_ME, 5);
+        assertFalse("still the same visit", controller.active());
+        x = 3000;
+        wait(2);
+        enter();
+        damage(npc(5), HitsplatID.DAMAGE_ME, 5);
+        assertTrue(controller.active());
+        controller.loggedOut();
+        wait(6);
+        damage(npc(5), HitsplatID.DAMAGE_ME, 5);
+        assertFalse("logged in halfway", controller.active());
+    }
+
+    @Test
+    public void everyBrotherHasToBeBeatenBeforeTheChest() {
+        boss("'npc_ids':[10,11],'kill_count_label':'Barrows','by_count':true,'health':0,'regions':[" + REGION + "],'untouched_varbits':[1,2],'finished_varbits':[1,2]");
+        for (boolean both : new boolean[]{false, true}) {
+            x = 3000;
+            varbits.clear();
+            wait(1);
+            enter();
+            killed = null;
+            damage(npc(10), HitsplatID.DAMAGE_ME, 5);
+            assertTrue(controller.active());
+            varbits.add(1);
+            wait(2);
+            damage(npc(11), HitsplatID.DAMAGE_ME, 5);
+            if (both) varbits.add(2);
+            wait(2);
+            says("Your Barrows chest count is: 30.");
+            wait(3);
+            assertFalse(controller.active());
+            assertEquals(both, killed != null);
+        }
+        wait(5);
+        damage(npc(10), HitsplatID.DAMAGE_ME, 5);
+        assertFalse("some are dead already", controller.active());
+        varbits.clear();
+        wait(5);
+        damage(npc(10), HitsplatID.DAMAGE_ME, 5);
+        assertTrue("the next run can follow without leaving", controller.active());
+    }
+
+    @Test
+    public void whatAPlaceHandsOutIsNeverRefusedButTheStartingGearIs() {
+        best = ",\"untradeables\":[6570]";
+        boss("'npc_ids':[10],'kill_count_label':'Tombs of Amascut','by_count':true,'health':0,'regions':[" + REGION + "],'visit':true,'supplies':true");
+        enter();
+        damage(npc(5), HitsplatID.DAMAGE_ME, 5);
+        bag = 6570;
+        wait(2);
+        assertTrue(controller.active());
+        x = 3000;
+        wait(12);
+        enter();
+        damage(npc(5), HitsplatID.DAMAGE_ME, 5);
+        assertFalse(controller.active());
+        assertTrue(controller.status(), controller.status().contains("untradeable"));
+    }
+
+    @Test
+    public void whatComesBackFromARaidsStorageIsReportedAsTheirOwn() {
+        amount = 5;
+        boss("'npc_ids':[10],'kill_count_label':'Chambers of Xeric','by_count':true,'health':0,'regions':[" + REGION + "],'visit':true,'supplies':true");
+        enter();
+        damage(npc(5), HitsplatID.DAMAGE_ME, 5);
+        storage = true;
+        amount = 2;
+        wait(2);
+        amount = 5;
+        wait(1);
+        storage = false;
+        assertEquals(4000, controller.overlay().gp);
+        wait(12);
+        var own = new ArrayList<String>();
+        for (var frame : frames) if (frame.has("own")) own.add(frame.get("own").toString());
+        assertEquals(List.of("{\"385\":3}"), own);
     }
 }

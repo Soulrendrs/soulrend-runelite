@@ -113,6 +113,8 @@ final class BudgetValue {
     int addedItem;
     /** An item staff did not allow, or 0. */
     int refused;
+    /** The boss's own place hands out untradeable supplies: then only what is brought along can be refused. */
+    boolean supplied;
     /** Whether that is because it is untradeable: then the attempt ends at once. */
     boolean untradeable;
 
@@ -152,7 +154,7 @@ final class BudgetValue {
         for (var entry : items.entrySet()) {
             int id = entry.getKey(), quantity = entry.getValue();
             int delta = later ? Math.max(0, quantity - previous.getOrDefault(id, 0) - used.getOrDefault(id, 0) - back.getOrDefault(id, 0)) : quantity;
-            if (delta == 0 || banned(id)) continue;
+            if (delta == 0 || !(later && supplied) && banned(id)) continue;
             Long unit = free.test(id) ? Long.valueOf(0) : prices.of(id);
             if (unit == null) {
                 if (!untradeable) refused = id;
