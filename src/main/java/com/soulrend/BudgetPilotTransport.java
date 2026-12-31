@@ -47,11 +47,15 @@ final class BudgetPilotTransport {
     private boolean equipmentSplit;
     /** Whether the website takes what else happened: help, prepot and own things picked up. Older ones refuse it. */
     private volatile boolean detailed;
+    /** Whether it counts what a rune pouch and Dizana's quiver hold. */
+    private volatile boolean inside;
 
     JsonObject preview() throws IOException {
         JsonObject result = request("preview", Map.of());
         equipmentSplit = result.has("equipment_split") && result.get("equipment_split").getAsBoolean();
-        detailed = result.has("evidence") && result.get("evidence").getAsInt() >= 2;
+        int evidence = result.has("evidence") ? result.get("evidence").getAsInt() : 0;
+        detailed = evidence >= 2;
+        inside = evidence >= 3;
         return result;
     }
 
@@ -59,9 +63,12 @@ final class BudgetPilotTransport {
     void sameWebsite(BudgetPilotTransport before) {
         equipmentSplit = before.equipmentSplit;
         detailed = before.detailed;
+        inside = before.inside;
     }
 
     boolean detailed() { return detailed; }
+
+    boolean countsInside() { return inside; }
 
     JsonObject activate() throws IOException { return request("activate", Map.of()); }
 
