@@ -19,13 +19,27 @@ public class ConfigDisclosureTest
 	@Test
 	public void sendingSettingsCarryTheRequiredWarningAndExtrasAreOff() throws Exception
 	{
-		for (String name : new String[]{"automaticEvidence", "twoFrameEvidence", "liveStatPreview", "submitInferredDuplicates", "proofKillcams",
-			"recordAttempts", "attemptKillcams", "killcamMouse"})
+		// The install warning covers the first four; everything else is the player's own choice.
+		var sending = new java.util.LinkedHashMap<String, Object>();
+		for (String name : new String[]{"automaticEvidence", "recordAttempts", "killcams", "killcamMouse"}) sending.put(name, true);
+		sending.put("twoFrameEvidence", false);
+		sending.put("liveStatPreview", false);
+		sending.put("unclearDrops", UnclearDrops.IGNORE);
+		for (var entry : sending.entrySet())
 		{
-			Method setting = SoulrendConfig.class.getMethod(name);
-			assertTrue(name, setting.getAnnotation(ConfigItem.class).warning().startsWith(REQUIRED));
-			// The install warning covers the screenshots, killcams and Lower the Better; everything else is the player's own choice.
-			assertEquals(name, java.util.Set.of("automaticEvidence", "recordAttempts", "attemptKillcams", "killcamMouse", "proofKillcams").contains(name), setting.invoke(defaults));
+			Method setting = SoulrendConfig.class.getMethod(entry.getKey());
+			assertTrue(entry.getKey(), setting.getAnnotation(ConfigItem.class).warning().startsWith(REQUIRED));
+			assertEquals(entry.getKey(), entry.getValue(), setting.invoke(defaults));
+		}
+	}
+
+	@Test
+	public void everySettingIsInAGroup()
+	{
+		for (Method setting : SoulrendConfig.class.getMethods())
+		{
+			ConfigItem item = setting.getAnnotation(ConfigItem.class);
+			if (item != null && !item.hidden()) assertFalse(item.keyName(), item.section().isEmpty());
 		}
 	}
 

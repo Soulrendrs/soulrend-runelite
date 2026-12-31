@@ -71,9 +71,6 @@ public class BingoClogBannerOverlay extends Overlay {
 	@Inject
 	TileIcons icons;
 
-	/** Cards wait while the player fights; set by the plugin. */
-	FightQuiet quiet = new FightQuiet(() -> false);
-
 	@Inject
 	SoulrendConfig config;
 
@@ -145,15 +142,17 @@ public class BingoClogBannerOverlay extends Overlay {
 		var total = vCollapseEnd + H_COLLAPSE_MS;
 
 		if (active == null || now - startedAt >= total) {
-			var bingo = bingoCards.current(now, quiet.hold(now));
+			var bingo = bingoCards.current(now);
 			if (bingo != null) {
 				if (lastBingoCard != bingo) {
 					lastBingoCard = bingo;
 					if (bingo.icon == null) icons.load(bingo.itemId, bingo.skill, bingo.iconPath, icon -> bingo.icon = icon);
+					for (var picture : bingo.pictures.subList(0, Math.min(BingoCompletionCard.MAX_PICTURES, bingo.pictures.size())))
+						if (picture.icon == null) icons.load(picture.itemId, picture.skill, picture.iconPath, icon -> picture.icon = icon);
 				}
 				double scale = config == null ? 1.0 : Math.max(75, Math.min(150, config.bingoPopupScale())) / 100.0;
 				int width = (int) Math.ceil(BingoCompletionCard.WIDTH * scale);
-				int height = (int) Math.ceil(BingoCompletionCard.HEIGHT * scale);
+				int height = (int) Math.ceil(BingoCompletionCard.height(g, bingo) * scale);
 				var cardGraphics = (Graphics2D) g.create();
 				try {
 					var offset = dodge(width, height);

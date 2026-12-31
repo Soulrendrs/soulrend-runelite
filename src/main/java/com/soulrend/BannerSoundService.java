@@ -19,7 +19,6 @@ public class BannerSoundService {
 		TEAM_PROGRESS("sounds/soulrend-teammate-progress.wav"),
 		SELF_PROGRESS("sounds/soulrend-personal-progress.wav"),
 		COMPLETION("sounds/soulrend-bingo-complete.wav"),
-		LINE_COMPLETE("sounds/soulrend-line-complete.wav"),
 		MISSION_UNLOCKED("sounds/soulrend-mission-unlocked.wav"),
 		SECRET_UNLOCKED("sounds/soulrend-secret-unlocked.wav"),
 		FINAL_UNLOCKED("sounds/soulrend-final-unlocked.wav", 3000),

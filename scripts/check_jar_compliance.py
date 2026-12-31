@@ -18,7 +18,7 @@ REQUIRED = {
     *(PACKAGE + "sounds/" + name for name in (
         "soulrend-teammate-progress.wav", "soulrend-personal-progress.wav",
         "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav",
-        "soulrend-line-complete.wav", "soulrend-mission-unlocked.wav",
+        "soulrend-mission-unlocked.wav",
         "soulrend-secret-unlocked.wav", "soulrend-final-unlocked.wav",
         "soulrend-bingo-start.wav", "soulrend-bingo-end.wav",
         "soulrend-attempt-start.wav", "soulrend-attempt-stopped.wav",

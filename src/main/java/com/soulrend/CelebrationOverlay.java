@@ -18,7 +18,7 @@ import net.runelite.client.ui.overlay.OverlayUtil;
 
 /** Fireworks around the player's own character, and "gz" from a teammate above it. Drawn on top, only for this player. */
 final class CelebrationOverlay extends Overlay {
-	static final int TILE = 1, LINE = 2, BOARD = 3;
+	static final int TILE = 1, BOARD = 2;
 	static final long ROCKET_MS = 1500, ROCKET_GAP_MS = 260, CHEER_MS = 3500;
 	private static final int SPARKS = 18, MAX_CHEERS = 5;
 	private static final Color[] COLORS = {new Color(0xf0ca79), new Color(0xb59af4), new Color(0xa0e7bc), new Color(0x92c5f5)};
@@ -50,7 +50,7 @@ final class CelebrationOverlay extends Overlay {
 		startedAt = seed = now;
 	}
 
-	static int rockets(int size, boolean party) { return (size == BOARD ? 9 : size == LINE ? 5 : 2) * (party ? 2 : 1); }
+	static int rockets(int size, boolean party) { return (size == BOARD ? 9 : 2) * (party ? 2 : 1); }
 
 	void cheer(String from) {
 		if (cheers.size() < MAX_CHEERS) cheers.add(from);

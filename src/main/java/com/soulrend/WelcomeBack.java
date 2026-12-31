@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.stream.Collectors;
 
 /**
  * What the team finished while this character was away. The finished tiles last seen are kept in the plugin's own
@@ -64,14 +65,17 @@ final class WelcomeBack {
 	static BingoBannerQueue.Card card(int event, String team, List<ConfirmedTile> news, TeamScreen.Board board, Runnable onShown) {
 		var closest = board == null ? null : board.closest();
 		var first = news.get(0);
-		String detail = closest == null ? first.name + (news.size() == 1 ? "" : " +" + (news.size() - 1) + " more")
-			: "Closest: " + closest.name + String.format(Locale.ROOT, ", %,d / %,d%s", closest.value, closest.target,
+		String names = news.size() == 1 ? "" : news.stream().map(tile -> tile.name).collect(Collectors.joining(", "));
+		String next = closest == null ? null : "Closest: " + closest.name + String.format(Locale.ROOT, ", %,d / %,d%s", closest.value, closest.target,
 				BingoApiClient.unitSuffix(closest.unit));
 		var card = new BingoBannerQueue.Card(event + ":welcome", "Your team finished "
-			+ (news.size() == 1 ? first.name : news.size() + " tiles"), team, detail, false, onShown,
+			+ (news.size() == 1 ? first.name : news.size() + " tiles"), team, names, false, onShown,
 			first.item_id, first.icon_path, first.skill);
 		card.heading = "Welcome back!";
-		card.chat = "Welcome back! " + card.objective + ". " + detail + ".";
+		card.note = next;
+		if (news.size() > 1) card.pictures = news.stream()
+			.map(tile -> new BingoBannerQueue.Picture(tile.item_id, tile.icon_path, tile.skill)).collect(Collectors.toList());
+		card.chat = "Welcome back! " + card.objective + (names.isEmpty() ? "" : ": " + names) + "." + (next == null ? "" : " " + next + ".");
 		return card;
 	}
 }

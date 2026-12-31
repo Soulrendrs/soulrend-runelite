@@ -82,24 +82,20 @@ public interface SoulrendConfig extends Config {
 		description = "Shows a popup when a bingo screenshot is taken. It says nothing about approval.")
 	default boolean evidenceCaptureBanner() { return false; }
 
-	@ConfigItem(keyName = "quietFights", name = "Quiet during fights", section = popupSection, position = 6,
-		description = "Popups wait until you've been out of combat for 10 seconds (5 minutes at most), then come together in one card.")
-	default boolean quietFights() { return true; }
-
-	@ConfigItem(keyName = "popupEffects", name = "Effects", section = popupSection, position = 7,
-		description = "Moving popups, and fireworks around your character for a finished tile, line or board. Only you see them.")
+	@ConfigItem(keyName = "popupEffects", name = "Effects", section = popupSection, position = 6,
+		description = "Moving popups, and fireworks around your character for a finished tile or board. Only you see them.")
 	default PopupEffects popupEffects() { return PopupEffects.FIREWORKS; }
 
 	@Range(min = 75, max = 150)
 	@Units(Units.PERCENT)
-	@ConfigItem(keyName = "bingoPopupScale", name = "Size", section = popupSection, position = 8,
+	@ConfigItem(keyName = "bingoPopupScale", name = "Size", section = popupSection, position = 7,
 		description = "Size of the popups, from 75% to 150%.")
 	default int bingoPopupScale() { return 100; }
 
 	// ---- Sounds ----
 
 	@ConfigItem(keyName = "sounds", name = "Play sounds", section = soundSection, position = 1,
-		description = "Big moments: finished tiles and lines, new missions, event starts and ends, attempts and rounds. Everything: also progress, welcome back, cheers and drops your team needs.")
+		description = "Big moments: finished tiles, new missions, event starts and ends, attempts and rounds. Everything: also progress, welcome back, cheers and drops your team needs.")
 	default SoundLevel sounds() { return SoundLevel.EVERYTHING; }
 
 	@Range(min = 0, max = 100)

@@ -19,7 +19,7 @@ public final class PlayerExperienceChecks {
         final EnumMap<Preference,Object> values = new EnumMap<>(Preference.class);
         boolean reject;
         Store() {
-            for (Preference key : Preference.values()) values.put(key, key.min < 0 ? Boolean.TRUE : key.min);
+            for (Preference key : Preference.values()) values.put(key, key.choices != null ? key.choices[0] : key.min < 0 ? Boolean.TRUE : key.min);
         }
         public Object read(Preference key) { return values.get(key); }
         public void write(Preference key, Object value) { if (!reject) values.put(key, value); }
@@ -90,14 +90,18 @@ public final class PlayerExperienceChecks {
         check(!text(ui.awardsPanel()).contains("Trial participant"), "unverified awards hidden");
         check(text(ui.privacyPanel()).contains("Recording inactive") && text(ui.privacyPanel()).contains("Bingo screenshots: off"), "screenshots off");
         check(!ui.publish(second, a, Screenshots.ON, Capture.CLASSIC_ACTIVE, state(Verification.VERIFIED, Connection.CONNECTED)), "duplicate response rejected");
-        JCheckBox popup = find(ui.settingsPanel(), JCheckBox.class, Preference.SELF_POPUP.label);
+        JCheckBox popup = find(ui.settingsPanel(), JCheckBox.class, Preference.CAPTURE_POPUP.label);
         check(popup != null && popup.isSelected(), "existing preference read");
         popup.doClick(0);
-        check(Boolean.FALSE.equals(store.read(Preference.SELF_POPUP)), "writes existing key");
+        check(Boolean.FALSE.equals(store.read(Preference.CAPTURE_POPUP)), "writes existing key");
         ui.refreshSettings();
-        check(!find(ui.settingsPanel(), JCheckBox.class, Preference.SELF_POPUP.label).isSelected(), "persisted across rebuild");
+        check(!find(ui.settingsPanel(), JCheckBox.class, Preference.CAPTURE_POPUP.label).isSelected(), "persisted across rebuild");
         popup.doClick(0);
-        check(Boolean.FALSE.equals(store.read(Preference.SELF_POPUP)), "detached control ignored");
+        check(Boolean.FALSE.equals(store.read(Preference.CAPTURE_POPUP)), "detached control ignored");
+        JComboBox<?> tiles = find(ui.settingsPanel(), JComboBox.class, Preference.TILE_POPUPS.label);
+        tiles.setSelectedIndex(1);
+        check(store.read(Preference.TILE_POPUPS) == Preference.TILE_POPUPS.choices[1], "dropdown persisted");
+        check(Preference.TILE_POPUPS.parse("MINE") == Preference.TILE_POPUPS.choices[1], "dropdown read from its stored name");
         JSpinner volume = find(ui.settingsPanel(), JSpinner.class, Preference.VOLUME.label);
         volume.setValue(42);
         check(Integer.valueOf(42).equals(store.read(Preference.VOLUME)), "volume persisted");

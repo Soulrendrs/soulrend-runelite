@@ -27,18 +27,22 @@ public class BannerSoundServiceTest
 	}
 
 	@Test
-	public void newSoundsHaveTheirOwnSwitches() {
-		var off = new SoulrendConfig() {
-			@Override public boolean teamBingoCompleteSound() { return false; }
-			@Override public boolean lineCompleteSound() { return false; }
-			@Override public boolean bonusUnlockSound() { return false; }
-			@Override public boolean bingoStartEndSound() { return false; }
-			@Override public boolean lowerTheBetterSounds() { return false; }
-			@Override public boolean huntSounds() { return false; }
-			@Override public boolean extraSounds() { return false; }
+	public void bigMomentsLeavesOutTheEverydayNews() {
+		var small = java.util.EnumSet.of(BannerSoundService.BingoCue.TEAM_PROGRESS, BannerSoundService.BingoCue.SELF_PROGRESS,
+			BannerSoundService.BingoCue.WELCOME_BACK, BannerSoundService.BingoCue.CHEER, BannerSoundService.BingoCue.NEEDED_ITEM);
+		for (var cue : BannerSoundService.BingoCue.values()) {
+			org.junit.Assert.assertTrue(cue.name(), cue.enabled(sounds(SoundLevel.EVERYTHING)));
+			org.junit.Assert.assertEquals(cue.name(), !small.contains(cue), cue.enabled(sounds(SoundLevel.BIG_MOMENTS)));
+			org.junit.Assert.assertEquals(cue.name(), !small.contains(cue), cue.wanted(sounds(SoundLevel.BIG_MOMENTS)));
+			org.junit.Assert.assertFalse(cue.name(), cue.enabled(sounds(SoundLevel.OFF)));
+			org.junit.Assert.assertTrue("the chat line still comes without sound", cue.wanted(sounds(SoundLevel.OFF)));
+		}
+	}
+
+	private static SoulrendConfig sounds(SoundLevel level) {
+		return new SoulrendConfig() {
+			@Override public SoundLevel sounds() { return level; }
 		};
-		for (var cue : BannerSoundService.BingoCue.values())
-			org.junit.Assert.assertEquals(cue.name(), cue.ordinal() < 3, cue.enabled(off));
 	}
 
 	@Test

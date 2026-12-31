@@ -32,7 +32,7 @@ public class EventStartAnnouncerTest {
         assertEquals("Soulrend", EventStartAnnouncer.card(rows.get(2), () -> {}).source);
         var card = EventStartAnnouncer.card(rows.get(1), () -> {});
         assertTrue(card.started());
-        assertEquals("THE EVENT HAS STARTED!", BingoCompletionCard.heading(card));
+        assertEquals("The event has started!", BingoCompletionCard.heading(card));
         assertNotEquals("same number, other type", card.key, EventStartAnnouncer.card(rows.get(0), () -> {}).key);
     }
 
