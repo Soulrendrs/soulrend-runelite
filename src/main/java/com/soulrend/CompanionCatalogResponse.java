@@ -52,13 +52,15 @@ final class CompanionCatalogResponse {
         /** Seconds the player can still play, only running in the game; null before the start and for a shared clock. */
         final Long timeLeft;
         final String prize, buyIn;
-        final List<Attempt> attempts;
-        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, Long timeLeft, List<Attempt> attempts, GameplayState gameplay, String prize, String buyIn) {
+        /** The newest, and the best to show: one that is recording now, then the cheapest kills. */
+        final List<Attempt> attempts, best;
+        BudgetDetail(String boss, long challengeMinutes, Long maxAttempts, Long used, Long deadline, Long timeLeft, List<Attempt> attempts, List<Attempt> best, GameplayState gameplay, String prize, String buyIn) {
             this.timeLeft = timeLeft;
             this.prize = prize; this.buyIn = buyIn;
             this.gameplay = gameplay;
             this.boss = boss; this.challengeMinutes = challengeMinutes; this.maxAttempts = maxAttempts;
             this.used = used; this.deadline = deadline; this.attempts = List.copyOf(attempts);
+            this.best = List.copyOf(best);
         }
     }
     /** Snapshot rows have no stable server occurrence ID. Never use them for alerts/replay. */
@@ -172,7 +174,7 @@ final class CompanionCatalogResponse {
         Long max = optionalInteger(requirements.get("max_attempts"));
         if (max != null && max == 0) throw new IllegalArgumentException();
         Long used = null, deadline = null, timeLeft = null;
-        List<Attempt> attempts = new ArrayList<>();
+        List<Attempt> attempts = List.of(), best = List.of();
         if (registration == EventDescriptor.Registration.ACCEPTED
                 && eligibility == EventDescriptor.Eligibility.ELIGIBLE && row.has("progress")) {
             JsonObject progress = row.getAsJsonObject("progress");
@@ -181,23 +183,9 @@ final class CompanionCatalogResponse {
             if (!Objects.equals(max, limit)) throw new IllegalArgumentException();
             deadline = epoch(progress.get("deadline_at_epoch"));
             timeLeft = optionalInteger(progress.get("time_left_seconds"));
-            JsonArray history = progress.getAsJsonArray("recent_attempts");
-            if (history == null || history.size() > 5 || history.size() > used) throw new IllegalArgumentException();
-            Set<Long> numbers = new HashSet<>();
-            for (JsonElement element : history) {
-                JsonObject a = element.getAsJsonObject();
-                long n = integer(a.get("number"));
-                String status = string(a.get("status"), 20), verification = string(a.get("verification"), 20);
-                if (n == 0 || !numbers.add(n) || !Set.of("capturing", "sealed", "invalid").contains(status)
-                        || !Set.of("none", "pending", "verified", "rejected").contains(verification))
-                    throw new IllegalArgumentException();
-                Long start = epoch(a.get("started_at_epoch")), end = epoch(a.get("ended_at_epoch"));
-                if (start == null || end != null && end < start) throw new IllegalArgumentException();
-                if (!"sealed".equals(status) && !"none".equals(verification))
-                    throw new IllegalArgumentException();
-                attempts.add(new Attempt(n, status, verification, start, end, optionalInteger(a.get("scored_gp")),
-                    optionalString(a.get("note"), 200)));
-            }
+            attempts = attempts(progress.getAsJsonArray("recent_attempts"), used);
+            // Older websites only send the newest ones.
+            best = progress.has("best_attempts") ? attempts(progress.getAsJsonArray("best_attempts"), used) : attempts;
         }
         // This additive field is explanatory only. A malformed future diagnostic
         // must not take down otherwise valid Classic and competition catalog rows.
@@ -207,9 +195,30 @@ final class CompanionCatalogResponse {
         } catch (IllegalArgumentException ignored) {
             // Unknown status never grants recording, registration or ranking.
         }
-        return new BudgetDetail(boss, minutes, max, used, deadline, timeLeft, attempts, gameplay,
+        return new BudgetDetail(boss, minutes, max, used, deadline, timeLeft, attempts, best, gameplay,
             optionalString(requirements.get("prize"), 100), optionalString(requirements.get("buy_in_amount"), 100));
     }
+    private static List<Attempt> attempts(JsonArray history, long used) {
+        if (history == null || history.size() > 5 || history.size() > used) throw new IllegalArgumentException();
+        List<Attempt> attempts = new ArrayList<>();
+        Set<Long> numbers = new HashSet<>();
+        for (JsonElement element : history) {
+            JsonObject a = element.getAsJsonObject();
+            long n = integer(a.get("number"));
+            String status = string(a.get("status"), 20), verification = string(a.get("verification"), 20);
+            if (n == 0 || !numbers.add(n) || !Set.of("capturing", "sealed", "invalid").contains(status)
+                    || !Set.of("none", "pending", "verified", "rejected").contains(verification))
+                throw new IllegalArgumentException();
+            Long start = epoch(a.get("started_at_epoch")), end = epoch(a.get("ended_at_epoch"));
+            if (start == null || end != null && end < start) throw new IllegalArgumentException();
+            if (!"sealed".equals(status) && !"none".equals(verification))
+                throw new IllegalArgumentException();
+            attempts.add(new Attempt(n, status, verification, start, end, optionalInteger(a.get("scored_gp")),
+                optionalString(a.get("note"), 200)));
+        }
+        return attempts;
+    }
+
     private static EventKey eventKey(JsonObject row) {
         // Explicit null, numbers, whitespace, mismatched type/id and noncanonical
         // numeric spellings fail closed. Only an absent field is legacy v1.

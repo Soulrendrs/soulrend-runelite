@@ -52,6 +52,14 @@ public class CompanionCatalogResponseTest {
         assertEquals("sarachnis",detail.boss);
         assertEquals(1,detail.attempts.size());
         assertEquals("pending",detail.attempts.get(0).verification);
+        assertEquals("an older website only sends the newest",1,detail.best.size());
+        String ranked = revealed.replace("\"attempts_used\":1,\"max_attempts\":3,","\"attempts_used\":2,\"max_attempts\":3,\"best_attempts\":["
+            +"{\"number\":2,\"status\":\"sealed\",\"verification\":\"verified\",\"started_at_epoch\":1797638400,\"scored_gp\":5},"
+            +"{\"number\":1,\"status\":\"sealed\",\"verification\":\"pending\",\"started_at_epoch\":1797638400,\"scored_gp\":9}],");
+        detail = CompanionCatalogResponse.parse(200,catalog("available",ranked)).budgets.get(new EventKey(EventKey.LOWER_THE_BETTER,7));
+        assertEquals(1,detail.attempts.size());
+        assertEquals(2,detail.best.get(0).number);
+        assertEquals(1,detail.best.get(1).number);
         assertFalse(parsed.events.get(0).allows(EventDescriptor.Capability.RECORD_ATTEMPT));
         assertEquals(CompanionCatalogResponse.State.MALFORMED,CompanionCatalogResponse.parse(200,
             catalog("available",revealed.replace("\"ranking_enabled\":false","\"ranking_enabled\":true"))).state);
