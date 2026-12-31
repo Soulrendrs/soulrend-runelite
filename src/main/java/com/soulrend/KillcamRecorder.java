@@ -340,11 +340,14 @@ final class KillcamRecorder {
     }
 
     /** Whether this death is the kill that ends the film. */
-    boolean died(NPC npc, int cycle) {
+    boolean died(NPC npc, int cycle) { return targets.test(npc) && counted(npc, cycle); }
+
+    /** The game counted the kill, for a boss whose death alone doesn't say so. @param npc the boss as last fought */
+    boolean counted(NPC npc, int cycle) {
         KillcamClip.Actor role = clip == null ? null : cast.get(npc);
-        if (role == null || clip.killedAt >= 0 || !targets.test(npc)) return false;
+        if (role == null || clip.killedAt >= 0) return false;
         role.boss = true;
-        clip.killedAt = cycle - started;
+        clip.killedAt = Math.min(clip.end, cycle - started);
         clip.from = Math.min(clip.killedAt, fights.getOrDefault(npc, role.from));
         killed = npc;
         return true;

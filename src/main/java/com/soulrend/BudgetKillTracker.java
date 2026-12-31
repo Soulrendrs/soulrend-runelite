@@ -1,80 +1,63 @@
 package com.soulrend;
 
-import java.util.HashSet;
-import java.util.Set;
-import java.util.TreeMap;
+import java.util.Locale;
 
 /**
- * Pairs a boss death with its kill-count game message for one Lower the Better attempt.
- * This is evidence for the server, not proof of personal kill attribution.
- * Game thread only. The first matching NPC death still ends the capture candidate.
+ * Decides when one Lower the Better attempt is a kill. The game's own kill count message is what confirms it; a boss
+ * without phases also ends the attempt the moment it dies, some ticks before that message.
+ * This is evidence for the server, not proof of personal kill attribution. Game thread only.
  */
 final class BudgetKillTracker {
-    static final int WINDOW_TICKS = 5;
+    /** Ticks after the death in which the message can come: it waits for the death to play out. */
+    static final int WINDOW_TICKS = 25;
 
-    private final Set<Integer> npcIds = new HashSet<>();
-    private final String label;
-    // At most WINDOW_TICKS + 1 recent ticks before death; conflicting values at one tick map to zero.
-    private final TreeMap<Integer, Integer> recent = new TreeMap<>();
+    private final BossFight fight;
     private int deathNpc, deathTick = -1, count;
-    private boolean ambiguous;
 
-    BudgetKillTracker(int[] npcIds, String label) {
-        if (npcIds == null || npcIds.length == 0 || label == null)
-            throw new IllegalArgumentException("Boss adapter required");
-        for (int id : npcIds) {
-            if (id <= 0) throw new IllegalArgumentException("Invalid NPC ID");
-            this.npcIds.add(id);
-        }
-        this.label = label.trim();
-    }
+    BudgetKillTracker(BossFight fight) { this.fight = fight; }
 
-    /** @return true when this is the first death of an adapter NPC in the attempt. */
+    /** @return true when this is the death that ends the attempt. */
     boolean npcDied(int npcId, int tick) {
-        if (tick < 0 || deathNpc > 0 || !npcIds.contains(npcId)) return false;
+        if (tick < 0 || fight.byCount || deathNpc > 0 || !fight.isBoss(npcId)) return false;
         deathNpc = npcId;
         deathTick = tick;
-        recent.forEach((when, value) -> {
-            if (withinWindow(when)) accept(value);
-        });
-        recent.clear();
         return true;
     }
 
     void chat(String message, int tick) {
-        if (message == null || tick < 0 || label.isEmpty() || ambiguous || confirmed()) return;
-        KillCountLine line = KillCountLine.exact(message.trim());
+        if (message == null || tick < 0 || confirmed() || expired(tick)) return;
+        if (counts(fight, message)) count = KillCountLine.whole(message.trim()).count;
+    }
+
+    /** Whether the game says here that this boss was killed. */
+    static boolean counts(BossFight fight, String message) {
+        KillCountLine line = KillCountLine.whole(message.trim());
         // An unreadable number is a count of 0, which never confirms a kill.
-        if (line == null || !line.kill || line.count <= 0 || !label.equalsIgnoreCase(line.name)) return;
-        if (died()) {
-            if (withinWindow(tick)) accept(line.count);
-            return;
-        }
-        recent.merge(tick, line.count, (first, second) -> first.equals(second) ? first : 0);
-        long oldest = (long) recent.lastKey() - WINDOW_TICKS;
-        recent.entrySet().removeIf(entry -> entry.getKey() < oldest);
+        return line != null && line.count > 0 && !fight.label.isEmpty() && name(line.name).equals(name(fight.label));
     }
 
-    private boolean withinWindow(int tick) {
-        return Math.abs((long) tick - deathTick) <= WINDOW_TICKS;
+    /** The same place, but another mode of it, such as the challenge mode of a raid. */
+    static boolean otherMode(BossFight fight, String message) {
+        KillCountLine line = KillCountLine.whole(message.trim());
+        if (line == null || line.count <= 0) return false;
+        String done = name(line.name), asked = name(fight.label);
+        return !done.equals(asked) && (done.startsWith(asked + " ") || asked.startsWith(done + " "));
     }
 
-    private void accept(int value) {
-        if (value <= 0 || (count > 0 && count != value)) ambiguous = true;
-        else count = value;
+    /** The game writes "Leviathan" and "Theatre of Blood: Hard Mode"; articles and colons say nothing. */
+    private static String name(String text) {
+        return text.toLowerCase(Locale.ROOT).replace(":", "").replaceFirst("^the ", "").replaceFirst(" normal mode$", "").trim();
     }
 
     boolean died() { return deathNpc > 0; }
 
     /** Death-only adapters remain staging test fixtures, not proof of a personal kill. */
-    boolean confirmed() {
-        return died() && (label.isEmpty() || (!ambiguous && count > 0));
-    }
+    boolean confirmed() { return fight.label.isEmpty() ? died() : count > 0; }
 
     boolean expired(int tick) {
         return died() && !confirmed() && (long) tick - deathTick > WINDOW_TICKS;
     }
 
     int npc() { return deathNpc; }
-    int killCount() { return confirmed() ? (label.isEmpty() ? 1 : count) : 0; }
+    int killCount() { return confirmed() ? (fight.label.isEmpty() ? 1 : count) : 0; }
 }

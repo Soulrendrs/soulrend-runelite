@@ -104,14 +104,14 @@ public final class IndependentReleaseChecks {
         rejects(IllegalStateException.class, capture::finish);
     }
     private void killBoundaries() {
-        for (int delta : new int[]{-6,-5,0,5,6}) {
-            var tracker = new BudgetKillTracker(new int[]{100}, "Synthetic boss");
+        for (int delta : new int[]{-6,-5,0,25,26}) {
+            var tracker = new BudgetKillTracker(new BossFight(new int[]{100}, "Synthetic boss"));
             check(!tracker.npcDied(101, 100), "Wrong NPC ignored");
             tracker.chat("Your wrong boss kill count is: 1.", 100);
             if (delta < 0) tracker.chat("Your Synthetic boss kill count is: 3.", 100 + delta);
             check(tracker.npcDied(100, 100), "Correct NPC signal");
             if (delta >= 0) tracker.chat("Your Synthetic boss kill count is: 3.", 100 + delta);
-            check(tracker.confirmed() == (Math.abs(delta) <= 5), "Kill signal window: " + delta);
+            check(tracker.confirmed() == (delta <= 25), "Kill signal window: " + delta);
             check(!tracker.npcDied(100, 101), "Duplicate death ignored");
         }
     }

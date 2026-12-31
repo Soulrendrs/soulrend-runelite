@@ -11,7 +11,7 @@ public class BudgetKillTrackerTest {
 
     @Test
     public void deathAndKillCountWithinWindowConfirm() {
-        var tracker = new BudgetKillTracker(new int[] {SARACHNIS}, "Sarachnis");
+        var tracker = new BudgetKillTracker(new BossFight(new int[] {SARACHNIS}, "Sarachnis"));
         assertTrue(tracker.npcDied(SARACHNIS, 100));
         assertFalse(tracker.confirmed());
         tracker.chat("Your Sarachnis kill count is: 1,204.", 101);
@@ -22,7 +22,7 @@ public class BudgetKillTrackerTest {
 
     @Test
     public void otherNpcsAndOtherBossesNeverConfirm() {
-        var tracker = new BudgetKillTracker(new int[] {SARACHNIS}, "Sarachnis");
+        var tracker = new BudgetKillTracker(new BossFight(new int[] {SARACHNIS}, "Sarachnis"));
         assertFalse(tracker.npcDied(1, 100));
         tracker.chat("Your Vorkath kill count is: 5.", 100);
         assertFalse(tracker.died());
@@ -31,22 +31,22 @@ public class BudgetKillTrackerTest {
 
     @Test
     public void lateKillCountExpires() {
-        var tracker = new BudgetKillTracker(new int[] {SARACHNIS}, "Sarachnis");
+        var tracker = new BudgetKillTracker(new BossFight(new int[] {SARACHNIS}, "Sarachnis"));
         tracker.npcDied(SARACHNIS, 100);
-        assertFalse(tracker.expired(105));
-        assertTrue(tracker.expired(106));
-        tracker.chat("Your Sarachnis kill count is: 3.", 120);
+        assertFalse(tracker.expired(125));
+        assertTrue(tracker.expired(126));
+        tracker.chat("Your Sarachnis kill count is: 3.", 126);
         assertFalse(tracker.confirmed());
     }
 
     @Test(expected = IllegalArgumentException.class)
     public void adapterIsRequired() {
-        new BudgetKillTracker(new int[0], "Sarachnis");
+        new BossFight(new int[0], "Sarachnis");
     }
 
     @Test
     public void stagingTestTargetConfirmsOnDeathOnly() {
-        var tracker = new BudgetKillTracker(new int[] {2790}, "");
+        var tracker = new BudgetKillTracker(new BossFight(new int[] {2790}, ""));
         assertFalse(tracker.npcDied(2792, 10));
         assertTrue(tracker.npcDied(2790, 10));
         assertTrue(tracker.confirmed());

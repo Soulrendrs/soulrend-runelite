@@ -1492,8 +1492,9 @@ public class SoulrendPlugin extends Plugin {
 		if (event.getType() == GAMEMESSAGE && event.getMessage() != null
 			&& stripChatTags(event.getMessage()).startsWith("[Soulrend] ")) return;
 		var ltb = budgetPilot;
-		if (ltb != null && event.getType() == ChatMessageType.GAMEMESSAGE) {
-			ltb.gameMessage(net.runelite.client.util.Text.removeTags(event.getMessage()), client.getTickCount());
+		if (ltb != null && (event.getType() == GAMEMESSAGE || event.getType() == ChatMessageType.SPAM
+			|| event.getType() == ChatMessageType.FRIENDSCHATNOTIFICATION) && event.getMessage() != null) { // Raids use the last one.
+			ltb.gameMessage(net.runelite.client.util.Text.removeTags(event.getMessage()), client.getTickCount(), client.getGameCycle());
 		}
 		var msg = event.getMessage();
 		if (msg == null || msg.isEmpty()) return;

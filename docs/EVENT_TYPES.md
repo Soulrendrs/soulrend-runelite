@@ -65,6 +65,6 @@ A game implements `HuntGame` and holds only what is special about it:
 - **Bingo evidence** (`AutomaticEvidence`, `PendingSubmissionStore`): sends screenshots and keeps them on
   disk until the website has them. Rounds last minutes, so an old report has no use after a restart.
 - **Lower the Better attempts** (`BudgetPilotController`, `BudgetPilotTransport`): an ordered recording of
-  every item change. It starts itself with the player's first hit on the boss. The same batch may be sent
+  every item change. It starts itself with the player's first hit on the boss. How each boss is fought comes from the website (`BossFight`), never from a list here. The same batch may be sent
   again while the website does not answer, a changed one must stop the attempt, so it
   cannot use the "send again later" queue of `HuntClient`. It shares the sign-in check.

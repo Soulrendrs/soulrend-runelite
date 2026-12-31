@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import net.runelite.api.Client;
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
 
@@ -64,7 +65,7 @@ final class BudgetSupplies {
     private int[] timers;
     private int energy;
     private Map<Integer, Integer> bag;
-    private int now, cannonAt = Integer.MIN_VALUE / 2;
+    private int now, cannonAt = Integer.MIN_VALUE / 2, storageAt = Integer.MIN_VALUE / 2;
 
     void clicked(String option, int item) {
         if (item > 0 && ("Eat".equalsIgnoreCase(option) || "Drink".equalsIgnoreCase(option))) clicked.put(item, now);
@@ -92,6 +93,7 @@ final class BudgetSupplies {
         }
         bag = held;
         if (client.getVarpValue(VarPlayerID.DROPCANNON) > 0) cannonAt = now;
+        if (client.getWidget(InterfaceID.RAIDS_STORAGE_PRIVATE, 0) != null || client.getWidget(InterfaceID.RAIDS_STORAGE_SHARED, 0) != null) storageAt = now;
         for (Skill skill : LEVELS) {
             int level = client.getBoostedSkillLevel(skill), full = client.getRealSkillLevel(skill);
             Integer before = levels.put(skill, level);
@@ -129,7 +131,7 @@ final class BudgetSupplies {
         normal.clear();
         clicked.clear();
         ground.clear();
-        cannonAt = Integer.MIN_VALUE / 2;
+        cannonAt = storageAt = Integer.MIN_VALUE / 2;
     }
 
     private boolean stillRaised(Skill skill) { return levels.getOrDefault(skill, 0) > normal.getOrDefault(skill, 0); }
@@ -161,7 +163,7 @@ final class BudgetSupplies {
     /** A kill was counted with everything used so far. */
     void counted() { uses.forEach(use -> use.counted = true); }
 
-    /** How much of what was added this tick came from the player's own things on the ground or their cannon. */
+    /** How much of what was added this tick came from the player's own things on the ground, their cannon or a raid's storage. */
     Map<Integer, Integer> ownAgain(Map<Integer, Integer> before, Map<Integer, Integer> held) {
         Map<Integer, Integer> result = new HashMap<>();
         ground.values().removeIf(seen -> seen[1] < now - NEARBY);
@@ -177,6 +179,10 @@ final class BudgetSupplies {
             int back = held.getOrDefault(item, 0) - before.getOrDefault(item, 0);
             if (back > 0) result.put(item, back);
         }
+        if (now - storageAt <= NEARBY) held.forEach((item, quantity) -> {
+            int back = quantity - before.getOrDefault(item, 0);
+            if (back > 0) result.put(item, back);
+        });
         return result;
     }
 
