@@ -36,6 +36,22 @@ public class TeamScreenTest {
 		assertArrayEquals(new long[]{2000, 2000, 0, 0}, team.board().lineAt);
 	}
 
+	@Test public void aFinishedBoardMakesWayForTheSecretTiles() {
+		String secret = "{\"board\":{\"rows\":1,\"columns\":1,\"stage\":1,\"lines\":[],\"cells\":["
+			+ "{\"place\":0,\"id\":9,\"name\":\"Pet\",\"done\":false}]}}";
+		var team = new TeamScreen();
+		team.update(7, "Bingo", screen(LINE), 1000);
+		assertEquals("", BoardOverlay.stageLabel(team.board().stage));
+		team.update(7, "Bingo", screen(secret), 2000);
+		assertEquals(1, team.board().cells.length);
+		assertTrue(BoardOverlay.stageLabel(team.board().stage).contains("Secret tile"));
+		team.update(7, "Bingo", screen(secret.replace("false", "true")), 3000);
+		assertEquals(3000, team.board().cells[0].doneAt);
+		team.update(7, "Bingo", screen(LINE), 4000);
+		assertEquals("a refused proof brings the board back without a flash", 0, team.board().cells[0].doneAt);
+		assertArrayEquals(new long[4], team.board().lineAt);
+	}
+
 	@Test public void aCheerIsShownOnceEvenAfterLoggingInAgain() {
 		var team = new TeamScreen();
 		assertEquals(List.of("Dave"), team.update(7, "Bingo", screen(START), 1));

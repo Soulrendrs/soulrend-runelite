@@ -19,7 +19,6 @@ public class BannerSoundService {
 		TEAM_PROGRESS("sounds/soulrend-teammate-progress.wav"),
 		SELF_PROGRESS("sounds/soulrend-personal-progress.wav"),
 		COMPLETION("sounds/soulrend-bingo-complete.wav"),
-		LINE_COMPLETE("sounds/soulrend-line-complete.wav"),
 		MISSION_UNLOCKED("sounds/soulrend-mission-unlocked.wav"),
 		SECRET_UNLOCKED("sounds/soulrend-secret-unlocked.wav"),
 		FINAL_UNLOCKED("sounds/soulrend-final-unlocked.wav", 3000),
@@ -68,7 +67,6 @@ public class BannerSoundService {
 				case SELF_PROGRESS: return settings.ownProgressSound();
 				case COMPLETION: return settings.bingoCompletionSound();
 				case TEAM_BINGO_COMPLETE: return settings.teamBingoCompleteSound();
-				case LINE_COMPLETE: return settings.lineCompleteSound();
 				case MISSION_UNLOCKED:
 				case SECRET_UNLOCKED:
 				case FINAL_UNLOCKED: return settings.bonusUnlockSound();

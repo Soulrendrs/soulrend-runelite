@@ -289,8 +289,6 @@ public class BingoApiClient {
         long participation;
         Boolean team_finished;
         List<UnlockedTile> unlocked;
-        /** Names of the finished lines on a square board; absent on older servers. */
-        List<String> lines;
         List<ConfirmedTile> completed;
         List<ProgressTile> progress;
         /** What is drawn inside the game; absent on older servers. */
@@ -302,9 +300,11 @@ public class BingoApiClient {
         boolean can_cheer;
         List<Cheer> cheers;
     }
-    /** The main board. A place without a cell is a tile the team can't see yet. */
+    /** The main board; once that is finished the secret tiles, then the final tile. A place without a cell is a tile the team can't see yet. */
     static final class ScreenBoard {
         int rows, columns;
+        /** 0 for the main board, else {@link UnlockedTile#SECRET} or {@link UnlockedTile#FINAL}. */
+        int stage;
         List<ScreenCell> cells;
         /** Finished lines, each a list of places. */
         List<List<Integer>> lines;
@@ -334,12 +334,16 @@ public class BingoApiClient {
         long revision, value, target, quantity;
         String name, contributor, unit, scope, icon_path;
         int item_id;
+        /** Items found so far for a tile with a list of items; absent on older servers. */
+        List<Integer> items;
         boolean self;
     }
     static final class ConfirmedTile {
         int id;
         String name, contributor, icon_path, skill, unit, scope;
         int item_id;
+        /** Items that finished a tile with a list of items; absent on older servers. */
+        List<Integer> items;
         Long value, target;
         boolean self;
     }

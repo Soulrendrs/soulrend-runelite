@@ -228,23 +228,6 @@ public class BingoCompletionMonitorTest {
         assertFalse(monitor.observeTeamFinish(5, snapshot));
     }
 
-    @Test public void linesAreBaselinedAndNeverReplayed() {
-        var monitor = new BingoCompletionMonitor(null);
-        var feed = new BingoApiClient.CompletionFeed();
-        feed.participation = 1;
-        feed.completed = List.of();
-        monitor.observe(5, feed);
-        assertTrue(monitor.observeLines(5, feed).isEmpty()); // older server
-        feed.lines = List.of("Row 1");
-        assertTrue(monitor.observeLines(5, feed).isEmpty());
-        feed.lines = List.of("Row 1", "Column 2");
-        assertEquals(List.of("Column 2"), monitor.observeLines(5, feed));
-        feed.lines = List.of("Row 1"); // proof corrected
-        assertTrue(monitor.observeLines(5, feed).isEmpty());
-        feed.lines = List.of("Row 1", "Column 2");
-        assertTrue(monitor.observeLines(5, feed).isEmpty());
-    }
-
     @Test public void anEndIsAnnouncedOncePerCharacterEvenAfterLogout() {
         var monitor = new BingoCompletionMonitor(null);
         var event = new BingoApiClient.EventSummary();

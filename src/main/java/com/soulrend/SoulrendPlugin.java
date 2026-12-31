@@ -87,7 +87,7 @@ public class SoulrendPlugin extends Plugin {
 	private HuntMomentOverlay huntMoments;
 	/** The team boards as drawn inside the game. */
 	final TeamScreen teamScreen = new TeamScreen();
-	private final FightQuiet fight = new FightQuiet(() -> config.quietFights());
+	private final FightQuiet fight = new FightQuiet();
 	private NeededItems neededItems;
 	private BoardOverlay boardOverlay;
 	CelebrationOverlay celebration;
@@ -916,7 +916,6 @@ public class SoulrendPlugin extends Plugin {
 
 	/** Everything about the bingo that is drawn inside the game, besides the popups. */
 	private void startScreen() {
-		clogBanner.quiet = fight;
 		clogBanner.bingoCards.chatbox = line -> sendChatMessage(ChatPalette.Tone.DONE, line);
 		boardOverlay = new BoardOverlay(client, config, teamScreen, tileIcons, tooltipManager);
 		celebration = new CelebrationOverlay(client, config, fight,
@@ -1850,7 +1849,6 @@ public class SoulrendPlugin extends Plugin {
         });
     }
 
-	/** The boss is dead and the website took the kill, so nothing has to wait for the end of this fight. */
 	private void showReceipt(BudgetPilotController.KillResult kill) {
 		if (!kill.improves()) return; // The same or a higher cost is no news: it is in the sidebar.
 		Runnable news = () -> announce(killSound(kill), KillReceipt.chat(kill));
@@ -1858,7 +1856,6 @@ public class SoulrendPlugin extends Plugin {
 			news.run();
 			return;
 		}
-		fight.stop();
 		clogBanner.bingoCards.offer(KillReceipt.card(now(), kill, news));
 	}
 

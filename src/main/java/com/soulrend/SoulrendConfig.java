@@ -106,10 +106,6 @@ public interface SoulrendConfig extends Config {
 		description = "Items your team still needs glow in your inventory, and on the ground while Send bingo screenshots is off. Never in the Wilderness or on PvP worlds.")
 	default boolean highlightNeededItems() { return true; }
 
-	@ConfigItem(keyName = "quietFights", name = "Quiet during fights", position = 2, section = "bingoSection",
-		description = "Popups wait until you've been out of combat for 10 seconds (5 minutes at most), then come together in one card.")
-	default boolean quietFights() { return true; }
-
 	@ConfigItem(keyName = "welcomeBack", name = "Welcome back card", position = 2, section = "bingoSection",
 		description = "When you log in, show what your team finished while you were away.")
 	default boolean welcomeBack() { return true; }
@@ -236,11 +232,6 @@ public interface SoulrendConfig extends Config {
 		description = "Play a sound when your team completes the entire bingo.",
 		position = 15, section = "bingoSection")
 	default boolean teamBingoCompleteSound() { return true; }
-
-	@ConfigItem(keyName = "lineCompleteSound", name = "Line completion sound",
-		description = "Play a sound when your team completes a line on the board.",
-		position = 15, section = "bingoSection")
-	default boolean lineCompleteSound() { return true; }
 
 	@ConfigItem(keyName = "bonusUnlockSound", name = "Mission and secret tile sounds",
 		description = "Play a sound when a mission, secret tile or final tile opens for your team.",

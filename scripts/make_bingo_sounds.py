@@ -87,9 +87,6 @@ SCORES = {
         + run(.72, .07, [69, 72, 76, 81], .06, .6) + [
         ("lead", 1.02, 85, 1.05, .6), ("lead", 1.02, 81, 1.05, .4), ("lead", 1.02, 76, 1.05, .3),
         ("bass", 1.02, 45, 1.05, .4)] + shimmer(1.1, [88, 93, 97, 93], 14),
-    # A quick sweep along the line with two bright hits.
-    "line-complete": run(0, .045, [69, 73, 76, 81, 85], .042, .6) + [
-        ("lead", .25, 88, .07, .65), ("lead", .34, 93, .5, .65), ("lead", .34, 85, .5, .35), ("bass", .25, 57, .5, .34)],
 
     # Lower the Better. Start and stop mirror each other: two knocks, then up or down.
     "attempt-start": [("lead", 0, 69, .07, .55), ("lead", .12, 69, .07, .6), ("lead", .24, 76, .28, .65),
