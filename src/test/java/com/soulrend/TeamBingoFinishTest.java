@@ -30,7 +30,7 @@ public class TeamBingoFinishTest {
             "Completed!", true, () -> {}, 0, null, null);
         queue.offer(tile);
         queue.offer(finish);
-        assertEquals("TEAM BINGO COMPLETE!", BingoCompletionCard.heading(finish));
+        assertEquals("BINGOOOOO!", BingoCompletionCard.heading(finish));
         assertEquals(7000L, finish.holdMs());
         assertSame(finish, queue.current(100));
         assertSame(tile, queue.current(7100));

@@ -1516,8 +1516,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		panel.add(gap(5));
 		addSoundPreview(panel, "My progress", BannerSoundService.BingoCue.SELF_PROGRESS);
 		addSoundPreview(panel, "Teammate progress", BannerSoundService.BingoCue.TEAM_PROGRESS);
-		addSoundPreview(panel, "BINGOOOOO!", BannerSoundService.BingoCue.COMPLETION);
-		addSoundPreview(panel, "Line complete", BannerSoundService.BingoCue.LINE_COMPLETE);
+		addSoundPreview(panel, "Tile complete", BannerSoundService.BingoCue.COMPLETION);
 		addSoundPreview(panel, "Mission unlocked", BannerSoundService.BingoCue.MISSION_UNLOCKED);
 		addSoundPreview(panel, "Secret tile unlocked", BannerSoundService.BingoCue.SECRET_UNLOCKED);
 		addSoundPreview(panel, "Final tile unlocked", BannerSoundService.BingoCue.FINAL_UNLOCKED);

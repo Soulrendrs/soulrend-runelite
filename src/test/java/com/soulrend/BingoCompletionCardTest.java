@@ -16,9 +16,9 @@ public class BingoCompletionCardTest {
         var team = card(false, false, false, 4L, 5L);
         var done = card(true, true, false, 6L, 5L);
         var evidence = card(true, false, true, 5L, 5L);
-        assertEquals("Objective progress", BingoCompletionCard.heading(own));
-        assertEquals("Teammate progress", BingoCompletionCard.heading(team));
-        assertEquals("BINGOOOOO!", BingoCompletionCard.heading(done));
+        assertEquals("You got closer!", BingoCompletionCard.heading(own));
+        assertEquals("Teammate made progress!", BingoCompletionCard.heading(team));
+        assertEquals("You finished it!", BingoCompletionCard.heading(done));
         assertEquals("Evidence captured", BingoCompletionCard.heading(evidence));
         assertNotEquals(BingoCompletionCard.accent(own), BingoCompletionCard.accent(team));
         assertNotEquals(BingoCompletionCard.accent(own), BingoCompletionCard.accent(done));
@@ -45,21 +45,38 @@ public class BingoCompletionCardTest {
         }
     }
 
+    @Test public void cardsGrowWithTheirTextAndOneOfOneNeedsNoBar() {
+        var g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+        try {
+            var card = new BingoBannerQueue.Card("1:2", "Hammer", "Team", "", true, () -> {}, 0, null, null,
+                false, false, 1L, 1L, 0, "Momo", "team", "requirements");
+            assertEquals("Momo finished it!", BingoCompletionCard.heading(card));
+            assertEquals("1 / 1", BingoCompletionCard.progressLabel(card));
+            assertEquals(BingoCompletionCard.HEIGHT, BingoCompletionCard.height(g, card));
+            card.pictures = BingoCompletionMonitor.pictures(java.util.List.of(2347, 1925, 590));
+            assertEquals(3, card.pictures.size());
+            assertTrue(BingoCompletionCard.height(g, card) > BingoCompletionCard.HEIGHT);
+            assertTrue("one item is the picture itself", BingoCompletionMonitor.pictures(java.util.List.of(2347)).isEmpty());
+        } finally {
+            g.dispose();
+        }
+    }
+
     @Test public void milestonesHaveTheirOwnHeadingsAndDurations() {
         var finish = new BingoBannerQueue.Card("1:team-finished", "Event", "Team",
             "All objectives confirmed", true, () -> {}, 0, null, null);
         var unlock = new BingoBannerQueue.Card("1:unlock:2", "Next objective", "Team",
             "Now available", false, () -> {}, 0, null, null);
-        assertEquals("TEAM BINGO COMPLETE!", BingoCompletionCard.heading(finish));
-        assertEquals("Objective unlocked", BingoCompletionCard.heading(unlock));
+        assertEquals("BINGOOOOO!", BingoCompletionCard.heading(finish));
+        assertEquals("New tile unlocked!", BingoCompletionCard.heading(unlock));
         unlock.stage = BingoApiClient.UnlockedTile.SECRET;
         assertEquals("Secret tile unlocked!", BingoCompletionCard.heading(unlock));
         unlock.stage = BingoApiClient.UnlockedTile.FINAL;
         assertEquals("Final tile unlocked!", BingoCompletionCard.heading(unlock));
         unlock.stage = BingoApiClient.UnlockedTile.MISSION;
         assertEquals("New mission!", BingoCompletionCard.heading(unlock));
-        String[][] milestones = {{"1:line:Row 1", "LINE COMPLETE!"}, {"schedule:1:started", "THE EVENT HAS STARTED!"},
-            {"schedule:1:ended", "THE BINGO HAS ENDED"}};
+        String[][] milestones = {{"schedule:1:started", "The event has started!"},
+            {"schedule:1:ended", "The bingo has ended"}};
         for (var milestone : milestones) {
             var card = new BingoBannerQueue.Card(milestone[0], "Event", "Team", "", false, () -> {}, 0, null, null);
             assertEquals(milestone[1], BingoCompletionCard.heading(card));

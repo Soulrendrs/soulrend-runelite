@@ -2,7 +2,6 @@ package com.soulrend;
 
 import java.awt.image.BufferedImage;
 import java.util.List;
-import net.runelite.client.ui.FontManager;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -25,9 +24,7 @@ public class KillReceiptTest {
 		assertEquals(11212, card.itemId);
 		var image = new BufferedImage(BingoCompletionCard.WIDTH, BingoCompletionCard.HEIGHT, BufferedImage.TYPE_INT_ARGB);
 		var g = image.createGraphics();
-		g.setFont(FontManager.getRunescapeSmallFont());
-		for (String line : new String[]{card.detail, card.note})
-			assertTrue(line, g.getFontMetrics().stringWidth(line) <= BingoCompletionCard.WIDTH - 31);
+		assertTrue("room for every line", BingoCompletionCard.height(g, card) > BingoCompletionCard.HEIGHT);
 		BingoCompletionCard.paint(g, card, 2000, false);
 		g.dispose();
 	}
