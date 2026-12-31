@@ -24,6 +24,17 @@ final class BingoBannerQueue {
         }
     }
 
+    static final class Badge {
+        enum Kind { POINTS, FIRST_TEAM, TIME, LAST_HOURS }
+        final Kind kind;
+        final String text;
+
+        Badge(Kind kind, String text) {
+            this.kind = kind;
+            this.text = text;
+        }
+    }
+
     static final class Card {
         final String key, objective, team, detail;
         final boolean completed;
@@ -45,8 +56,12 @@ final class BingoBannerQueue {
         String note;
         /** Said in the chatbox together with the sound, or null when the news was already said. */
         String chat;
+        /** Names of what the card is about, when there are several: as many as fit, then "+N more". */
+        List<String> names = List.of();
         /** Items that counted, or the tiles of a finished board. */
         List<Picture> pictures = List.of();
+        /** Short facts with their own little picture, under the title. */
+        List<Badge> badges = List.of();
         volatile Icon icon;
 
         Card(String key, String objective, String team, String detail, boolean completed,

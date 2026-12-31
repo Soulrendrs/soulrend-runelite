@@ -69,10 +69,11 @@ final class WelcomeBack {
 		String next = closest == null ? null : "Closest: " + closest.name + String.format(Locale.ROOT, ", %,d / %,d%s", closest.value, closest.target,
 				BingoApiClient.unitSuffix(closest.unit));
 		var card = new BingoBannerQueue.Card(event + ":welcome", "Your team finished "
-			+ (news.size() == 1 ? first.name : news.size() + " tiles"), team, names, false, onShown,
+			+ (news.size() == 1 ? first.name : news.size() + " tiles"), team, "", false, onShown,
 			first.item_id, first.icon_path, first.skill);
 		card.heading = "Welcome back!";
 		card.note = next;
+		if (news.size() > 1) card.names = news.stream().map(tile -> tile.name).collect(Collectors.toList());
 		if (news.size() > 1) card.pictures = news.stream()
 			.map(tile -> new BingoBannerQueue.Picture(tile.item_id, tile.icon_path, tile.skill)).collect(Collectors.toList());
 		card.chat = "Welcome back! " + card.objective + (names.isEmpty() ? "" : ": " + names) + "." + (next == null ? "" : " " + next + ".");

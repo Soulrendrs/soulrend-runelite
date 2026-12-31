@@ -328,6 +328,8 @@ public class BingoApiClient {
         /** 0 is an ordinary tile. */
         int stage;
         String name, icon_path, skill;
+        /** Missions only. */
+        ObjectiveTiming timing;
     }
     static final class ProgressTile {
         int id;
@@ -415,7 +417,7 @@ public class BingoApiClient {
         Boolean own_deathless;
     }
     static final class ObjectiveTiming {
-        boolean mission, expired;
+        boolean mission, expired, exclusive;
         int points, first_bonus, point_delta;
         Integer step_minutes;
         String expires_at, release_at;

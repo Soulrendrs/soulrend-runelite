@@ -44,7 +44,7 @@ public class QuietPopupsTest {
 		var card = WelcomeBack.card(7, "Team", List.of(tile(1, "Whip", false), tile(9, "Bow", false)), team.board(), () -> { });
 		assertEquals("Welcome back!", BingoCompletionCard.heading(card));
 		assertEquals("Your team finished 2 tiles", card.objective);
-		assertEquals("Whip, Bow", card.detail);
+		assertEquals(List.of("Whip", "Bow"), card.names);
 		assertEquals("Closest: Fangs, 4 / 5", card.note);
 		assertEquals(2, card.pictures.size());
 		assertEquals("Welcome back! Your team finished 2 tiles: Whip, Bow. Closest: Fangs, 4 / 5.", card.chat);
