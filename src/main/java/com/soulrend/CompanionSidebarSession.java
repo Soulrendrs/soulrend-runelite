@@ -36,7 +36,6 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
     private final ActivityPanel activity;
     private final VisualTheme theme;
     private final VisualMotion.Profile motion;
-    private final boolean reducedMotion;
     private final PlayerExperience profile;
     private final CompanionPanel panel;
     private final VisualComponents visuals;
@@ -54,8 +53,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         Font font = UIManager.getFont("Label.font");
         if (font == null) font = new Font(Font.DIALOG, Font.PLAIN, 12);
         theme = preference(VisualTheme.class, "companionTheme", VisualTheme.OBSIDIAN);
-        motion = preference(VisualMotion.Profile.class, "companionMotion", VisualMotion.Profile.BALANCED);
-        reducedMotion = !"false".equals(owner.configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, "companionReducedMotion"));
+        motion = preference(VisualMotion.Profile.class, "companionMotion", VisualMotion.Profile.PERFORMANCE);
         activity = new ActivityPanel(theme);
         visuals = new VisualComponents(theme,
             new VisualTheme.Fonts(font, font.deriveFont(11f), font.deriveFont(Font.BOLD)));
@@ -63,8 +61,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
             @Override public Object read(PlayerExperience.Preference key) {
                 String value = owner.configManager.getConfiguration(SoulrendBuild.CONFIG_GROUP, key.key);
                 if (value == null) return null;
-                if ("true".equals(value) || "false".equals(value)) return Boolean.valueOf(value);
-                try { return Integer.valueOf(value); } catch (NumberFormatException ignored) { return null; }
+                try { return key.parse(value); } catch (IllegalArgumentException ignored) { return null; }
             }
             @Override public void write(PlayerExperience.Preference key, Object value) {
                 if (!valid()) throw new IllegalStateException("Identity changed");
@@ -74,7 +71,7 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         panel = new CompanionPanel(this, new EventRendererRegistry(
             Arrays.stream(EventType.values()).map(type -> factory(type.wire)).collect(Collectors.toList())),
             activity, profileView(), () -> refresh(true),
-            this::toggleInbox, this::settings, this::accountMenu, theme, motion, reducedMotion);
+            this::toggleInbox, this::settings, this::accountMenu, theme, motion, motion.durationMillis == 0);
         panel.stateAction(CompanionPanel.State.INCOMPATIBLE, "Open bingo board", () -> openPage(Page.BOARD, 0));
         panel.stateAction(CompanionPanel.State.READY, "Open Soulrend website", owner::openWebsite);
         panel.stateAction(CompanionPanel.State.UNLINKED, "Open Soulrend website", owner::openWebsite);
@@ -355,12 +352,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         JComboBox<VisualMotion.Profile> motionChoice = new JComboBox<>(VisualMotion.Profile.values());
         motionChoice.setSelectedItem(motion);
         motionChoice.getAccessibleContext().setAccessibleName("Animation profile");
-        JCheckBox reduce = new JCheckBox("Reduce motion", reducedMotion);
-        for (JComponent control : List.of(themeChoice, motionChoice, reduce)) control.setAlignmentX(Component.LEFT_ALIGNMENT);
-        reduce.setOpaque(false); reduce.setForeground(theme.text);
+        for (JComponent control : List.of(themeChoice, motionChoice)) control.setAlignmentX(Component.LEFT_ALIGNMENT);
         preferences.add(visuals.body("Theme")); preferences.add(themeChoice);
         preferences.add(visuals.body("Animations")); preferences.add(motionChoice);
-        preferences.add(reduce);
         JPanel settings = visuals.stack();
         settings.add(preferences); settings.add(profile.settingsPanel());
         JScrollPane scroll = new JScrollPane(settings);
@@ -372,11 +366,9 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         Object[] done = {"Done"};
         JOptionPane.showOptionDialog(panel, scroll, "Soulrend settings", JOptionPane.DEFAULT_OPTION,
             JOptionPane.PLAIN_MESSAGE, null, done, done[0]);
-        if (valid() && (themeChoice.getSelectedItem() != theme || motionChoice.getSelectedItem() != motion
-                || reduce.isSelected() != reducedMotion)) {
+        if (valid() && (themeChoice.getSelectedItem() != theme || motionChoice.getSelectedItem() != motion)) {
             owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "companionTheme", ((VisualTheme)themeChoice.getSelectedItem()).name());
             owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "companionMotion", ((VisualMotion.Profile)motionChoice.getSelectedItem()).name());
-            owner.configManager.setConfiguration(SoulrendBuild.CONFIG_GROUP, "companionReducedMotion", reduce.isSelected());
         }
         if (valid()) refresh(true);
     }

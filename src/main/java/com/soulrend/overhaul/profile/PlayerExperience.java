@@ -29,28 +29,37 @@ public final class PlayerExperience {
     public enum Transport { UNKNOWN, ACTIVE, INACTIVE, UNAVAILABLE }
     public enum AwardState { LOCKED, EARNED }
     public enum Preference {
-        POPUP_ANIMATIONS("bingoPopupAnimations", "Animate bingo notifications"),
-        SELF_POPUP("selfTileBanner", "My objective popups"),
-        TEAM_POPUP("teamCompletionBanner", "Team completion popups"),
-        UNLOCK_POPUP("bingoUnlockPopups", "Objective unlock popups"),
-        CAPTURE_POPUP("evidenceCaptureBanner", "Evidence capture popup (display only)"),
+        TILE_POPUPS("tilePopups", "Tile popups", com.soulrend.TilePopups.class),
+        CAPTURE_POPUP("evidenceCaptureBanner", "Screenshot taken popup"),
+        POPUP_EFFECTS("popupEffects", "Effects", com.soulrend.PopupEffects.class),
         POPUP_SIZE("bingoPopupScale", "Popup size (%)", 75, 150),
-        SOUND("bannerSound", "Notification sounds"),
+        SOUNDS("sounds", "Play sounds", com.soulrend.SoundLevel.class),
         VOLUME("bannerSoundVolume", "Sound volume (%)", 0, 100),
-        OWN_SOUND("ownProgressSound", "My objective sound"),
-        TEAM_SOUND("teammateProgressSound", "Teammate progress sound"),
-        COMPLETION_SOUND("bingoCompletionSound", "Objective completion sound"),
-        VICTORY_SOUND("teamBingoCompleteSound", "Team victory sound"),
-        ONE_PANEL("trackerOnePanel", "Group pinned tiles into one panel");
+        ONE_PANEL("trackerOnePanel", "Pinned tiles together");
         public final String key, label;
         final int min, max;
-        Preference(String key, String label) { this(key, label, -1, -1); }
-        Preference(String key, String label, int min, int max) {
-            this.key = key; this.label = label; this.min = min; this.max = max;
+        /** The values of a dropdown, or null for a switch or a number. */
+        final Enum<?>[] choices;
+        Preference(String key, String label) { this(key, label, -1, -1, null); }
+        Preference(String key, String label, int min, int max) { this(key, label, min, max, null); }
+        Preference(String key, String label, Class<? extends Enum<?>> choices) {
+            this(key, label, -1, -1, choices.getEnumConstants());
+        }
+        Preference(String key, String label, int min, int max, Enum<?>[] choices) {
+            this.key = key; this.label = label; this.min = min; this.max = max; this.choices = choices;
         }
         boolean valid(Object value) {
+            if (choices != null) return java.util.Arrays.asList(choices).contains(value);
             return min < 0 ? value instanceof Boolean :
                 value instanceof Integer && (Integer) value >= min && (Integer) value <= max;
+        }
+        /** Reads a stored value; throws IllegalArgumentException when it is none of this setting's. */
+        public Object parse(String value) {
+            if (choices != null) {
+                for (Enum<?> choice : choices) if (choice.name().equals(value)) return choice;
+                throw new IllegalArgumentException(value);
+            }
+            return min < 0 ? (Object) Boolean.valueOf(value) : Integer.valueOf(value);
         }
     }
 
@@ -257,11 +266,10 @@ public final class PlayerExperience {
         edt();
         if (disposed) return;
         settings.removeAll();
-        heading(settings, "Popups"); controls(Preference.SELF_POPUP, Preference.TEAM_POPUP,
-            Preference.UNLOCK_POPUP, Preference.CAPTURE_POPUP, Preference.POPUP_ANIMATIONS, Preference.POPUP_SIZE);
-        heading(settings, "Sounds"); controls(Preference.SOUND, Preference.VOLUME, Preference.OWN_SOUND,
-            Preference.TEAM_SOUND, Preference.COMPLETION_SOUND, Preference.VICTORY_SOUND);
-        heading(settings, "Pinned tiles"); controls(Preference.ONE_PANEL);
+        heading(settings, "Popups"); controls(Preference.TILE_POPUPS, Preference.CAPTURE_POPUP,
+            Preference.POPUP_EFFECTS, Preference.POPUP_SIZE);
+        heading(settings, "Sounds"); controls(Preference.SOUNDS, Preference.VOLUME);
+        heading(settings, "On your screen"); controls(Preference.ONE_PANEL);
         add(settings, "Bingo screenshots are switched on or off in the plugin settings.");
         saveStatus.setText("");
         settings.add(saveStatus);
@@ -302,6 +310,17 @@ public final class PlayerExperience {
                         if (!key.valid(previous)) throw new IllegalStateException();
                         box.setSelected((Boolean) previous);
                     });
+                });
+            } else if (key.choices != null) {
+                add(settings, key.label);
+                JComboBox<Enum<?>> box = new JComboBox<>(key.choices);
+                box.setSelectedItem(value);
+                box.getAccessibleContext().setAccessibleName(key.label);
+                box.setAlignmentX(Component.LEFT_ALIGNMENT);
+                box.setMaximumSize(new Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
+                settings.add(box);
+                box.addActionListener(e -> {
+                    if (box.getParent() == settings) save(key, box.getSelectedItem(), () -> box.setSelectedItem(store.read(key)));
                 });
             } else {
                 add(settings, key.label);

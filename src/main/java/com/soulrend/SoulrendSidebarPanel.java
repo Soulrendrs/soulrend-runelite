@@ -1015,7 +1015,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
                 if (!Objects.equals(token, api.playerToken) || !Objects.equals(character, data.myRsn())
                         || selectedEvent != event || api.isAccountPaused() || !onScreen) return;
                 showBingoDetails("Saved proofs", proofs.isEmpty()
-                    ? "No local manual-only evidence. Enable Save uncertain evidence locally to keep ambiguous drop screenshots."
+                    ? "No local manual-only evidence. Set Unclear drops to Keep on this PC in the plugin settings to keep screenshots of pets and scrolls the game doesn't name."
                     : "These files are never automatically uploaded. Copy the file path into the website's manual proof upload. Files expire after seven days.\n\n"
                         + String.join("\n\n", proofs));
             });
@@ -1512,7 +1512,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		});
 		panel.add(volumeLabel);
 		panel.add(capH(volume));
-		panel.add(note("Mute individual cues in RuneLite's Soulrend plugin settings.", 158));
+		panel.add(note("Choose which sounds play in RuneLite's Soulrend plugin settings.", 158));
 		panel.add(gap(5));
 		addSoundPreview(panel, "My progress", BannerSoundService.BingoCue.SELF_PROGRESS);
 		addSoundPreview(panel, "Teammate progress", BannerSoundService.BingoCue.TEAM_PROGRESS);

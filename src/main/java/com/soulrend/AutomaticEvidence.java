@@ -252,7 +252,7 @@ final class AutomaticEvidence {
         int held = (int) pending.stream().filter(proof -> !proof.manualOnly && proof.belongsTo(session, character)).count();
         for (var proof : pending) {
             if (proof.manualOnly || !proof.belongsTo(session, character) || !EvidenceConsent.permitsPending(session, consent, proof.consentMarker)) continue;
-            if (proof.inferredDuplicate && !plugin.config.submitInferredDuplicates()) {
+            if (proof.inferredDuplicate && !plugin.config.unclearDrops().sends()) {
                 plugin.pendingSubmissionStore.remove(proof);
                 plugin.optimistic.settled(proof.runeliteCaptureId, proof.runeliteSession, proof.capturedRsn, proof.eventId, proof.tileId);
                 continue;
@@ -271,7 +271,7 @@ final class AutomaticEvidence {
             }
             try {
                 var upload = plugin.apiClient.uploadEvidence(proof, token, screenshot,
-                    plugin.proofKillcams != null && plugin.config.proofKillcams() && plugin.proofKillcams.filmed(proof.runeliteCaptureId));
+                    plugin.proofKillcams != null && plugin.config.killcams() && plugin.proofKillcams.filmed(proof.runeliteCaptureId));
                 int status = upload.httpStatus;
                 if (status >= 200 && status < 300 && sameConsent(session, character, consent, generation)) {
                     if (upload.killcamWanted && plugin.proofKillcams != null)
@@ -307,7 +307,7 @@ final class AutomaticEvidence {
                 if ((status >= 200 && status < 300) || status == 400 || status == 404 || status == 413) {
                     // Only definitive bad-input/size responses are held for manual review.
                     // A lost event/character authorization still deletes the queued capture.
-                    boolean retained = (status == 400 || status == 413) && plugin.config.saveUncertainEvidence()
+                    boolean retained = (status == 400 || status == 413) && plugin.config.unclearDrops().keeps()
                         && sameConsent(session, character, consent, generation)
                         && plugin.pendingSubmissionStore.retainForManualReview(proof, "Automatic evidence could not be accepted");
                     if (!retained) plugin.pendingSubmissionStore.remove(proof);
@@ -397,7 +397,7 @@ final class AutomaticEvidence {
 
     /** Whether fights are worth filming: the player switched killcams on and a tile still needs a kill or drop. */
     boolean wantsKillcams() {
-        if (plugin.config == null || !plugin.config.proofKillcams()) return false;
+        if (plugin.config == null || !plugin.config.killcams()) return false;
         var snapshot = ready();
         return snapshot != null && snapshot.matches.stream().anyMatch(match -> ProofKillcams.fromFight(match.rule.kind, "npc"));
     }
@@ -405,7 +405,7 @@ final class AutomaticEvidence {
     /** Off the game thread. The film goes out only as the device that sent its proof. */
     void sendKillcam(int event, String capture, String session, KillcamClip clip) throws IOException {
         String token = plugin.apiClient.playerToken;
-        java.util.function.BooleanSupplier allowed = () -> enabled() && plugin.config.proofKillcams()
+        java.util.function.BooleanSupplier allowed = () -> enabled() && plugin.config.killcams()
             && token.equals(plugin.apiClient.playerToken) && session.equals(DiskFiles.fingerprint(token));
         if (token == null || !allowed.getAsBoolean()) return;
         plugin.apiClient.sendKillcam("/api/runelite/v1/events/" + event + "/captures/" + capture + "/killcam", token, allowed, clip);
@@ -701,7 +701,7 @@ final class AutomaticEvidence {
     }
 
     private boolean duplicateEnabled() {
-        return plugin.config.saveUncertainEvidence() || plugin.config.submitInferredDuplicates();
+        return plugin.config.unclearDrops().keeps();
     }
 
     void observeDuplicateSource(String npc) {
@@ -746,7 +746,7 @@ final class AutomaticEvidence {
                 || !sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) return;
         var candidate = duplicateHints.inferCandidate(snapshot.character, plugin.apiClient.playerToken, duplicateTick, duplicatePet);
         String kind = duplicatePet ? "Duplicate pet" : "Duplicate Champion's scroll";
-        if (candidate != null && plugin.config.submitInferredDuplicates() && ready() == snapshot) {
+        if (candidate != null && plugin.config.unclearDrops().sends() && ready() == snapshot) {
             var captures = new ArrayList<PendingSubmission>();
             String id = UUID.randomUUID().toString();
             for (var match : snapshot.matches) {
@@ -816,7 +816,7 @@ final class AutomaticEvidence {
 
     void saveUncertainSignal(String reason) {
         var snapshot = ready();
-        if (snapshot == null || !plugin.config.saveUncertainEvidence()) return;
+        if (snapshot == null || !plugin.config.unclearDrops().keeps()) return;
         // Only active authorized events with a drop/acquisition rule. Never
         // guess an item, target tile, quantity credit or team from an ambiguous signal.
         var events = new java.util.LinkedHashMap<Integer, String>();
@@ -827,11 +827,11 @@ final class AutomaticEvidence {
         if (events.isEmpty()) return;
         long at = System.currentTimeMillis();
         plugin.onEvidenceFrame(image -> {
-            if (!plugin.config.saveUncertainEvidence() || !sameConsent(snapshot.session, snapshot.character,
+            if (!plugin.config.unclearDrops().keeps() || !sameConsent(snapshot.session, snapshot.character,
                     snapshot.consent, snapshot.evidenceGeneration)) return;
             try {
                 for (var event : events.entrySet()) {
-                    if (!plugin.config.saveUncertainEvidence() || !sameConsent(snapshot.session, snapshot.character,
+                    if (!plugin.config.unclearDrops().keeps() || !sameConsent(snapshot.session, snapshot.character,
                             snapshot.consent, snapshot.evidenceGeneration)) break;
                     var proof = new PendingSubmission();
                     proof.runeliteCaptureId = UUID.randomUUID().toString();
@@ -927,7 +927,7 @@ final class AutomaticEvidence {
                 boolean saved = false;
                 for (var proof : captures) {
                     if (!sameConsent(snapshot.session, snapshot.character, snapshot.consent, snapshot.evidenceGeneration)) break;
-                    if (proof.inferredDuplicate && !plugin.config.submitInferredDuplicates()) continue;
+                    if (proof.inferredDuplicate && !plugin.config.unclearDrops().sends()) continue;
                     if ("activity".equals(proof.evidenceKind) && !activityEpochs.isCurrent(snapshot.activityGeneration)) continue;
                     var card = EvidenceCaptureCard.forProof(proof);
                     card.icon = card.itemId > 0 ? itemIcons.get(card.itemId) : null;

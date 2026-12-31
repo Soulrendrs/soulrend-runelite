@@ -85,15 +85,68 @@ public class SettingsMigrationTest
 	@Test
 	public void killcamSettingsFollowTheNewDefaultOnceInTheTestBuildOnly() throws Exception
 	{
-		for (String key : new String[]{"killcamMouse", "proofKillcams"})
+		SoulrendPlugin plugin = plugin(GROUP + ".killcamMouse=false\n" + GROUP + ".proofKillcams=false\n");
+		plugin.migrateSettings();
+		// The bingo killcam setting is part of "killcams" since the settings were merged.
+		for (String key : new String[]{"killcamMouse", "killcams"})
 		{
-			SoulrendPlugin plugin = plugin(GROUP + "." + key + "=false\n");
-			plugin.migrateSettings();
-			assertEquals(String.valueOf(SoulrendBuild.STAGING_ONLY), plugin.cfgGet(key));
+			assertEquals(key, String.valueOf(SoulrendBuild.STAGING_ONLY), plugin.cfgGet(key));
 			plugin.cfgSet(key, "false");
 			plugin.migrateSettings();
 			assertEquals("a later choice is kept", "false", plugin.cfgGet(key));
 		}
+	}
+
+	@Test
+	public void switchedOffPartsOfMergedSettingsStayOff() throws Exception
+	{
+		SoulrendPlugin plugin = migrated("attemptKillcams=false", "proofKillcams=true", "teamCompletionBanner=false", "selfTileBanner=true",
+			"fireworks=false", "bingoPopupAnimations=true", "teammateProgressSound=false", "ownProgressSound=true",
+			"bannerSound=true", "saveUncertainEvidence=true", "submitInferredDuplicates=false", "killReceipt=false",
+			"showCheers=false", "companionReducedMotion=true", "companionMotion=ENHANCED", "quietFights=true");
+		assertEquals("false", plugin.cfgGet("killcams"));
+		assertEquals("MINE", plugin.cfgGet("tilePopups"));
+		assertEquals("NO_FIREWORKS", plugin.cfgGet("popupEffects"));
+		assertEquals("BIG_MOMENTS", plugin.cfgGet("sounds"));
+		assertEquals("KEEP", plugin.cfgGet("unclearDrops"));
+		assertEquals("false", plugin.cfgGet("attemptCostOverlay"));
+		assertEquals("false", plugin.cfgGet("welcomeBack"));
+		assertEquals("PERFORMANCE", plugin.cfgGet("companionMotion"));
+		for (String gone : new String[]{"attemptKillcams", "proofKillcams", "teamCompletionBanner", "teammateProgressSound", "bannerSound",
+			"showCheers", "companionReducedMotion", "quietFights"}) assertNull(gone, plugin.cfgGet(gone));
+		plugin.cfgSet("killcams", "true");
+		plugin.cfgSet("sounds", "EVERYTHING");
+		plugin.cfgSet("welcomeBack", "true");
+		plugin.migrateSettings();
+		assertEquals("a later choice is kept", "true", plugin.cfgGet("killcams"));
+		assertEquals("EVERYTHING", plugin.cfgGet("sounds"));
+		assertEquals("true", plugin.cfgGet("welcomeBack"));
+	}
+
+	@Test
+	public void untouchedSettingsKeepWorkingTheSame() throws Exception
+	{
+		SoulrendPlugin plugin = migrated("attemptKillcams=true", "proofKillcams=true", "teamCompletionBanner=true", "selfTileBanner=true",
+			"fireworks=true", "bingoPopupAnimations=true", "teammateProgressSound=true", "bannerSound=true",
+			"saveUncertainEvidence=false", "submitInferredDuplicates=false", "companionReducedMotion=false", "companionMotion=ENHANCED");
+		assertEquals("true", plugin.cfgGet("killcams"));
+		assertEquals("EVERYONE", plugin.cfgGet("tilePopups"));
+		assertEquals("FIREWORKS", plugin.cfgGet("popupEffects"));
+		assertEquals("EVERYTHING", plugin.cfgGet("sounds"));
+		assertEquals("IGNORE", plugin.cfgGet("unclearDrops"));
+		assertEquals("ENHANCED", plugin.cfgGet("companionMotion"));
+		assertEquals("OFF", migrated("bannerSound=false").cfgGet("sounds"));
+		assertEquals("SEND", migrated("saveUncertainEvidence=true", "submitInferredDuplicates=true").cfgGet("unclearDrops"));
+		assertNull("a new install has nothing to merge", migrated().cfgGet("sounds"));
+	}
+
+	private SoulrendPlugin migrated(String... saved) throws Exception
+	{
+		StringBuilder file = new StringBuilder(GROUP + ".proofKillcamsOnByDefault=true\n");
+		for (String line : saved) file.append(GROUP).append('.').append(line).append('\n');
+		SoulrendPlugin plugin = plugin(file.toString());
+		plugin.migrateSettings();
+		return plugin;
 	}
 
 	@Test

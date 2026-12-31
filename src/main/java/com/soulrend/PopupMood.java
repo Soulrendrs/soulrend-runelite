@@ -12,5 +12,5 @@ public enum PopupMood {
 
 	static boolean calm(SoulrendConfig config) { return config.popupMood() == CALM; }
 	static boolean party(SoulrendConfig config) { return config.popupMood() == PARTY; }
-	static boolean animates(SoulrendConfig config) { return config.bingoPopupAnimations() && !calm(config); }
+	static boolean animates(SoulrendConfig config) { return config.popupEffects() != PopupEffects.NONE && !calm(config); }
 }

@@ -41,7 +41,7 @@ final class BudgetValueOverlay extends OverlayPanel {
                 target = view.gp;
                 changedAt = System.nanoTime();
             }
-            double part = plugin.config.companionReducedMotion() ? 1 :
+            double part = plugin.config.companionMotion().durationMillis == 0 ? 1 :
                     Math.min(1, (System.nanoTime() - changedAt) / 300_000_000.0);
             cost = view.gpLabel + String.format(" · %,d GP", previous + Math.round((target - previous) * part));
         } else previous = target = -1;

@@ -22,7 +22,7 @@ Each item costs its average Grand Exchange price over the day before the event s
 
 **Prepot**: what you eat or drink before the fight counts too. A potion costs the dose you drank. Food only costs something when it raised a stat or put you above full Hitpoints, like an anglerfish. The plugin only sees this while it runs, so a fight you start with raised stats it can't explain waits for a staff check, just like a kill that others helped with.
 
-**Killcam** (on by default) also films the fight, from the first attack until the boss is gone, so it can be watched as a 3D replay on the website. It holds your own character, the boss and monsters fighting you, your thrall, their hits and projectiles, effects on the ground, the surroundings (with the textures of the game), and your health, prayers, gear and inventory over time. It also holds what you saw and did: your camera, the open tab of the side panel and, unless you turn off **Mouse in killcams**, where your mouse was and clicked over the fight and that panel. It is sent only after the kill, and only when it is your cheapest one; the website keeps no other. It never holds other players, chat, your keyboard, your name or map coordinates. You can watch your own right away, and everyone can once the event has ended.
+**Killcams** (on by default) also film the fight, from the first attack until the boss is gone, so it can be watched as a 3D replay on the website. It holds your own character, the boss and monsters fighting you, your thrall, their hits and projectiles, effects on the ground, the surroundings (with the textures of the game), and your health, prayers, gear and inventory over time. It also holds what you saw and did: your camera, the open tab of the side panel and, unless you turn off **Mouse in killcams**, where your mouse was and clicked over the fight and that panel. It is sent only after the kill, and only when it is your cheapest one; the website keeps no other. It never holds other players, chat, your keyboard, your name or map coordinates. You can watch your own right away, and everyone can once the event has ended.
 
 ## Hide & Seek and Prop Hunt
 
@@ -38,19 +38,22 @@ The plugin sends who you found, how many wrong guesses you made and the disguise
 - **Board on screen**: your team's board, small. Hold Alt to move it or change its size, point at a tile to read it. A finished tile lights up and a finished line flashes. When the whole board is finished, the secret tiles take its place, and then the final tile. It goes away once your team has finished everything.
 - **Glow on needed items**: items an open tile still needs glow in your inventory, and on the ground while **Send bingo screenshots** is off. When your own kill drops one, a chat line says so. Never in the Wilderness or on PvP worlds.
 - **Popups** come right away, also in a fight, so you know at once when a teammate finished what you're hunting. They show the item, who finished it and what your team found.
-- **Welcome back card**: what teammates finished since you last logged in, and the closest tile.
-- **Kill receipt**: after your first Lower the Better kill and each cheaper one, what it cost, what cost most and the difference with your best.
+- **Welcome back and cheers**: what teammates finished since you last logged in, and "gz" above your character when a teammate congratulates you.
+- **Cost of a kill**: what your setup costs near a Lower the Better boss and during an attempt. After your first kill and each cheaper one, a receipt says what it cost, what cost most and the difference with your best.
 - **Fireworks** around your own character, for you only.
 - **Say gz** next to a teammate's finished tile in the sidebar shows "gz" above their character. It is sent only when you click.
-- **Popups and sounds**: Calm, Normal or Party for all of it at once. Each part also has its own setting.
+- **Style**: Calm, Normal or Party for all popups at once.
+- **Play sounds**: everything, only the big moments, or off.
+
+The settings are grouped by what they do: screenshots and recording, popups, sounds, your screen and the side panel. Settings from an earlier version that became one keep your choice where the new one allows it.
 
 ## Bingo completion popups
 
-**Killcam with bingo proofs** is on by default and needs **Send bingo screenshots**. With it, a kill or drop that counts also gets a 3D film of your own fight, sent after the screenshot. The screenshot is always sent and stays the proof. The film holds the same things as the Lower the Better killcam above, and whoever may open the screenshot can watch it.
+**Killcams** also cover bingo. This needs **Send bingo screenshots**. With it, a kill or drop that counts also gets a 3D film of your own fight, sent after the screenshot. The screenshot is always sent and stays the proof. The film holds the same things as the Lower the Better killcam above, and whoever may open the screenshot can watch it.
 
-The separate **Evidence capture popup** setting is off by default and only changes the live notification, not the upload preference. Confirmed objective and team-completion notifications remain independent.
+The separate **Screenshot taken** popup is off by default and only changes the live notification, not the upload preference. Confirmed objective and team-completion notifications remain independent.
 
-RuneLite shows confirmed completions for your active team boards in the in-game banner. Use **My tile popups** and **Team completion popups** in Soulrend's Bingo settings to control them. The first board read after sign-in establishes a silent baseline. The first-party live connection invalidates the board and triggers an authenticated refresh; polling remains the fallback. Official scoring and moderation remain on the website.
+RuneLite shows confirmed completions for your active team boards in the in-game banner. Use **Tile popups** in Soulrend's settings to choose whose tiles you see. The first board read after sign-in establishes a silent baseline. The first-party live connection invalidates the board and triggers an authenticated refresh; polling remains the fallback. Official scoring and moderation remain on the website.
 
 ## Architecture
 
