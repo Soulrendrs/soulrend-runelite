@@ -28,7 +28,7 @@ Each item costs its average Grand Exchange price over the day before the event s
 
 ## Hide & Seek and Prop Hunt
 
-These run in rounds that staff start, for players who signed up on the website.
+These run in rounds that staff start, for players who signed up on the website. A popup tells you your role, new hints, who was found and what the round was worth, and a small card shows the clock.
 
 - **Hide & Seek:** a seeker within two tiles of a hider gets a **Found** option on that player's menu. The option only exists in RuneLite and does nothing in the game.
 - **Prop Hunt:** hiders are drawn as an object from a fixed list, only for the players in that round. A seeker's right-click on the world counts as a guess. The plugin only reads the menu. It never adds, moves or removes an option there. Disguises switch off in the Wilderness and on PvP worlds, and end with the round.

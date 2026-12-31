@@ -54,35 +54,51 @@ final class HuntPanel extends JPanel {
 	}
 
 	private JComponent content(HuntRound round) {
+		HuntGame game = hunts.game();
 		JPanel rows = visuals.stack();
 		rows.setOpaque(false);
-		String role = round.me == null ? "You are not in this round" : round.hider() ? "You are hiding" : "You are seeking";
-		rows.add(visuals.message(role, "Round " + round.round.number + " · " + phase(round), VisualComponents.State.SUCCESS));
-		clock = visuals.heading("");
-		rows.add(clock);
-		String where = (round.round.area_name == null ? "" : round.round.area_name)
-			+ (round.round.world == null ? "" : (round.round.area_name == null || round.round.area_name.isEmpty() ? "" : " · ")
-				+ "World " + round.round.world);
-		if (!where.isEmpty()) rows.add(visuals.body(where));
-		for (String warning : new String[]{hunts.place(), hunts.notice()})
-			if (!warning.isEmpty()) rows.add(visuals.message(warning, "", VisualComponents.State.WARNING));
-		HuntGame game = hunts.game();
-		if (game != null && round.hider() && (round.setup() || round.hiding())) {
-			JComponent extra = game.panel(visuals);
-			if (extra != null) rows.add(extra);
+		JPanel role = visuals.card();
+		role.add(visuals.heading(HuntOverlay.role(round)));
+		role.add(visuals.body("Round " + round.round.number + " · " + phase(round)));
+		clock = visuals.label("", visuals.boldFont().deriveFont(visuals.boldFont().getSize2D() * 2), visuals.theme().text);
+		if (round.hiding() || round.seeking()) role.add(clock);
+		if (!round.where().isEmpty()) role.add(visuals.body(round.where()));
+		JComponent extra = game != null && round.hider() && (round.setup() || round.hiding()) ? game.panel(visuals) : null;
+		String tip = extra != null || game == null || round.me == null || round.finished() || round.out() ? "" : game.tip(round.hider() && !round.me.can_seek);
+		if (!tip.isEmpty()) {
+			role.add(Box.createVerticalStrut(4));
+			role.add(visuals.body(tip));
 		}
-		rows.add(Box.createVerticalStrut(8));
-		rows.add(visuals.heading("Hiders"));
-		for (HuntRound.Player player : round.players)
-			if ("hider".equals(player.role)) rows.add(visuals.status(player.name + (player.found ? " · found" : ""),
-				player.found ? VisualComponents.State.SUCCESS : VisualComponents.State.NEUTRAL));
+		if (round.finished() && round.me != null && round.me.points != null)
+			role.add(visuals.status(round.me.points == 1 ? "You scored 1 point" : "You scored " + round.me.points + " points", VisualComponents.State.SUCCESS));
+		rows.add(role);
+		for (String warning : new String[]{hunts.place(), hunts.notice()})
+			if (!warning.isEmpty()) {
+				rows.add(Box.createVerticalStrut(6));
+				rows.add(visuals.message(warning, "", VisualComponents.State.WARNING));
+			}
+		if (extra != null) {
+			rows.add(Box.createVerticalStrut(10));
+			rows.add(extra);
+		}
 		if (!round.hints.isEmpty()) {
-			rows.add(Box.createVerticalStrut(8));
+			rows.add(Box.createVerticalStrut(10));
 			rows.add(visuals.heading("Hints"));
 			for (HuntRound.Hint hint : round.hints)
 				rows.add(visuals.body((hint.about == null || hint.about.isEmpty() ? "" : hint.about + ": ") + hint.text));
 		}
-		rows.add(Box.createVerticalStrut(8));
+		rows.add(Box.createVerticalStrut(10));
+		rows.add(visuals.heading("Hiders"));
+		for (HuntRound.Player player : round.players)
+			if ("hider".equals(player.role)) rows.add(visuals.status(player.name + state(player),
+				player.found ? VisualComponents.State.SUCCESS : "pending".equals(player.claim) ? VisualComponents.State.WARNING
+					: VisualComponents.State.NEUTRAL));
+		rows.add(Box.createVerticalStrut(10));
 		return rows;
+	}
+
+	private static String state(HuntRound.Player player) {
+		return player.found ? player.finder().isEmpty() ? " · found" : " · found by " + player.finder()
+			: "pending".equals(player.claim) ? " · waiting for a check" : "rejected".equals(player.claim) ? " · find not accepted" : "";
 	}
 }

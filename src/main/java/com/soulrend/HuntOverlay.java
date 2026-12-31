@@ -1,15 +1,14 @@
 package com.soulrend;
 
+import com.soulrend.overhaul.EventType;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
-import net.runelite.client.ui.overlay.OverlayPanel;
+import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.components.LineComponent;
-import net.runelite.client.ui.overlay.components.TitleComponent;
 
-/** Role, clock and warnings of the round this player is in. Never reads the network while rendering. */
-final class HuntOverlay extends OverlayPanel {
+/** Role, clock, latest hint and warnings of the round this player is in. Never reads the network while rendering. */
+final class HuntOverlay extends Overlay {
 	private final HuntClient hunts;
 
 	HuntOverlay(HuntClient hunts) {
@@ -20,14 +19,38 @@ final class HuntOverlay extends OverlayPanel {
 	@Override public Dimension render(Graphics2D graphics) {
 		HuntRound round = hunts.round();
 		if (round == null || round.me == null || round.finished()) return null;
-		var lines = panelComponent.getChildren();
-		lines.add(TitleComponent.builder().text(round.hider() ? "You hide" : "You seek").build());
-		long left = round.secondsLeft(System.currentTimeMillis());
-		lines.add(LineComponent.builder().left(HuntPanel.phase(round)).right(left < 0 ? "" : HuntPanel.clock(left)).build());
-		if (round.me.guesses_left != null && round.mayFind())
-			lines.add(LineComponent.builder().left("Guesses left").right(String.valueOf(round.me.guesses_left)).build());
-		for (String warning : new String[]{hunts.place(), hunts.notice()})
-			if (!warning.isEmpty()) lines.add(LineComponent.builder().left(warning).leftColor(Color.ORANGE).build());
-		return super.render(graphics);
+		HuntGame game = hunts.game();
+		var card = card(round, game == null ? null : game.picture(round), hunts.place().isEmpty() ? hunts.notice() : hunts.place(),
+			hunts.guessesLeft(), round.secondsLeft(System.currentTimeMillis()));
+		card.paint(graphics);
+		return new Dimension(ScreenCard.WIDTH, card.height(graphics));
+	}
+
+	/** What this player does in this round. A found hider who joins the seekers seeks. */
+	static String role(HuntRound round) {
+		return round.me == null ? "You are not in this round" : round.out() ? "You were found"
+			: round.hider() && !(round.me.can_seek && round.seeking()) ? "You hide" : "You seek";
+	}
+
+	/** @param guesses wrong guesses left, or -1 without a limit
+	 *  @param left seconds on the clock, or -1 when it doesn't run */
+	static ScreenCard card(HuntRound round, javax.swing.Icon picture, String warning, int guesses, long left) {
+		boolean seeks = round.mayFind(), empty = seeks && guesses == 0;
+		var hint = seeks && !round.hints.isEmpty() ? round.hints.get(round.hints.size() - 1) : null;
+		String line = !warning.isEmpty() ? warning : empty ? "Out of guesses" : seeks && round.waiting() ? "Your find is being checked"
+			: hint != null ? (hint.about == null || hint.about.isEmpty() ? "" : hint.about + ": ") + hint.text
+			: round.where().isEmpty() ? "Round " + round.round.number : round.where();
+		Color accent = !warning.isEmpty() || empty ? BingoCompletionCard.RED
+			: seeks || !round.hider() ? BingoCompletionCard.GOLD : BingoCompletionCard.MINT;
+		var card = new ScreenCard(picture != null ? picture : BingoCompletionCard.eventPicture(EventType.of(round.event.type)),
+			role(round), Ui.plainText(line), accent,
+			accent == BingoCompletionCard.RED ? accent : hint != null && line.endsWith(hint.text) ? BingoCompletionCard.PARCHMENT : BingoCompletionCard.EVIDENCE);
+		card.row(HuntPanel.phase(round), left < 0 ? "" : HuntPanel.clock(left),
+			left >= 0 && left <= 10 ? BingoCompletionCard.RED : accent == BingoCompletionCard.RED ? BingoCompletionCard.PARCHMENT : accent, true);
+		if (round.seeking()) card.row("Hiders left", String.valueOf(round.players.stream()
+			.filter(player -> "hider".equals(player.role) && !player.found).count()), BingoCompletionCard.PARCHMENT, false);
+		if (seeks && guesses >= 0) card.row("Guesses left", String.valueOf(guesses),
+			guesses == 0 ? BingoCompletionCard.RED : BingoCompletionCard.PARCHMENT, false);
+		return card;
 	}
 }

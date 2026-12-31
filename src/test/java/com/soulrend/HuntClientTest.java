@@ -111,6 +111,61 @@ public class HuntClientTest {
 		assertEquals("many changes are one read", 2, site.sent.size());
 	}
 
+	@Test public void theRoleIsToldOncePerRoundAlsoAfterANewLogin() {
+		play("hide_seek");
+		assertEquals(HuntNews.Kind.NEW_ROUND, hunts.nextNews().kind);
+		assertNull(hunts.nextNews());
+		hunts.end();
+		play("hide_seek");
+		assertNull("the same round after a login", hunts.nextNews());
+		hunts.end();
+		answer(200, view("hide_seek", 8, "finished", 0));
+		tick();
+		assertNull("a round that is over has no roles", hunts.nextNews());
+	}
+
+	@Test public void outOfGuessesMeansNoMoreGuesses() {
+		answer(200, view("prop_hunt", 7, "seeking", 0).replace("\"guesses_left\":null", "\"guesses_left\":2"));
+		tick();
+		assertEquals(2, hunts.guessesLeft());
+		for (int i = 0; i < 4; i++) hunts.reportMiss();
+		assertEquals(0, hunts.guessesLeft());
+		hunts.nextNews();
+		assertEquals("1 guess left.", hunts.nextNews().line);
+		assertEquals("You are out of guesses.", hunts.nextNews().line);
+		assertNull("the other two were no guesses", hunts.nextNews());
+		int sent = site.sent.size();
+		hunts.reportFind(2);
+		assertEquals(sent, site.sent.size());
+	}
+
+	@Test public void theNextPhaseIsReadWhenTheClockRunsOut() {
+		answer(200, view("hide_seek", 7, "hiding", 0).replace("\"hiding_ends_epoch\":900", "\"hiding_ends_epoch\":1002"));
+		tick();
+		now += 2_900;
+		tick();
+		assertEquals(1, site.sent.size());
+		now += 100;
+		answer(200, view("hide_seek", 7, "seeking", 0));
+		tick();
+		assertTrue(hunts.round().seeking());
+	}
+
+	@Test public void theNextRoundIsSeenSoonAfterTheLastOne() {
+		answer(200, view("hide_seek", 7, "finished", 0));
+		tick();
+		now += HuntClient.BETWEEN_MS;
+		answer(200, view("hide_seek", 7, "finished", 0));
+		tick();
+		assertEquals(2, site.sent.size());
+		answer(200, view("hide_seek", 7, "finished", 0).replace("\"seeking_ends_epoch\":1100", "\"seeking_ends_epoch\":50"));
+		now += HuntClient.BETWEEN_MS;
+		tick();
+		now += HuntClient.BETWEEN_MS;
+		tick();
+		assertEquals("long over", 3, site.sent.size());
+	}
+
 	@Test public void aSiteWithoutHuntsIsNotAskedAgainForEveryChange() {
 		answer(404, "{}");
 		tick();

@@ -41,6 +41,12 @@ interface HuntGame {
 	/** False hides this renderable. Called very often. */
 	default boolean draw(Renderable renderable, boolean drawingUi) { return true; }
 
+	/** One short sentence on how to play this role, for the popup and the panel. */
+	default String tip(boolean hider) { return ""; }
+
+	/** What this player looks like in this round, or null for the picture of the event. */
+	default javax.swing.Icon picture(HuntRound round) { return null; }
+
 	/** Shown in the round panel while this player hides, or null. Built and used on the Swing thread. */
 	default JComponent panel(VisualComponents visuals) { return null; }
 }

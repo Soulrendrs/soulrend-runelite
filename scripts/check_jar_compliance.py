@@ -16,6 +16,14 @@ REQUIRED = {
     PACKAGE + "version.txt",
     PACKAGE + "sidebar_icon.png",
     *(PACKAGE + "events/" + name + ".png" for name in ("classic_bingo", "lower_the_better", "hide_seek", "prop_hunt")),
+    # The website's own pictures of the props in PropCatalog.
+    *(PACKAGE + "props/" + name + ".png" for name in (
+        "anvil", "barrel", "bookcase", "boxes", "bucket", "cabbage",
+        "candles", "cauldron", "chair", "chest", "crate", "dead_bush",
+        "flowers", "gravestone", "hay_bale", "log_pile", "mushrooms", "plant",
+        "potted_plant", "rock", "sack", "sacks", "signpost", "skeleton",
+        "spinning_wheel", "statue", "stool", "sunflower", "table", "torch",
+        "tree_stump", "urn",)),
     *(PACKAGE + "sounds/" + name for name in (
         "soulrend-teammate-progress.wav", "soulrend-personal-progress.wav",
         "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav",
@@ -25,6 +33,7 @@ REQUIRED = {
         "soulrend-attempt-start.wav", "soulrend-attempt-stopped.wav",
         "soulrend-personal-best.wav", "soulrend-event-record.wav", "soulrend-time-nearly-up.wav",
         "soulrend-countdown-tick.wav", "soulrend-round-start.wav", "soulrend-found.wav",
+        "soulrend-new-round.wav", "soulrend-hiding-start.wav", "soulrend-hint.wav",
         "soulrend-you-were-found.wav", "soulrend-wrong-guess.wav", "soulrend-last-hider.wav",
         "soulrend-round-over.wav", "soulrend-welcome-back.wav", "soulrend-cheer.wav",
         "soulrend-needed-item.wav")),

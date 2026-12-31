@@ -35,11 +35,14 @@ public class BannerSoundService {
 
 		// Hide & Seek and Prop Hunt.
 		COUNTDOWN_TICK("sounds/soulrend-countdown-tick.wav", 900),
+		HIDING_START("sounds/soulrend-hiding-start.wav"),
 		ROUND_START("sounds/soulrend-round-start.wav"),
+		NEW_ROUND("sounds/soulrend-new-round.wav"),
 		FOUND("sounds/soulrend-found.wav"),
 		YOU_WERE_FOUND("sounds/soulrend-you-were-found.wav"),
 		WRONG_GUESS("sounds/soulrend-wrong-guess.wav"),
 		LAST_HIDER("sounds/soulrend-last-hider.wav"),
+		HINT("sounds/soulrend-hint.wav"),
 		ROUND_OVER("sounds/soulrend-round-over.wav"),
 
 		// Small extras.

@@ -1534,11 +1534,14 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		panel.add(gap(5));
 		panel.add(bold("Hide & Seek and Prop Hunt"));
 		panel.add(gap(3));
+		addSoundPreview(panel, "New round", BannerSoundService.BingoCue.NEW_ROUND);
+		addSoundPreview(panel, "Time to hide", BannerSoundService.BingoCue.HIDING_START);
 		addSoundPreview(panel, "Countdown", BannerSoundService.BingoCue.COUNTDOWN_TICK);
 		addSoundPreview(panel, "Round starts", BannerSoundService.BingoCue.ROUND_START);
 		addSoundPreview(panel, "Found", BannerSoundService.BingoCue.FOUND);
 		addSoundPreview(panel, "You were found", BannerSoundService.BingoCue.YOU_WERE_FOUND);
 		addSoundPreview(panel, "Wrong guess", BannerSoundService.BingoCue.WRONG_GUESS);
+		addSoundPreview(panel, "New hint", BannerSoundService.BingoCue.HINT);
 		addSoundPreview(panel, "Last hider", BannerSoundService.BingoCue.LAST_HIDER);
 		addSoundPreview(panel, "Round over", BannerSoundService.BingoCue.ROUND_OVER);
 		panel.add(gap(5));

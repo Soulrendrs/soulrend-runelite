@@ -45,6 +45,8 @@ final class HuntRound {
 		private JsonElement state;
 		int wrong_guesses;
 		Integer guesses_left;
+		/** What this round is worth to this player, and their place in it. Null on an older website. */
+		Integer points, place;
 
 		/** What this player chose, or null. */
 		JsonObject state() { return object(state); }
@@ -54,7 +56,12 @@ final class HuntRound {
 		long id;
 		String name, role, claim;
 		boolean found, can_claim;
+		/** Who found this hider. Null on an older website. */
+		List<String> found_by;
 		private JsonElement state;
+
+		/** The first who found this hider, or "". */
+		String finder() { return found_by == null || found_by.isEmpty() || found_by.get(0) == null ? "" : Ui.plainText(found_by.get(0)); }
 
 		/** What the game lets this player know about the other one, or null. */
 		JsonObject state() { return object(state); }
@@ -109,6 +116,27 @@ final class HuntRound {
 	boolean hider() { return me != null && "hider".equals(me.role); }
 	/** This player may report finds right now. */
 	boolean mayFind() { return me != null && me.can_seek && seeking(); }
+
+	/** This player's own row in the list, or null. */
+	Player mine() {
+		if (me != null) for (Player player : players) if (player.id == me.id) return player;
+		return null;
+	}
+
+	/** This hider was found and has nothing left to do. */
+	boolean out() {
+		Player mine = mine();
+		return hider() && mine != null && mine.found && !me.can_seek;
+	}
+
+	/** A find of this player waits until someone confirms it. */
+	boolean waiting() { return players.stream().anyMatch(player -> "pending".equals(player.claim)); }
+
+	/** Where it is played, such as "Varrock · World 330", or "". */
+	String where() {
+		String area = round.area_name == null ? "" : round.area_name;
+		return area + (round.world == null ? "" : (area.isEmpty() ? "" : " · ") + "World " + round.world);
+	}
 
 	/** The hider with this name that this player can still find, or null. */
 	Player target(String name) {
