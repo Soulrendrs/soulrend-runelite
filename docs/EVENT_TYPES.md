@@ -11,10 +11,11 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 | Event identity (`hide_seek:4`) | `overhaul/EventKey.java` |
 | Event list (only events the character is signed up for; sign-up is on the website only), event page, notifications | the companion sidebar: `CompanionSidebarSession`, `overhaul/navigation`, `overhaul/notifications` |
 | "Event has started" popup, chat line and sound | `EventStartAnnouncer`, for every row in the website's `starts` list, once per character and start. The sound is `BannerSoundService.BingoCue.EVENT_START`: change that one line to use another file |
-| Sounds of every event type | `BannerSoundService.BingoCue`, composed by `scripts/make_bingo_sounds.py`. Call `playBingoCue(...)`; it checks the player's switches and volume and plays sounds one after another. Only the round countdown never waits. Every sound comes with a chat line that says what happened: use `SoulrendPlugin.announce(...)`, or `Card.chat` for a popup. One switch per group: bingo, Lower the Better, Hide & Seek and Prop Hunt, extras |
+| Sounds of every event type | `BannerSoundService.BingoCue`, composed by `scripts/make_bingo_sounds.py`. Call `playBingoCue(...)`; it checks the player's switches and volume and plays sounds one after another. Only the round countdown never waits. Every sound comes with a chat line that says what happened: use `SoulrendPlugin.announce(...)`, or `Card.chat` for a popup. One choice for every type (`SoundLevel`): everything, big moments or off. A new cue is a big moment unless `BingoCue.small()` lists it |
 | How fast things update | The live connection (`PushSocket`) tells the plugin within a second or two that something changed. Without it the open sidebar reads the event list every 10 seconds and a board every 15 (`SoulrendSidebarPanel`), and `EventStartAnnouncer` looks again at the exact second an event starts |
 | Popup cards | `BingoBannerQueue` and `BingoCompletionCard`; set `source`, `heading` and `note` on a card (`KillReceipt` is an example). Cards never wait for a fight to end, and there is none for a finished row or column (owner, 2026-12-31). `pictures` adds a row of items or tiles |
 | Fireworks and words above the player's own character | `CelebrationOverlay`. It never starts in a fight |
+| Settings | `SoulrendConfig`, grouped by what a setting does (recording, popups, sounds, screen, side panel), never by event type. Let a new type use the settings that are there. When settings become one, `SoulrendPlugin.mergeSettings()` carries over what players chose |
 | Calm, Normal or Party | `PopupMood`: ask it before anything moves or shows small news |
 | Screens before there is an event list (not connected, not in the game, website not answering, paused) | `LobbyView` |
 | Who is signed in | `SignedInIdentity` |
@@ -45,8 +46,7 @@ A game implements `HuntGame` and holds only what is special about it:
    no switch of its own and shows only what the website lists.
 6. Fights worth watching: `KillcamRecorder` films one for any type. Give it the boss's NPC IDs, pass on
    the client ticks, hits and deaths, and send what `take()` returns. The clip runs from the first attack until the
-   monster is gone. The player chooses with a setting: on by default for Lower the Better, off by default
-   for bingo proofs (`ProofKillcams`, which finds the fight behind a proof). `KillcamClip` keeps room for the
+   monster is gone. The setting **Killcams** covers every type; bingo proofs use `ProofKillcams` (which finds the fight behind a proof). `KillcamClip` keeps room for the
    death at the end of a long fight, and cuts the start off a film that would be too big to send.
 7. Test it with `./gradlew test` and `./gradlew -PstagingBuild test`.
 

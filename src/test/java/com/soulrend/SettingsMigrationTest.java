@@ -85,11 +85,12 @@ public class SettingsMigrationTest
 	@Test
 	public void killcamSettingsFollowTheNewDefaultOnceInTheTestBuildOnly() throws Exception
 	{
-		for (String key : new String[]{"killcamMouse", "proofKillcams"})
+		SoulrendPlugin plugin = plugin(GROUP + ".killcamMouse=false\n" + GROUP + ".proofKillcams=false\n");
+		plugin.migrateSettings();
+		// The bingo killcam setting is part of "killcams" since the settings were merged.
+		for (String key : new String[]{"killcamMouse", "killcams"})
 		{
-			SoulrendPlugin plugin = plugin(GROUP + "." + key + "=false\n");
-			plugin.migrateSettings();
-			assertEquals(String.valueOf(SoulrendBuild.STAGING_ONLY), plugin.cfgGet(key));
+			assertEquals(key, String.valueOf(SoulrendBuild.STAGING_ONLY), plugin.cfgGet(key));
 			plugin.cfgSet(key, "false");
 			plugin.migrateSettings();
 			assertEquals("a later choice is kept", "false", plugin.cfgGet(key));

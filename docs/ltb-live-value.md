@@ -1,7 +1,7 @@
 # Lower the Better GP feedback
 
 - `BudgetPilotController` asks the website which events this character can play (`discover`) and gets each event's prices (`preview`). Neither starts the player's time.
-- Near the boss, the overlay (**Show the cost in game**) and the sidebar show what the current setup costs. During an attempt they show the cost so far. Companion reduced motion disables numeric transitions.
+- Near the boss, the overlay (**Cost of a kill**) and the sidebar show what the current setup costs. During an attempt they show the cost so far. Side panel **Animations** on Off disables numeric transitions.
 - `BudgetValue` follows the website's rules (`lower_the_better/pilot.py`, `valuation.py`, `doses.py`): price, else the parts it is made of, else high alchemy value, else 0; members items are 0 on a free-to-play world. Added items are charged, consumption never subtracts, and movement between containers is neutral. What is left of a used item (`leftovers` and `empties` in the preview) is free, and a cannon that comes back is reported as the player's own. The website decides the score.
 - An attempt starts with the player's own first hit and includes five ticks before it, because a projectile leaves earlier than it lands. A fight that began before recording was ready, or goes on after an attempt ended, never starts a new one.
 - `BudgetItemContainers` also reads the rune pouch and Dizana's quiver, only while the player holds one, and only for a website that says `evidence: 3`. One that is picked up again brings back its contents as the player's own.

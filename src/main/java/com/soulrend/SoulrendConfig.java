@@ -111,7 +111,7 @@ public interface SoulrendConfig extends Config {
 	default boolean boardOnScreen() { return true; }
 
 	@ConfigItem(keyName = "highlightNeededItems", name = "Glow on needed items", section = screenSection, position = 2,
-		description = "Items your team still needs glow on the ground and in your inventory. Never in the Wilderness or on PvP worlds.")
+		description = "Items your team still needs glow in your inventory, and on the ground while Send bingo screenshots is off. Never in the Wilderness or on PvP worlds.")
 	default boolean highlightNeededItems() { return true; }
 
 	@ConfigItem(keyName = "trackerOnePanel", name = "Pinned tiles together", section = screenSection, position = 3,
