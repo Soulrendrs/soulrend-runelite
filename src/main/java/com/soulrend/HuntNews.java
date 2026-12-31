@@ -154,7 +154,9 @@ final class HuntNews {
 
 	private static HuntNews over(HuntRound round, int left) {
 		String line = left == 0 ? "Everyone was found" : left == 1 ? "1 hider was never found" : left + " hiders were never found";
-		var news = new HuntNews(Kind.ROUND_OVER, round.round.id, "Round over!", line).popup(line, "");
+		var news = new HuntNews(Kind.ROUND_OVER, round.round.id, "Round over!",
+			(round.round.no_guesses ? "All guesses are used. " : "") + line)
+			.popup(round.round.no_guesses ? "All guesses are used" : line, round.round.no_guesses ? line : "");
 		if (round.me != null && round.me.points != null && round.me.points > 0) {
 			news.badge(BingoBannerQueue.Badge.Kind.POINTS, round.me.points == 1 ? "1 point" : round.me.points + " points");
 			if (round.me.place != null && round.me.place == 1)

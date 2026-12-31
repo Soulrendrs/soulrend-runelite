@@ -28,7 +28,7 @@ final class HuntPanel extends JPanel {
 	}
 
 	static String phase(HuntRound round) {
-		return round.setup() ? "Starts soon" : round.hiding() ? "Time to hide" : round.seeking() ? "Time to seek" : "Round over";
+		return round.setup() ? "Starts soon" : round.hiding() ? "Time to hide" : round.seeking() ? "Time to seek" : round.round.no_guesses ? "All guesses are used" : "Round over";
 	}
 
 	static String clock(long seconds) { return String.format("%d:%02d", seconds / 60, seconds % 60); }

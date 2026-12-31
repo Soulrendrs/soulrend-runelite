@@ -24,6 +24,17 @@ public class HuntNewsTest {
 			+ "\"players\":[" + String.join(",", list) + "],\"hints\":[]}", 0);
 	}
 
+	@Test public void aRoundWithoutGuessesLeftSaysWhyItEnded() throws Exception {
+		var start = round("seeking", 1, "1,seeker,false", "2,hider,false");
+		var over = round("finished", 1, "1,seeker,false", "2,hider,false");
+		assertEquals("Round over! 1 hider was never found.", only(start, over).chat());
+		over.round.no_guesses = true;
+		assertEquals("Round over! All guesses are used. 1 hider was never found.", only(start, over).chat());
+		var card = only(start, over).card(EventType.HIDE_SEEK);
+		assertEquals("All guesses are used", card.objective);
+		assertEquals("1 hider was never found", card.detail);
+	}
+
 	private static HuntNews only(HuntRound before, HuntRound now) {
 		var news = HuntNews.between(before, now);
 		assertEquals(1, news.size());
