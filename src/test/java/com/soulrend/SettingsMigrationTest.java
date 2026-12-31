@@ -98,6 +98,17 @@ public class SettingsMigrationTest
 	}
 
 	@Test
+	public void theBoardOnScreenIsSwitchedOffOnce() throws Exception
+	{
+		assertFalse(new SoulrendConfig() {}.boardOnScreen());
+		SoulrendPlugin plugin = migrated("boardOnScreen=true");
+		assertEquals("false", plugin.cfgGet("boardOnScreen"));
+		plugin.cfgSet("boardOnScreen", "true");
+		plugin.migrateSettings();
+		assertEquals("a later choice is kept", "true", plugin.cfgGet("boardOnScreen"));
+	}
+
+	@Test
 	public void switchedOffPartsOfMergedSettingsStayOff() throws Exception
 	{
 		SoulrendPlugin plugin = migrated("attemptKillcams=false", "proofKillcams=true", "teamCompletionBanner=false", "selfTileBanner=true",

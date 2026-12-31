@@ -104,7 +104,7 @@ public interface SoulrendConfig extends Config {
 
 	@ConfigItem(keyName = "boardOnScreen", name = "Board on screen", section = screenSection, position = 1,
 		description = "Show your team's board small on your screen. Hold Alt to move it or change its size; point at a tile to read it.")
-	default boolean boardOnScreen() { return true; }
+	default boolean boardOnScreen() { return false; }
 
 	@ConfigItem(keyName = "highlightNeededItems", name = "Glow on needed items", section = screenSection, position = 2,
 		description = "Items your team still needs glow in your inventory, and on the ground while Send bingo screenshots is off. Never in the Wilderness or on PvP worlds.")

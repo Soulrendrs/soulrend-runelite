@@ -788,7 +788,7 @@ public class SoulrendPlugin extends Plugin {
 		return delegate;
 	}
 
-	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES, "screenshotsOnByDefault",
+	static final Set<String> INTERNAL_STATE_KEYS = Set.of(CFG_FIRST_RUN_NUDGES, "screenshotsOnByDefault", "boardOffByDefault",
 			EventStartAnnouncer.MEMORY_KEY);
 	// Per-RSN state keys are stored as "<prefix>:<rsn>".
 	static final List<String> INTERNAL_STATE_PREFIXES = List.of(
@@ -1775,6 +1775,11 @@ public class SoulrendPlugin extends Plugin {
 				if ("false".equals(cfgGet(key))) cfgSet(key, "true");
 				cfgSet(key + "OnByDefault", "true");
 			}
+		}
+		// The board used to be on by default and RuneLite saved that, so a saved "on" was no choice.
+		if (cfgGet("boardOffByDefault") == null) {
+			if ("true".equals(cfgGet("boardOnScreen"))) cfgSet("boardOnScreen", "false");
+			cfgSet("boardOffByDefault", "true");
 		}
 		mergeSettings();
 		bindEvidenceToSession();
