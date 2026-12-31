@@ -93,21 +93,30 @@ final class BudgetPilotController {
 
     /** What the overlay in the game shows. */
     static final class View {
-        final String boss, status, detail, addition;
-        /** Animated on its own line; -1 when there is none. */
+        final String boss, line;
+        /** "This setup" or "This kill" and what it costs; -1 when there is nothing to show. */
+        final String label;
         final long gp;
-        final String gpLabel;
-        /** Item in the addition, or 0. */
-        final int addedItem;
-        View(String boss, String status, String gpLabel, long gp, String detail, String addition, int addedItem) {
-            this.boss = boss;
-            this.status = status;
-            this.gpLabel = gpLabel;
+        /** The cheapest verified kill of the event, or -1 when there is none or the standings are hidden. */
+        final long leader;
+        /** What was just added, or 0. */
+        final long added;
+        /** The item that was added or isn't allowed, or 0. */
+        final int item;
+        final boolean recording;
+        View(String boss, String line, String label, long gp, long leader, long added, int item, boolean recording) {
+            // "Cow (staging test target)": the addition is for staff.
+            this.boss = boss.replaceAll(" \\([^)]*\\)$", "");
+            this.line = line;
+            this.label = label;
             this.gp = gp;
-            this.detail = detail;
-            this.addition = addition;
-            this.addedItem = addedItem;
+            this.leader = leader;
+            this.added = added;
+            this.item = item;
+            this.recording = recording;
         }
+        /** Not allowed: the card is about the item, not the boss. */
+        boolean refused() { return item > 0 && added == 0; }
     }
 
     private static final int BATCH = 10, BUFFER = 40, RETRY_EVERY = 5, FILM_PAUSE = 3000;
@@ -158,8 +167,8 @@ final class BudgetPilotController {
     private int changes;
 
     // The last result, and what an attempt just cost more.
-    private String status = "", addition = "", resultBoss = "";
-    private long resultGp = -1, showUntil, addedUntil;
+    private String status = "", resultBoss = "";
+    private long resultGp = -1, resultLeader = -1, showUntil, added, addedUntil;
     private int addedItem;
 
     /** An event whose boss the player can fight now, with its prices. */
@@ -277,16 +286,16 @@ final class BudgetPilotController {
 
     synchronized View overlay() {
         long now = System.currentTimeMillis();
-        boolean fresh = !addition.isEmpty() && now < addedUntil;
         if (run != null) {
-            String text = run.stopping ? "Kill seen, checking it" : "Recording" + (run.number > 0 ? " attempt " + run.number : "");
-            return new View(run.event.choice.boss, text, "Cost so far", run.value == null ? run.gp : run.value.total,
-                run.value == null ? "" : compared(run.event, run.value), fresh ? addition : "", fresh ? addedItem : 0);
+            String line = run.stopping ? "Kill seen, checking it" : run.number > 0 ? "Attempt " + run.number : "Recording";
+            boolean fresh = added > 0 && now < addedUntil;
+            return new View(run.event.choice.boss, line, "This kill", run.value == null ? run.gp : run.value.total,
+                run.event.prices.leader, fresh ? added : 0, fresh ? addedItem : 0, true);
         }
-        if (now < showUntil) return new View(resultBoss, status, "Cost", resultGp, "", "", 0);
+        if (now < showUntil) return new View(resultBoss, status, "This kill", resultGp, resultLeader, 0, 0, false);
         if (near && setup != null && setupFor != null) {
-            if (setup.refused != 0) return new View(setupFor.choice.boss, "Not allowed in this event:", "", -1, "", "Item #" + setup.refused, setup.refused);
-            return new View(setupFor.choice.boss, "Starts with your first hit", "Your setup", setup.total, compared(setupFor, setup), "", 0);
+            if (setup.refused != 0) return new View(setupFor.choice.boss, "Not allowed in this event", "", -1, -1, 0, setup.refused, false);
+            return new View(setupFor.choice.boss, "Hit to start", "This setup", setup.total, setupFor.prices.leader, 0, 0, false);
         }
         return null;
     }
@@ -297,18 +306,10 @@ final class BudgetPilotController {
         return since == null ? known : known < 0 ? since : Math.min(known, since);
     }
 
-    private String compared(Armed event, BudgetValue value) {
-        String text = String.format("Worn %,d · Bag %,d", value.equipment, value.inventory);
-        if (value.prepot > 0) text += String.format(" · Prepot %,d", value.prepot);
-        long best = best(event);
-        if (best >= 0) text += String.format("\nYour best %+,d GP", value.total - best);
-        if (event.prices.leader >= 0) text += String.format("\nLeader %+,d GP", value.total - event.prices.leader);
-        return text;
-    }
-
     private void show(Armed event, String text, long gp) {
         status = text;
         resultGp = gp;
+        resultLeader = event.prices.leader;
         resultBoss = event.choice.boss;
         showUntil = System.currentTimeMillis() + RESULT_MS;
         changes++;
@@ -468,7 +469,8 @@ final class BudgetPilotController {
         current.hit.add(npc);
         teleports.reset();
         current.contactAt = gameTick;
-        status = addition = "";
+        status = "";
+        added = 0;
         changes++;
         execute(current, () -> begin(current));
         if (run == current && current.value.untradeable) untradeable(client, current);
@@ -617,7 +619,7 @@ final class BudgetPilotController {
         if (current.value.untradeable) { untradeable(client, current); return; }
         if (current.value.added > 0) {
             addedItem = Math.max(0, current.value.addedItem);
-            addition = String.format("+%,d GP · ", current.value.added) + (addedItem > 0 ? "Item #" + addedItem : "new items");
+            added = current.value.added;
             addedUntil = System.currentTimeMillis() + 3000;
         }
         if (current.tracker.died()) {
@@ -758,7 +760,7 @@ final class BudgetPilotController {
         run = null;
         // The rest of this fight is not a new attempt.
         for (NPC npc : current.hit) earlier.put(npc, Integer.MIN_VALUE / 2);
-        addition = "";
+        added = 0;
         show(current.event, text, -1);
         nextLook = 0;
         if (current.attemptId > 0) close(current, current.attemptId);

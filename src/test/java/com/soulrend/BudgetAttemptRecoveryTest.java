@@ -223,7 +223,7 @@ public class BudgetAttemptRecoveryTest {
         wait(1);
         actions.clear();
         assertEquals("Cow", controller.waitingFor());
-        assertEquals("Your setup", controller.overlay().gpLabel);
+        assertEquals("This setup", controller.overlay().label);
         assertEquals(800, controller.setupGp());
         controller.hitsplat(client, cow, THEIRS);
         assertFalse("only the player's own hit", controller.active());
