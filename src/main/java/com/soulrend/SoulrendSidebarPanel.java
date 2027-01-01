@@ -517,7 +517,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
     long generation;
     boolean reading;
     private boolean caReminderDismissed;
-    private boolean planningWriteInFlight;
     private String objectiveSearch = "", objectiveStatus = "All", objectiveType = "All";
     private JLabel eventCountdown;
     private long eventStartEpoch;
@@ -837,22 +836,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     boolean open = !tile.credited && !"expired".equals(tile.status);
                                     actions.add(flatButton("Details", tile.name, TEXT,
                                         () -> showObjectiveDetails(tile, status, scope)));
-                                    if (tile.assignments != null && !tile.assignments.isEmpty()) {
-                                        var working = tile.assignments.stream().filter(x -> "working".equals(x.intention))
-                                            .map(x -> x.name).filter(Objects::nonNull).collect(java.util.stream.Collectors.joining(", "));
-                                        if (!working.isEmpty()) card.add(boardText("Working: " + working, REGULAR, MUTED));
-                                    }
-                                    if (linked && board.plan_editable && board.plan_revision != null && open && tile.id > 0) {
-                                        boolean mine = tile.assignments != null && tile.assignments.stream()
-                                            .anyMatch(x -> x.mine && "working".equals(x.intention));
-                                        actions.add(flatButton(mine ? "Unclaim" : "Claim",
-                                            "Update your own intention in Team plan", GOLD,
-                                            () -> writePlan(event.id, token, character, Map.of(
-                                                "revision", board.plan_revision, "tile_id", tile.id,
-                                                "action", "intent", "intention", mine ? "remove" : "working"))));
-                                        actions.add(flatButton("Add note", "Visible only to your event team", TEXT,
-                                            () -> addPlanningNote(event.id, token, character, board.plan_revision, tile.id)));
-                                    }
                                     if (linked && tile.id > 0 && data.canTrackTiles(event.id, false)) {
                                         boolean pinned = data.pinnedTiles(event.id).contains(tile.id);
                                         if (pinned || open) {
@@ -1029,42 +1012,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         });
     }
 
-    private void addPlanningNote(int event, String token, String character, long revision, int tile) {
-        var input = new JTextArea(5, 23);
-        input.setLineWrap(true);
-        input.setWrapStyleWord(true);
-        if (showConfirmDialog(dialogParent(), new JScrollPane(input), "Add private team note", OK_CANCEL_OPTION)
-                != OK_OPTION) return;
-        String note = input.getText().strip();
-        if (note.isEmpty() || note.length() > 2000) {
-            showBingoDetails("Team plan", "Write a note of 1–2,000 characters.");
-            return;
-        }
-        writePlan(event, token, character, Map.of("revision", revision, "tile_id", tile,
-            "action", "note_add", "body", note));
-    }
-
-    private void writePlan(int event, String token, String character, Map<String, Object> action) {
-        if (planningWriteInFlight || reading || selectedEvent != event || !Objects.equals(token, api.playerToken)
-                || !Objects.equals(character, data.myRsn()) || api.isAccountPaused()) return;
-        planningWriteInFlight = true;
-        interactive().execute(() -> {
-            int result = api.planningAction(event, token, character, action);
-            invokeLater(() -> {
-                planningWriteInFlight = false;
-                if (!Objects.equals(token, api.playerToken) || !Objects.equals(character, data.myRsn())
-                        || selectedEvent != event || api.isAccountPaused() || !onScreen) return;
-                if (result != 200) {
-                    showBingoDetails("Team plan", result == 409 ? "The plan changed. Review the refreshed plan before trying again."
-                        : "The change could not be confirmed. Review the current plan before retrying.");
-                }
-                nextRead = 0;
-                if (reading) liveReadPending = true;
-                else readBingos(true);
-            });
-        });
-    }
-
     private void showObjectiveDetails(BingoApiClient.BoardTile tile, String status, String scope) {
         String text = status + " · " + scope;
         if (tile.target != null) text += "\n" + tile.value + " / " + tile.target + BingoApiClient.unitSuffix(tile.unit);
@@ -1100,14 +1047,6 @@ public class SoulrendSidebarPanel extends PluginPanel {
         }
         if (tile.description != null && !tile.description.isBlank()) text += "\n\n" + tile.description;
         if (tile.notes != null && !tile.notes.isBlank()) text += "\n\nNotes: " + tile.notes;
-        if (tile.assignments != null && !tile.assignments.isEmpty()) {
-            text += "\n\nTeam assignments:";
-            for (var assignment : tile.assignments) text += "\n" + assignment.name + " · " + assignment.intention;
-        }
-        if (tile.team_notes != null && !tile.team_notes.isEmpty()) {
-            text += "\n\nPrivate team notes:";
-            for (var note : tile.team_notes) text += "\n" + note.author + ": " + note.body;
-        }
         if (tile.trackedRequirements() != null && !tile.trackedRequirements().isEmpty()) {
             text += "\n\n" + ("all".equals(tile.trackedStrategy()) ? "All requirements" : "Any one requirement");
             if ("solo".equals(tile.scope)) text += " · Solo best";

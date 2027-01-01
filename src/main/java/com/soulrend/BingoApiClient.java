@@ -371,8 +371,6 @@ public class BingoApiClient {
     static final class TeamBoard {
         long start_at_epoch;
         List<PrestartTile> prestart_tiles;
-        Long plan_revision;
-        boolean plan_editable;
         String captain;
         List<BoardTile> tiles;
         List<ConfirmedTile> highlights;
@@ -416,13 +414,6 @@ public class BingoApiClient {
         String label;
         long quantity, approved, projected;
     }
-    static final class TeamAssignment {
-        String name, intention;
-        boolean mine;
-    }
-    static final class TeamNote {
-        String author, body;
-    }
     static final class TrackingExplanation {
         String method, summary, source, activity, difficulty;
         Integer quantity, item_id, max_duration_cs, min_raid_level;
@@ -446,8 +437,6 @@ public class BingoApiClient {
     static final class BoardTile {
         ObjectiveTiming timing;
         TrackingExplanation tracking;
-        List<TeamAssignment> assignments;
-        List<TeamNote> team_notes;
         java.util.List<ObjectiveStage> composition;
         java.util.List<NpcRequirement> npc_requirements;
         String npc_strategy, wom_strategy, activity_strategy, combat_strategy, ca_strategy;
@@ -516,20 +505,6 @@ public class BingoApiClient {
                     : CompanionCatalogResponse.failure(CompanionCatalogResponse.State.PAUSED));
         } catch (IOException | RuntimeException e) {
             return CompanionCatalogResponse.failure(CompanionCatalogResponse.State.OFFLINE);
-        }
-    }
-
-    int planningAction(int eventId, String token, String character, Map<String, Object> action) {
-        if (token == null || !token.equals(playerToken) || isAccountPaused() || character == null
-                || !Rsn.same(character, getCurrentRsn())) return 0;
-        var url = HttpUrl.parse(authUrl("/api/runelite/v1/events/" + eventId + "/plan")).newBuilder()
-            .addQueryParameter("character", character).build().toString();
-        var request = plainRequest(url).header("Authorization", "Bearer " + token)
-            .post(RequestBody.create(JSON, gson.toJson(action)));
-        try {
-            return execute(readClient, request, (response, body) -> response.code());
-        } catch (IOException e) {
-            return 0;
         }
     }
 
