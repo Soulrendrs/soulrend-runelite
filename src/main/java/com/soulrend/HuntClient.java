@@ -72,6 +72,7 @@ final class HuntClient implements HuntGame.Reports {
 	private volatile int misses;
 	private int missesSent;
 	private Map<String, Object> state;
+	private boolean ready;
 
 	HuntClient(BingoApiClient api, Executor executor, Consumer<Runnable> clientThread) {
 		this(() -> new Site(api), api.gson, executor, clientThread, System::currentTimeMillis);
@@ -158,6 +159,17 @@ final class HuntClient implements HuntGame.Reports {
 		work();
 	}
 
+	/** The button in the side panel. From any thread. */
+	void pressReady() { clientThread.accept(this::reportReady); }
+
+	/** This hider is in their spot. Seeking starts as soon as every hider says so. Client thread. */
+	void reportReady() {
+		if (round == null || !round.mayGetReady()) return;
+		notice = "";
+		ready = true;
+		work();
+	}
+
 	// Requests ------------------------------------------------------------------
 
 	private void work() {
@@ -168,6 +180,8 @@ final class HuntClient implements HuntGame.Reports {
 		if (shown != null && state != null) {
 			Map<String, Object> sending = state;
 			send(current, shown, "state", "state", sending, () -> { if (state == sending) state = null; });
+		} else if (shown != null && ready) {
+			send(current, shown, "ready", "ready", true, () -> ready = false);
 		} else if (shown != null && (finds.isEmpty() ? misses : finds.values().iterator().next()) > missesSent) {
 			int total = finds.isEmpty() ? misses : finds.values().iterator().next();
 			send(current, shown, "guesses", "total", total, () -> missesSent = Math.max(missesSent, total));
@@ -235,8 +249,9 @@ final class HuntClient implements HuntGame.Reports {
 			soonest = now + PLAYING_MS;
 			nextRead = now + (round == null ? IDLE_MS : !round.finished() ? PLAYING_MS : justOver(now) ? BETWEEN_MS : IDLE_MS);
 			// The clock runs out before the next look: look then, or the old phase stays on screen for seconds.
-			long left = round == null ? 0 : round.secondsLeft(now) * 1000 + 1000;
+			long left = round == null ? 0 : Math.max(round.secondsLeft(now), round.secondsToNext(now)) * 1000 + 1000;
 			if (left > 1000) nextRead = Math.min(nextRead, now + left);
+			else if (round != null && round.secondsToNext(now) == 0) nextRead = Math.min(nextRead, now + PLAYING_MS);
 		} catch (IOException e) {
 			backoff.onFailure(now);
 			return;
@@ -267,6 +282,7 @@ final class HuntClient implements HuntGame.Reports {
 		if (!same) {
 			finds.clear();
 			state = null;
+			ready = false;
 			misses = missesSent = 0;
 			notice = place = "";
 			news.clear();
@@ -282,7 +298,8 @@ final class HuntClient implements HuntGame.Reports {
 		game = nextGame;
 		if (oldGame != null && oldGame != nextGame) oldGame.stop();
 		if (nextGame != null) nextGame.roundChanged(next);
-		if (same || next == null || next.me == null || next.finished()) return;
+		// A round that is only being prepared is no news yet: the role comes with the clock, and only once.
+		if (next == null || next.me == null || next.setup() || next.finished()) return;
 		String role = next.round.id + ":" + next.me.id;
 		if (role.equals(told)) return;
 		told = role;

@@ -7,7 +7,7 @@ import java.util.Locale;
 
 /** Something that just happened in a round, for every game that is played in rounds. */
 final class HuntNews {
-	/** The first three are the clock and stand on screen as large words. The others are popups. */
+	/** A countdown and the start of seeking stand on screen as large words. The others are popups. */
 	enum Kind {
 		COUNTDOWN_TICK, HIDING_START, ROUND_START, NEW_ROUND, FOUND, YOU_WERE_FOUND, WRONG_GUESS, LAST_HIDER, HINT, ROUND_OVER,
 		/** A find that staff check first, and one they did not accept. */
@@ -44,13 +44,13 @@ final class HuntNews {
 	private void badge(BingoBannerQueue.Badge.Kind kind, String text) { badges.add(new BingoBannerQueue.Badge(kind, text)); }
 
 	/** Large words for the clock: they have to be read without looking away from the game. */
-	boolean words() { return kind == Kind.COUNTDOWN_TICK || kind == Kind.HIDING_START || kind == Kind.ROUND_START; }
+	boolean words() { return kind == Kind.COUNTDOWN_TICK || kind == Kind.ROUND_START; }
 
 	/** The same news for the chatbox, or null for the last two seconds of a countdown. */
 	String chat() {
 		switch (kind) {
 			case COUNTDOWN_TICK: return "3".equals(title) ? "3 seconds left. " + line + "." : null;
-			case ROUND_START: return "The round has started. " + line + ".";
+			case ROUND_START: return ("Go!".equals(title) ? "The round has started." : title) + " " + line + ".";
 			case LAST_HIDER: return title + " " + line + ". Only the last hider remains.";
 			default: return line.isEmpty() ? title : title + " " + line + (line.endsWith(".") || line.endsWith("!") || line.endsWith("?") ? "" : ".");
 		}
@@ -74,14 +74,18 @@ final class HuntNews {
 			left < 0 ? "" : left == 0 ? "You are out of guesses." : left == 1 ? "1 guess left." : left + " guesses left.");
 	}
 
-	/** This player's role in a round they hear of for the first time. */
+	/** What a seeker does while the others hide. Advice only: nothing checks it. */
+	static final String WAIT = "Don't walk around: go to your house (POH) and wait there.";
+
+	/** This player's role, told once: when the hiding starts, or later for who comes in later. */
 	static HuntNews newRound(HuntRound round, String tip, long now) {
-		var news = new HuntNews(Kind.NEW_ROUND, round.round.id, "Round " + round.round.number + "!",
+		if (round.hiding() && !round.hider()) tip = WAIT;
+		var news = new HuntNews(round.hiding() ? Kind.HIDING_START : Kind.NEW_ROUND, round.round.id, "Round " + round.round.number + "!",
 			round.hider() ? "You hide this time" : "You seek this time");
 		news.popup(round.hider() ? "You hide" : "You seek", tip);
 		if (!round.where().isEmpty()) news.badge(BingoBannerQueue.Badge.Kind.MISSION, round.where());
 		long left = round.secondsLeft(now);
-		if (left > 0) news.badge(BingoBannerQueue.Badge.Kind.TIME, HuntPanel.clock(left) + (round.hiding() ? " to hide" : " to seek"));
+		if (left > 0) news.badge(BingoBannerQueue.Badge.Kind.TIME, HuntPanel.clock(left) + (!round.hiding() ? round.hider() ? " to stay hidden" : " to seek" : round.hider() ? " to hide" : " until you seek"));
 		return news;
 	}
 
@@ -94,9 +98,6 @@ final class HuntNews {
 		var news = new ArrayList<HuntNews>();
 		if (before == null || now == null || before.round.id != now.round.id) return news;
 		long id = now.round.id;
-		if (now.hiding() && before.setup()) news.add(now.hider()
-			? new HuntNews(Kind.HIDING_START, id, "Hide!", "The seekers come soon")
-			: new HuntNews(Kind.HIDING_START, id, "Get ready!", "The hiders are hiding"));
 		if (now.seeking() && before.hiding()) news.add(started(now));
 		int left = 0;
 		var caught = new ArrayList<HuntRound.Player>();
@@ -149,7 +150,9 @@ final class HuntNews {
 	}
 
 	static HuntNews started(HuntRound round) {
-		return new HuntNews(Kind.ROUND_START, round.round.id, "Go!", round.hider() ? "The seekers are coming" : "Find them all");
+		// "Go!" is for who may walk now. Hiders stay where they are.
+		return round.hider() ? new HuntNews(Kind.ROUND_START, round.round.id, "Stay put!", "The seekers are coming")
+			: new HuntNews(Kind.ROUND_START, round.round.id, "Go!", "Find them all");
 	}
 
 	private static HuntNews over(HuntRound round, int left) {
