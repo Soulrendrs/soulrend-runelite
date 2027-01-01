@@ -280,10 +280,19 @@ public class BingoApiClient {
         long start_at_epoch;
         Long board_release_at_epoch;
         Long prize_pool_gp;
+        /** What the bingo plays for in words, sent when that is clan points instead of GP. */
+        String prize;
         String name, status, team;
         List<String> characters;
         /** The bingo opened in the last few minutes; false on older servers. */
         boolean just_started;
+
+        /** Empty when no prize is announced. */
+        String prizeText() {
+            if (prize != null && !prize.isBlank()) return prize;
+            return prize_pool_gp == null ? ""
+                : java.text.NumberFormat.getIntegerInstance().format(prize_pool_gp) + " GP";
+        }
     }
     static final class CompletionFeed {
         long participation;
