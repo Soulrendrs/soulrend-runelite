@@ -690,8 +690,8 @@ public class SoulrendSidebarPanel extends PluginPanel {
                                     hero.add(boardText("Board release: " + releaseTime, REGULAR, MUTED));
                                 }
                             }
-                            if (e.prize_pool_gp != null) hero.add(boardText("Prize pool: "
-                                + java.text.NumberFormat.getIntegerInstance().format(e.prize_pool_gp) + " GP", REGULAR, GOLD));
+                            if (!e.prizeText().isEmpty()) hero.add(boardText("Prize pool: "
+                                + Ui.plainText(e.prizeText()), REGULAR, GOLD));
                             rows.add(hero);
                         } else if (only == 0) {
                             rows.add(fullWidthButton(Ui.plainText(e.name),
