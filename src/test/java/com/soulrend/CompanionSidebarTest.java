@@ -129,6 +129,7 @@ public class CompanionSidebarTest {
             fixture.completeRead();
             SwingUtilities.invokeAndWait(() -> {
                 Container panel = fixture.sidebar.getWrappedPanel();
+                clickTooltip(panel, "Back to event list");
                 clickTooltip(panel, "View Budget fixture");
                 assertTrue(hasText(panel, "You can play once staff have accepted it."));
                 assertTrue(hasText(panel, "Attempts:"));
@@ -203,7 +204,6 @@ public class CompanionSidebarTest {
             Container panel = fixture.sidebar.getWrappedPanel();
             var session = fixture.sidebar.companionSession;
             SwingUtilities.invokeAndWait(() -> {
-                clickTooltip(panel, "View Classic fixture");
                 clickText(panel, "Open bingo board");
             });
             fixture.completeRead();
@@ -245,7 +245,6 @@ public class CompanionSidebarTest {
             fixture.completeRead();
             Container panel = fixture.sidebar.getWrappedPanel();
             SwingUtilities.invokeAndWait(() -> {
-                clickTooltip(panel, "View Classic fixture");
                 clickText(panel, "Open bingo board");
             });
             fixture.completeRead();

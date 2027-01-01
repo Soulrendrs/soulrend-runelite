@@ -13,6 +13,7 @@ import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javax.swing.Box;
 import javax.swing.Icon;
@@ -22,6 +23,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import net.runelite.api.Client;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.Point;
 import net.runelite.api.Renderable;
 
 /** Prop Hunt: hiders look like objects, and every right-click a seeker makes on the world is a guess. */
@@ -30,19 +32,27 @@ final class PropHuntGame implements HuntGame {
 	private final Reports reports;
 	private final Consumer<Runnable> clientThread;
 	private final PropDisguises props;
+	/** RuneLite draws names over other players, also over a prop. */
+	private final BooleanSupplier namesShown;
 	private volatile HuntRound round;
+	/** The last wrong guess: clicking on in the same spot is still that guess. */
+	private Point missedAt;
+	private int missedCycle;
 
-	PropHuntGame(Client client, Reports reports, Consumer<Runnable> clientThread) {
+	PropHuntGame(Client client, Reports reports, Consumer<Runnable> clientThread, BooleanSupplier namesShown) {
 		this.client = client;
 		this.reports = reports;
 		this.clientThread = clientThread;
+		this.namesShown = namesShown;
 		props = new PropDisguises(client, this::guessed);
 	}
 
 	@Override public String type() { return "prop_hunt"; }
 
 	@Override public void roundChanged(HuntRound next) {
+		HuntRound before = round;
 		round = next;
+		if (next == null || before == null || before.round.id != next.round.id) missedAt = null;
 		if (next == null) props.stop();
 		else props.setRound(disguises(next));
 	}
@@ -58,12 +68,23 @@ final class PropHuntGame implements HuntGame {
 	private void guessed(String name) {
 		if (!round.mayFind()) return;
 		if (name == null) {
-			reports.reportMiss();
+			if (!sameMiss()) reports.reportMiss();
 			return;
 		}
 		// A prop this player already reported costs nothing.
 		HuntRound.Player hider = round.target(name);
 		if (hider != null) reports.reportFind(hider.id);
+	}
+
+	/** Within a hand's shake and two seconds of the last click. Any other spot is a new guess, however fast. */
+	private boolean sameMiss() {
+		Point mouse = client.getMouseCanvasPosition();
+		int cycle = client.getGameCycle();
+		boolean same = missedAt != null && cycle - missedCycle <= 100
+			&& Math.abs(mouse.getX() - missedAt.getX()) <= 6 && Math.abs(mouse.getY() - missedAt.getY()) <= 6;
+		if (!same) missedAt = mouse;
+		missedCycle = cycle;
+		return same;
 	}
 
 	static PropRound disguises(HuntRound round) {
@@ -75,7 +96,7 @@ final class PropHuntGame implements HuntGame {
 			PropRound.Disguise disguise = disguise(player.state());
 			if (disguise != null) hiders.put(player.name, disguise);
 		}
-		return new PropRound(round.seeking() && round.me != null && (!round.hider() || round.me.can_seek), hiders);
+		return new PropRound(round.seeking() && seeks(round), hiders);
 	}
 
 	/** Null when the website hides it. A prop this plugin version doesn't have yet becomes the first one, never a visible hider. */
@@ -97,6 +118,19 @@ final class PropHuntGame implements HuntGame {
 
 	@Override public String tip(boolean hider) {
 		return hider ? "Pick your disguise in the side panel, then stand still." : "Every right-click on the world is a guess.";
+	}
+
+	/**
+	 * Other plugins draw what they like, and RuneLite's rules don't let a plugin touch that or another plugin's
+	 * settings. So a seeker is asked to switch it off. It never depends on who is near: that would be a hint.
+	 */
+	@Override public String warning(HuntRound round) {
+		return seeks(round) && (round.hiding() || round.seeking()) && namesShown.getAsBoolean()
+			? "Turn off Player Indicators: it shows names on props" : "";
+	}
+
+	private static boolean seeks(HuntRound round) {
+		return round.me != null && (!round.hider() || round.me.can_seek);
 	}
 
 	@Override public Icon picture(HuntRound round) {

@@ -64,6 +64,8 @@ public final class CompanionPanelChecks {
         SwingUtilities.invokeAndWait(() -> {
             Actions a = new Actions(); Renderer r = new Renderer(); CompanionPanel p = panel(a, r);
             List<EventDescriptor> rows = fixture(); p.showSnapshot(CompanionPanel.State.READY, rows);
+            check(r.creates == 1 && find(p, "‹ Events", false) != null, "The running event did not open by itself");
+            click(p, "‹ Events"); p.showSnapshot(CompanionPanel.State.READY, rows); r.creates = r.updates = r.disposes = r.hides = 0;
             check(contains(p, "Active events") && contains(p, "Upcoming events"), "Groups missing");
             check(!contains(p, "Previous bingo"), "Completed should be collapsed");
             check(contains(p, "You're in") && contains(p, "Awaiting approval"), "Participation line missing");
@@ -83,7 +85,7 @@ public final class CompanionPanelChecks {
             int[] opened = {0}; p.stateAction(CompanionPanel.State.READY, "Open Soulrend website", () -> opened[0]++);
             p.showSnapshot(CompanionPanel.State.READY, List.of()); check(contains(p, "Sign up on the Soulrend website"), "Empty state missing");
             click(p, "Open Soulrend website"); check(opened[0] == 1, "Empty state does not lead to the website");
-            p.showSnapshot(CompanionPanel.State.READY, rows); click(p, "Profile"); check(contains(p, "Profile fixture"), "Profile navigation");
+            p.showSnapshot(CompanionPanel.State.READY, rows); click(p, "‹ Events"); click(p, "Profile"); check(contains(p, "Profile fixture"), "Profile navigation");
             click(p, "Events"); check(contains(p, "Trial by Bingo"), "Return navigation");
             // Use identical numeric IDs to exercise the real typed selection boundary.
             open(p, "Lower the Better — Abyssal Sire");
@@ -95,6 +97,12 @@ public final class CompanionPanelChecks {
             p.showSnapshot(CompanionPanel.State.READY, List.of(revoked, rows.get(1)));
             check(r.disposes == disposedBefore + 1, "Revoked detail renderer remained mounted");
             p.showSnapshot(CompanionPanel.State.OFFLINE, rows);
+            p.clearIdentity(); EventKey hunt = new EventKey("prop_hunt", 3); EventKey[] round = {null}; p.playing(() -> round[0]);
+            List<EventDescriptor> two = List.of(rows.get(0), row(hunt, "Evening hunt", EventDescriptor.Phase.ACTIVE, EventDescriptor.Registration.ACCEPTED));
+            p.showSnapshot(CompanionPanel.State.READY, two); check(find(p, "‹ Events", false) == null, "Two running events: no guess");
+            round[0] = hunt; p.showSnapshot(CompanionPanel.State.READY, two);
+            check(find(p, "‹ Events", false) != null && contains(p, "Evening hunt"), "The event with a round did not open");
+            click(p, "‹ Events"); p.showSnapshot(CompanionPanel.State.READY, two); check(find(p, "‹ Events", false) == null, "Opened again after going back");
             p.dispose(); check(p.getComponentCount() == 0, "Dispose not cleared");
         });
     }

@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.*;
 import java.util.List;
+import java.util.function.Supplier;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
@@ -48,6 +49,9 @@ public final class CompanionPanel extends JPanel {
     private final JComponent activity, profile;
     private State state = State.LOADING;
     private EventKey selected;
+    /** The running event that was last opened without a click, or left again. */
+    private EventKey opened;
+    private Supplier<EventKey> playing = () -> null;
     private EventRenderer renderer;
     private EventDescriptor renderedDescriptor;
     private String tab = "Events";
@@ -135,6 +139,11 @@ public final class CompanionPanel extends JPanel {
             ? ((JComponent) oldFocus).getClientProperty(FOCUS_ACTION) : null;
         saveScroll(); state = next; rows.clear(); rows.putAll(replacement);
         if (state == State.READY && selected != null && !rows.containsKey(selected)) selected = null;
+        // Someone in a running event wants to see it, not a list of one. Once: after "Events" the list stays.
+        EventKey current = state == State.READY ? currentEvent() : null;
+        if (selected == null && current != null && !current.equals(opened)) {
+            selected = opened = current; detailScroll = 0;
+        }
         render();
         if (focusedEvent) {
             long view = viewGeneration;
@@ -147,6 +156,18 @@ public final class CompanionPanel extends JPanel {
                 (replacementButton == null ? refresh : replacementButton).requestFocusInWindow();
             });
         }
+    }
+
+    /** The event with a round going on right now, or null. */
+    public void playing(Supplier<EventKey> event) { edt(); playing = Objects.requireNonNull(event); }
+
+    /** The one running event this character is in. With several, the one with a round going on, or null. */
+    private EventKey currentEvent() {
+        List<EventKey> running = new ArrayList<>();
+        for (EventDescriptor row : rows.values())
+            if (row.phase() == EventDescriptor.Phase.ACTIVE && row.registration() == EventDescriptor.Registration.ACCEPTED) running.add(row.key());
+        EventKey round = playing.get();
+        return running.size() == 1 ? running.get(0) : running.contains(round) ? round : null;
     }
 
     /** Mark equivalent actions across snapshot renders, including controls supplied by renderers. */
@@ -172,7 +193,7 @@ public final class CompanionPanel extends JPanel {
     /** Must be called before any site, bearer session or character change. */
     public void clearIdentity() {
         edt(); if (disposed) return;
-        rows.clear(); selected = null;
+        rows.clear(); selected = null; opened = null;
         listScroll = 0; detailScroll = 0; completedExpanded = false; state = State.LOADING; tab = "Events"; page = null; pageClosed = null;
         updateAccount(null, null, null, "Disconnected", 0); render();
     }
@@ -298,7 +319,7 @@ public final class CompanionPanel extends JPanel {
         return days > 0 ? days + "d " + hours % 24 + "h" : hours > 0 ? hours + "h " + minutes % 60 + "m" : minutes + "m";
     }
     private void detail(EventDescriptor row) {
-        list.add(identifyAction(button("‹ Events", "Back to event list", () -> { selected = null; render(); }), row.key(), "back"));
+        list.add(identifyAction(button("‹ Events", "Back to event list", () -> { opened = currentEvent(); selected = null; render(); }), row.key(), "back"));
         list.add(Box.createVerticalStrut(6));
         JPanel card = eventCard(row); list.add(card);
         if (!row.description().isBlank()) { card.add(Box.createVerticalStrut(6)); card.add(wrap(row.description(), TEXT)); card.add(Box.createVerticalStrut(6)); }

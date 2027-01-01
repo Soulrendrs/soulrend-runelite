@@ -78,6 +78,11 @@ final class CompanionSidebarSession implements AutoCloseable, EventActions {
         panel.stateAction(CompanionPanel.State.EXPIRED, "Connect again", owner::reconnect);
         for (CompanionPanel.State failed : List.of(CompanionPanel.State.OFFLINE, CompanionPanel.State.MALFORMED))
             panel.stateAction(failed, "Try again", () -> refresh(true));
+        panel.playing(() -> {
+            HuntClient hunts = owner.hunts();
+            HuntRound round = hunts == null ? null : hunts.round();
+            return round == null || round.finished() ? null : round.key();
+        });
         lobbyView = lobby ? new LobbyView(owner, visuals) : null;
         if (lobby) panel.showLobby(lobbyView);
         else panel.updateAccount(character, null, null, "Checking connection", 0);

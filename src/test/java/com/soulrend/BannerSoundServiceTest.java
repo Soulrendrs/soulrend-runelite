@@ -85,6 +85,24 @@ public class BannerSoundServiceTest
 	}
 
 	@Test
+	public void spamClickingDoesNotQueueWrongGuesses() {
+		var sound = new BannerSoundService(new SoulrendConfig() {}, null);
+		sound.executor().shutdown();
+		int[] planned = {0};
+		sound.audioExecutor = new java.util.concurrent.ScheduledThreadPoolExecutor(0) {
+			@Override public java.util.concurrent.ScheduledFuture<?> schedule(Runnable task, long delay, java.util.concurrent.TimeUnit unit) {
+				planned[0]++;
+				return null;
+			}
+		};
+		for (int i = 0; i < 20; i++) sound.playBingoCue(BannerSoundService.BingoCue.WRONG_GUESS);
+		org.junit.Assert.assertEquals(1, planned[0]);
+		sound.playBingoCue(BannerSoundService.BingoCue.FOUND);
+		org.junit.Assert.assertEquals("a find is still heard", 2, planned[0]);
+		sound.shutdown();
+	}
+
+	@Test
 	public void everySoundIsAtMostThreeSecondsAndFitsItsSpacing() throws Exception {
 		for (var cue : BannerSoundService.BingoCue.values()) {
 			try (var audio = javax.sound.sampled.AudioSystem.getAudioInputStream(

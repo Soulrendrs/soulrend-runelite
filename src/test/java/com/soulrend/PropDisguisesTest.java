@@ -20,7 +20,8 @@ public class PropDisguisesTest {
     private final List<RuneLiteObject> objects = new ArrayList<>();
     private final SpritePixels[] dots = new SpritePixels[7];
     private final SpritePixels dot = fake(SpritePixels.class, Map.of());
-    private int wilderness;
+    private int wilderness, cycle;
+    private Point mouse = new Point(-1, -1);
     private boolean modelLoaded = true;
     private EnumSet<WorldType> worldType = EnumSet.of(WorldType.MEMBERS);
 
@@ -72,7 +73,8 @@ public class PropDisguisesTest {
                     RuneLiteObject object = new RuneLiteObject((Client) self);
                     objects.add(object);
                     return object;
-                case "getMouseCanvasPosition": return new Point(-1, -1);
+                case "getMouseCanvasPosition": return mouse;
+                case "getGameCycle": return cycle;
                 default:
                     Class<?> result = method.getReturnType();
                     return result == int.class ? (Object) 0 : result == boolean.class ? false : null;
@@ -181,12 +183,13 @@ public class PropDisguisesTest {
 
     // The game on a real round from the website ---------------------------------
 
+    private boolean namesShown;
     private final List<Object> reports = new ArrayList<>();
     private final PropHuntGame game = new PropHuntGame(client, new HuntGame.Reports() {
         @Override public void reportFind(long hiderId) { reports.add(hiderId); }
         @Override public void reportMiss() { reports.add("miss"); }
         @Override public void setState(Map<String, Object> state) { reports.add(state); }
-    }, Runnable::run);
+    }, Runnable::run, () -> namesShown);
 
     private static HuntRound website(String phase, String role, boolean canSeek, String world, String... hiders) throws Exception {
         return HuntRound.parse(new com.google.gson.Gson(), "{\"token\":\"1\",\"event\":{\"key\":\"prop_hunt:4\",\"type\":\"prop_hunt\",\"name\":\"Lost\"},"
@@ -236,6 +239,23 @@ public class PropDisguisesTest {
         assertTrue(game.draw(mike, false));
     }
 
+    @Test public void clickingOnInTheSameSpotIsOneGuess() throws Exception {
+        game.roundChanged(website("seeking", "seeker", true, "0", hider(2, "Mike", false, true, BARREL)));
+        Player other = player("Other");
+        for (int i = 0; i < 20; i++) {
+            cycle += 10;
+            mouse = new Point(100 + i % 3, 100);
+            rightClick(other);
+        }
+        assertEquals(List.of("miss"), reports);
+        mouse = new Point(160, 100);
+        rightClick(other);
+        assertEquals("another spot counts at once", List.of("miss", "miss"), reports);
+        cycle += 101;
+        rightClick(other);
+        assertEquals("the same spot counts again later", 3, reports.size());
+    }
+
     @Test public void nothingIsGuessedInAnotherWorldOrWhileHiding() throws Exception {
         Player mike = player("Mike");
         for (var round : new HuntRound[]{website("seeking", "seeker", true, "420", hider(2, "Mike", false, true, BARREL)),
@@ -245,6 +265,26 @@ public class PropDisguisesTest {
             rightClick(mike);
         }
         assertTrue(reports.isEmpty());
+    }
+
+    @Test public void aSeekerIsAskedToSwitchNamesOff() throws Exception {
+        HuntRound seeker = website("seeking", "seeker", true, "null"), hider = website("seeking", "hider", false, "null");
+        assertEquals("", game.warning(seeker));
+        namesShown = true;
+        assertFalse(game.warning(seeker).isEmpty());
+        assertFalse("in time, before the search", game.warning(website("hiding", "seeker", false, "null")).isEmpty());
+        assertEquals("a hider's own screen gives nothing away", "", game.warning(hider));
+        assertEquals("", game.warning(website("finished", "seeker", true, "null")));
+    }
+
+    @Test public void onlyMarksOnOtherPlayersCount() {
+        var defaults = new net.runelite.client.plugins.playerindicators.PlayerIndicatorsConfig() { };
+        assertTrue("RuneLite's own defaults name clan members", SoulrendPlugin.marksPlayers(defaults));
+        assertFalse(SoulrendPlugin.marksPlayers(new net.runelite.client.plugins.playerindicators.PlayerIndicatorsConfig() {
+            @Override public net.runelite.client.plugins.playerindicators.PlayerNameLocation playerNamePosition() {
+                return net.runelite.client.plugins.playerindicators.PlayerNameLocation.DISABLED;
+            }
+        }));
     }
 
     private static void buttons(java.awt.Container parent, Map<String, javax.swing.JButton> found) {
