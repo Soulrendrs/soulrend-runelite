@@ -31,6 +31,8 @@ event type. `HuntPanel` (sidebar) and `HuntOverlay` (in game) show the round. No
 `HuntNews` tells a player's role once per round and compares two reads of a round (found, new hint, a find
 that staff check, round over). Each piece of news gives its chat line and its popup card. `HuntMomentOverlay` shows only
 the clock large: "Hide!", 3-2-1 and "Go!". All of it works for every game.
+`HuntAreaOverlay` draws the border of the round's area in the world and on the minimap: gold, and red from three tiles before the edge. During
+the break it shows the area of the next round. The website sends the corners (its `hunts/areas.py`); without corners nothing is drawn.
 The round is read every 5 seconds while playing, every 10 in the quarter of an hour after a round, else every 30.
 A game implements `HuntGame` and holds only what is special about it:
 

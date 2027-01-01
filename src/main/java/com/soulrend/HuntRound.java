@@ -29,6 +29,9 @@ final class HuntRound {
 		Long hiding_ends_epoch, seeking_ends_epoch;
 		/** The round ended because no seeker had a guess left. False on an older website. */
 		boolean no_guesses;
+		/** Where the next round is played, known during the break. Null on an older website. */
+		String next_area_name;
+		Area next_area;
 	}
 
 	/** World map corners, both included. */
@@ -36,7 +39,12 @@ final class HuntRound {
 		int min_x, min_y, max_x, max_y;
 
 		boolean contains(WorldPoint point) {
-			return point.getX() >= min_x && point.getX() <= max_x && point.getY() >= min_y && point.getY() <= max_y;
+			return inside(point.getX(), point.getY()) >= 0;
+		}
+
+		/** How many tiles this tile is from the edge: 0 on the last tile inside, negative outside. */
+		int inside(int x, int y) {
+			return Math.min(Math.min(x - min_x, max_x - x), Math.min(y - min_y, max_y - y));
 		}
 	}
 
@@ -146,6 +154,9 @@ final class HuntRound {
 		for (Player player : players) if (player.can_claim && Rsn.same(player.name, name)) return player;
 		return null;
 	}
+
+	/** The area to draw: this round's, or the next one's during the break. Null for no limit. */
+	Area border() { return me == null ? null : finished() ? round.next_area : round.area; }
 
 	/** Seconds until hiding or seeking ends, or -1 when no clock runs. */
 	long secondsLeft(long now) {
