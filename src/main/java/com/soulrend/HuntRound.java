@@ -29,6 +29,13 @@ final class HuntRound {
 		Long hiding_ends_epoch, seeking_ends_epoch;
 		/** The round ended because no seeker had a guess left. False on an older website. */
 		boolean no_guesses;
+		/** Where the next round is played, known during the break. Null on an older website. */
+		String next_area_name;
+		Area next_area;
+		/** When the next round starts by itself. Null while one is played, when staff start it, or on an older website. */
+		Long next_round_epoch;
+		/** Extra guesses for the seeker with every find in this round, or 0. */
+		int find_bonus_guesses;
 	}
 
 	/** World map corners, both included. */
@@ -36,7 +43,12 @@ final class HuntRound {
 		int min_x, min_y, max_x, max_y;
 
 		boolean contains(WorldPoint point) {
-			return point.getX() >= min_x && point.getX() <= max_x && point.getY() >= min_y && point.getY() <= max_y;
+			return inside(point.getX(), point.getY()) >= 0;
+		}
+
+		/** How many tiles this tile is from the edge: 0 on the last tile inside, negative outside. */
+		int inside(int x, int y) {
+			return Math.min(Math.min(x - min_x, max_x - x), Math.min(y - min_y, max_y - y));
 		}
 	}
 
@@ -49,6 +61,10 @@ final class HuntRound {
 		Integer guesses_left;
 		/** What this round is worth to this player, and their place in it. Null on an older website. */
 		Integer points, place;
+		/** This hider said they are in their spot. Null on an older website, which doesn't know the button. */
+		Boolean ready;
+		/** Whether hiders can show seekers a picture of their spot in this game, and whether this one does. */
+		boolean may_show_spot, shows_spot;
 
 		/** What this player chose, or null. */
 		JsonObject state() { return object(state); }
@@ -60,6 +76,12 @@ final class HuntRound {
 		boolean found, can_claim;
 		/** Who found this hider. Null on an older website. */
 		List<String> found_by;
+		/** "here", "away" from the place of the round, "online" or "offline" for a hider, or "" when nobody knows. */
+		String online;
+		/** This hider was gone for too long and doesn't have to be found any more. */
+		boolean left;
+		/** The step of the picture of this hider's spot that this player may see now, or null without one. */
+		Integer picture;
 		private JsonElement state;
 
 		/** The first who found this hider, or "". */
@@ -131,6 +153,14 @@ final class HuntRound {
 		return hider() && mine != null && mine.found && !me.can_seek;
 	}
 
+	/** Hiders who still have to be found. */
+	java.util.stream.Stream<Player> hidden() {
+		return players.stream().filter(player -> "hider".equals(player.role) && !player.found && !player.left);
+	}
+
+	/** Every hider who is left is logged out, so there is nobody to find right now. */
+	boolean nobodyOnline() { return hidden().findAny().isPresent() && hidden().allMatch(player -> "offline".equals(player.online)); }
+
 	/** A find of this player waits until someone confirms it. */
 	boolean waiting() { return players.stream().anyMatch(player -> "pending".equals(player.claim)); }
 
@@ -147,19 +177,32 @@ final class HuntRound {
 		return null;
 	}
 
+	/** The area to draw: this round's, or the next one's during the break. Null for no limit. */
+	Area border() { return me == null ? null : finished() ? round.next_area : round.area; }
+
 	/** Seconds until hiding or seeking ends, or -1 when no clock runs. */
 	long secondsLeft(long now) {
 		Long end = hiding() ? round.hiding_ends_epoch : seeking() ? round.seeking_ends_epoch : null;
 		return end == null ? -1 : Math.max(0, end - server_time_epoch - (now - receivedAt) / 1000);
 	}
 
+	/** Seconds until the next round starts by itself, or -1 when that is not known. */
+	long secondsToNext(long now) {
+		return !finished() || round.next_round_epoch == null ? -1
+			: Math.max(0, round.next_round_epoch - server_time_epoch - (now - receivedAt) / 1000);
+	}
+
+	/** This hider can still say that they are in their spot. */
+	boolean mayGetReady() { return hider() && hiding() && Boolean.FALSE.equals(me.ready); }
+
 	/** Why this player is not where the round is played, or "". Checked here; the position is never sent. */
 	String placeWarning(int world, WorldPoint position) {
 		if (me == null || finished()) return "";
 		if (round.world != null && round.world != world) return "Go to world " + round.world;
-		if (round.area != null && position != null && !round.area.contains(position))
+		// Before the seeking starts, only hiders have to be there: seekers wait in their house.
+		if (round.area != null && position != null && (hider() || seeking()) && !round.area.contains(position))
 			return round.area_name == null || round.area_name.isEmpty() ? "You are outside the area"
-				: "Go back to " + round.area_name;
+				: (seeking() ? "Go back to " : "Go to ") + round.area_name;
 		return "";
 	}
 }

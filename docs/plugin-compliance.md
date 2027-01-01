@@ -325,6 +325,7 @@ Owner decision: the first Plugin Hub version holds bingo, Lower the Better, Hide
 
 - The release build now has the same sidebar and events as the staging build. Only the website address and the storage names differ. The website decides which events are open.
 - Prop Hunt no longer moves a disguised player's menu options down. Jagex lists "reorders or removes player-based options" as not allowed. The menu is only read: the game already keeps "Walk here" as the left click on another player outside PvP.
+- The Hide & Seek picture (2027-01-01) is the player's own screen, taken on a button press and sent after a preview and a second press. Chat, minimap and side panel are cut off and other players are not drawn in that frame. The online check sends yes or no about the player themselves, never a position.
 - Reviewer questions to expect: Prop Hunt hides players and their minimap dots and draws objects (RuneLite refuses plugins that "significantly alter in-game content"; the Hub plugin Prop Hunt does the same), Lower the Better sends the player's own items per tick during an attempt and, when the player picks **Start with killcam**, a 3D film of their own fight after the kill (never other players, `KillcamRecorder`; the setting **Killcam with bingo proofs** does the same for a kill or drop that counts, off by default), and finds name other players who signed up for the round.
 
 Still open: a real-client check of all four events.
@@ -369,3 +370,13 @@ RuneLite keeps plugin settings per profile and can pick another profile for anot
 - The connection is also saved in the plugin's own directory (`connection/token`, `SavedConnection`). A profile without a connection takes that one; a profile with its own keeps it.
 - Signing out, or a connection the website ended, also removes the saved copy. Connecting again replaces it.
 - The file is plain text, like the copy in RuneLite's own profile files, and is only read and written by this plugin. Unlike a synced profile it never leaves the computer. It is sent to our website only, as before.
+
+## Border of a hunt's area (1 January 2027)
+
+`HuntAreaOverlay` draws the edge of the area of a Hide & Seek or Prop Hunt round in the world and on the minimap. Checked against Jagex's
+third-party client guidelines and RuneLite's list of rejected features:
+
+- It shows a rule of our own event in a town. Jagex's ban on showing where to stand is about boss fights; the ready-made areas hold none.
+- It draws on top, like RuneLite's ground markers. No game object, menu, click or interface changes, and nothing stops a player from walking out.
+- It reads only the player's own position, on their own computer. Nothing about it, or about other players, is sent or drawn.
+- The website's ready-made areas lie outside the Wilderness (a website test checks that). Inside an instance, such as a house, nothing is drawn.

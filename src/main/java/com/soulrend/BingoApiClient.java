@@ -99,9 +99,11 @@ public class BingoApiClient {
 		String path = url.encodedPath();
 		boolean get = "GET".equals(method), post = "POST".equals(method);
 		if (path.equals("/api/runelite/v1/hunts/current")) return get
-			&& Set.of("character", "known").containsAll(url.queryParameterNames());
+			&& Set.of("character", "known", "here").containsAll(url.queryParameterNames());
+		if (path.matches("/api/runelite/v1/hunts/rounds/[1-9][0-9]*/pictures/[1-9][0-9]*")) return get
+			&& Set.of("character").equals(url.queryParameterNames());
 		if (path.matches("/api/runelite/v1/(?:lower-the-better/(?:pilots/(?:discover|[1-9][0-9]*/capture)|attempts/[1-9][0-9]*/killcam)"
-			+ "|hunts/rounds/[1-9][0-9]*/(?:find|state|guesses)"
+			+ "|hunts/rounds/[1-9][0-9]*/(?:find|state|guesses|ready|spot)"
 			+ "|events/[1-9][0-9]*/captures/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/killcam)")) return post
 			&& (url.query() == null || path.endsWith("/capture") && "filming=1".equals(url.query()));
 		if (isBingoIconPath(path)) return get && url.query() == null;

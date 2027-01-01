@@ -42,17 +42,29 @@ public class HuntNewsTest {
 	}
 
 	@Test public void everyoneHearsTheirRoleWhenARoundAndTheHidingStart() throws Exception {
-		var setup = round("setup", 1, "1,seeker,false", "2,hider,false");
-		var card = HuntNews.newRound(setup, "Stand next to a hider.", 0).card(EventType.HIDE_SEEK);
+		var card = HuntNews.newRound(round("hiding", 1, "1,seeker,false", "2,hider,false"), "Stand next to a hider.", 0)
+			.card(EventType.HIDE_SEEK);
 		assertEquals("Round 1!", card.heading);
 		assertEquals("You seek", card.objective);
-		assertTrue("no clock yet", card.badges.isEmpty());
+		assertEquals("seekers wait first", HuntNews.WAIT, card.detail);
+		assertEquals("0:05 until you seek", card.badges.get(0).text);
 		var hiding = HuntNews.newRound(round("hiding", 2, "1,seeker,false", "2,hider,false"), "", 0);
 		assertEquals("0:05 to hide", hiding.card(EventType.HIDE_SEEK).badges.get(0).text);
 		assertEquals("Round 1! You hide this time.", hiding.chat());
-		assertEquals("Hide!", only(round("setup", 2, "1,seeker,false", "2,hider,false"),
-			round("hiding", 2, "1,seeker,false", "2,hider,false")).title);
-		assertNull("the clock is no popup", only(setup, round("hiding", 1, "1,seeker,false", "2,hider,false")).card(EventType.HIDE_SEEK));
+		assertFalse("a popup, no large words", hiding.words());
+		assertTrue("the role is not told twice", HuntNews.between(round("setup", 2, "1,seeker,false", "2,hider,false"),
+			round("hiding", 2, "1,seeker,false", "2,hider,false")).isEmpty());
+	}
+
+	@Test public void everyRoleHearsWhatTheClockMeansForThem() throws Exception {
+		String[] players = {"1,seeker,false", "2,hider,false"};
+		assertEquals("You seek in", HuntPanel.phase(round("hiding", 1, players)));
+		assertEquals("Time to hide", HuntPanel.phase(round("hiding", 2, players)));
+		assertEquals("Stay hidden for", HuntPanel.phase(round("seeking", 2, players)));
+		assertEquals("Time left to seek", HuntPanel.phase(round("seeking", 1, players)));
+		var hider = only(round("hiding", 2, players), round("seeking", 2, players));
+		assertEquals("Stay put! The seekers are coming.", hider.chat());
+		assertEquals("Go!", only(round("hiding", 1, players), round("seeking", 1, players)).title);
 	}
 
 	@Test public void popupsSayWhoFoundWhomAndWhatTheRoundWasWorth() throws Exception {
@@ -175,5 +187,32 @@ public class HuntNewsTest {
 		var heard = new ArrayList<HuntNews.Kind>();
 		new HuntMomentOverlay(null, news -> heard.add(news.kind)).follow(round("hiding", 1, "1,seeker,false"), null, 9000);
 		assertTrue(heard.isEmpty());
+	}
+
+	@Test public void aFindTellsTheSeekerAboutExtraGuesses() throws Exception {
+		var before = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false", "4,hider,false");
+		var now = round("seeking", 1, "1,seeker,false", "2,hider,true", "3,hider,false", "4,hider,false");
+		now.round.find_bonus_guesses = 5;
+		now.me.guesses_left = 20;
+		assertEquals("someone else's find gives nothing", "Found! P2, 2 hiders left.", only(before, now).chat());
+		now.players.get(1).claim = "confirmed";
+		assertEquals("Found! P2, 2 hiders left. You get 5 extra guesses.", only(before, now).chat());
+		assertEquals("+5 extra guesses", only(before, now).card(EventType.PROP_HUNT).badges.get(1).text);
+		now.me.guesses_left = null;
+		assertEquals("without a limit there is nothing to add", "Found! P2, 2 hiders left.", only(before, now).chat());
+	}
+
+	@Test public void hidersWhoAreGoneNoLongerCountAndANewPictureIsAnnounced() throws Exception {
+		var before = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false");
+		var now = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false");
+		now.players.get(1).left = true;
+		assertEquals("P2 is gone and no longer counts. 1 hider left.", only(before, now).chat());
+		assertEquals(1, now.hidden().count());
+		assertFalse(now.nobodyOnline());
+		now.players.get(2).online = "offline";
+		assertTrue(now.nobodyOnline());
+		now.players.get(1).left = false;
+		now.players.get(1).picture = 0;
+		assertEquals("New picture! See part of P2's spot in the side panel.", only(before, now).chat());
 	}
 }

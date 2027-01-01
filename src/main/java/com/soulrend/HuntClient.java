@@ -39,7 +39,9 @@ final class HuntClient implements HuntGame.Reports {
 	/** One signed-in character. */
 	interface Session {
 		boolean current();
-		Reply read(String known) throws IOException;
+		/** @param here whether this player is in the world and the area of the round: yes, no, or null without a round */
+		Reply read(String known, Boolean here) throws IOException;
+		Reply picture(long roundId, long player) throws IOException;
 		Reply write(long roundId, String action, String field, Object value) throws IOException;
 	}
 
@@ -72,6 +74,13 @@ final class HuntClient implements HuntGame.Reports {
 	private volatile int misses;
 	private int missesSent;
 	private Map<String, Object> state;
+	private boolean ready;
+	/** The picture to show the seekers, "" to take it back, or null. */
+	private String shownSpot;
+
+	final HuntSpot spot = new HuntSpot();
+	private HuntSpot.Camera camera;
+	private boolean here;
 
 	HuntClient(BingoApiClient api, Executor executor, Consumer<Runnable> clientThread) {
 		this(() -> new Site(api), api.gson, executor, clientThread, System::currentTimeMillis);
@@ -87,6 +96,8 @@ final class HuntClient implements HuntGame.Reports {
 	}
 
 	void setGames(List<HuntGame> games) { this.games = List.copyOf(games); }
+
+	void setCamera(HuntSpot.Camera camera) { this.camera = camera; }
 
 	boolean plays(String type) { return games.stream().anyMatch(game -> game.type().equals(type)); }
 
@@ -118,6 +129,7 @@ final class HuntClient implements HuntGame.Reports {
 			backoff.reset();
 		}
 		HuntRound now = round;
+		here = now != null && now.placeWarning(world, position).isEmpty();
 		place = now == null ? "" : now.placeWarning(world, position);
 		if (now != null && game != null && place.isEmpty()) place = game.warning(now);
 		work();
@@ -159,6 +171,60 @@ final class HuntClient implements HuntGame.Reports {
 		work();
 	}
 
+	/** The button in the side panel. From any thread. */
+	void pressReady() { clientThread.accept(this::reportReady); }
+
+	/** This hider is in their spot. Seeking starts as soon as every hider says so. Client thread. */
+	void reportReady() {
+		if (round == null || !round.mayGetReady()) return;
+		notice = "";
+		ready = true;
+		work();
+	}
+
+	/** Whether this hider may show a picture of their spot now. */
+	boolean mayShowSpot() {
+		HuntRound now = round;
+		return camera != null && now != null && now.hider() && now.me.may_show_spot && !now.out() && (now.hiding() || now.seeking());
+	}
+
+	/** The buttons for the picture in the side panel. From any thread. Nothing is sent before the hider saw it and agreed. */
+	void takeSpot() {
+		clientThread.accept(() -> {
+			if (!mayShowSpot()) return;
+			long id = round.round.id;
+			camera.take((image, problem) -> {
+				if (round == null || round.round.id != id) return;
+				notice = problem;
+				if (image != null) spot.preview(image);
+			});
+		});
+	}
+
+	void dropSpot() { clientThread.accept(() -> spot.preview(null)); }
+
+	void showSpot() {
+		clientThread.accept(() -> {
+			var image = spot.preview();
+			if (image == null || !mayShowSpot()) return;
+			try {
+				shownSpot = HuntSpot.encode(image);
+			} catch (IOException e) {
+				notice = "That picture didn't work. Take another one.";
+			}
+			spot.preview(null);
+			work();
+		});
+	}
+
+	void hideSpot() {
+		clientThread.accept(() -> {
+			if (!mayShowSpot()) return;
+			shownSpot = "";
+			work();
+		});
+	}
+
 	// Requests ------------------------------------------------------------------
 
 	private void work() {
@@ -169,23 +235,57 @@ final class HuntClient implements HuntGame.Reports {
 		if (shown != null && state != null) {
 			Map<String, Object> sending = state;
 			send(current, shown, "state", "state", sending, () -> { if (state == sending) state = null; });
+		} else if (shown != null && ready) {
+			send(current, shown, "ready", "ready", true, () -> ready = false);
 		} else if (shown != null && (finds.isEmpty() ? misses : finds.values().iterator().next()) > missesSent) {
 			int total = finds.isEmpty() ? misses : finds.values().iterator().next();
 			send(current, shown, "guesses", "total", total, () -> missesSent = Math.max(missesSent, total));
 		} else if (shown != null && !finds.isEmpty()) {
 			long hider = finds.keySet().iterator().next();
 			send(current, shown, "find", "hider", hider, () -> finds.remove(hider));
+		} else if (shown != null && shownSpot != null) {
+			String sending = shownSpot;
+			send(current, shown, "spot", "image", sending, () -> { if (sending.equals(shownSpot)) shownSpot = null; });
+		} else if (spot.missing(shown) != null) {
+			fetch(current, shown, spot.missing(shown));
 		} else if (now >= nextRead || soon && now >= soonest) {
 			String known = shown == null ? null : shown.token;
+			Boolean present = shown == null ? null : here;
 			busy = true;
 			soon = false;
-			run(current, () -> current.read(known), () -> { });
+			run(current, () -> current.read(known, present), () -> { });
 		}
 	}
 
 	private void send(Session current, HuntRound shown, String action, String field, Object value, Runnable settled) {
 		busy = true;
 		run(current, () -> current.write(shown.round.id, action, field, value), settled);
+	}
+
+	private void fetch(Session current, HuntRound shown, HuntRound.Player hider) {
+		busy = true;
+		int step = hider.picture;
+		executor.execute(() -> {
+			Reply reply = null;
+			try {
+				reply = current.picture(shown.round.id, hider.id);
+			} catch (IOException | RuntimeException e) {
+				// Like every other request: try again later.
+			}
+			int status = reply == null ? 0 : reply.status;
+			var image = status == 200 ? HuntSpot.decode(gson, reply.body) : null;
+			clientThread.accept(() -> {
+				busy = false;
+				if (session != current || !current.current()) return;
+				if (status == 0 || status == 429 || status >= 500) {
+					backoff.onFailure(clock.getAsLong());
+					return;
+				}
+				backoff.onSuccess();
+				if (round != null && round.round.id == shown.round.id) spot.arrived(hider.id, step, image);
+				work();
+			});
+		});
 	}
 
 	private interface Call { Reply make() throws IOException; }
@@ -236,8 +336,9 @@ final class HuntClient implements HuntGame.Reports {
 			soonest = now + PLAYING_MS;
 			nextRead = now + (round == null ? IDLE_MS : !round.finished() ? PLAYING_MS : justOver(now) ? BETWEEN_MS : IDLE_MS);
 			// The clock runs out before the next look: look then, or the old phase stays on screen for seconds.
-			long left = round == null ? 0 : round.secondsLeft(now) * 1000 + 1000;
+			long left = round == null ? 0 : Math.max(round.secondsLeft(now), round.secondsToNext(now)) * 1000 + 1000;
 			if (left > 1000) nextRead = Math.min(nextRead, now + left);
+			else if (round != null && round.secondsToNext(now) == 0) nextRead = Math.min(nextRead, now + PLAYING_MS);
 		} catch (IOException e) {
 			backoff.onFailure(now);
 			return;
@@ -268,6 +369,9 @@ final class HuntClient implements HuntGame.Reports {
 		if (!same) {
 			finds.clear();
 			state = null;
+			ready = false;
+			shownSpot = null;
+			spot.clear();
 			misses = missesSent = 0;
 			notice = place = "";
 			news.clear();
@@ -283,7 +387,8 @@ final class HuntClient implements HuntGame.Reports {
 		game = nextGame;
 		if (oldGame != null && oldGame != nextGame) oldGame.stop();
 		if (nextGame != null) nextGame.roundChanged(next);
-		if (same || next == null || next.me == null || next.finished()) return;
+		// A round that is only being prepared is no news yet: the role comes with the clock, and only once.
+		if (next == null || next.me == null || next.setup() || next.finished()) return;
 		String role = next.round.id + ":" + next.me.id;
 		if (role.equals(told)) return;
 		told = role;
@@ -303,11 +408,17 @@ final class HuntClient implements HuntGame.Reports {
 
 		@Override public boolean current() { return identity.current(); }
 
-		@Override public Reply read(String known) throws IOException {
+		@Override public Reply read(String known, Boolean here) throws IOException {
 			var url = HttpUrl.get(BingoApiClient.site() + PATH + "current").newBuilder()
 				.addQueryParameter("character", identity.character);
 			if (known != null) url.addQueryParameter("known", known);
+			if (here != null) url.addQueryParameter("here", here ? "1" : "0");
 			return request(BingoApiClient.plainRequest(url.build().toString()).get());
+		}
+
+		@Override public Reply picture(long roundId, long player) throws IOException {
+			return request(BingoApiClient.plainRequest(HttpUrl.get(BingoApiClient.site() + PATH + "rounds/" + roundId + "/pictures/" + player)
+				.newBuilder().addQueryParameter("character", identity.character).build().toString()).get());
 		}
 
 		@Override public Reply write(long roundId, String action, String field, Object value) throws IOException {

@@ -20,10 +20,15 @@ public class HuntClientTest {
 	private static final class Site implements HuntClient.Session {
 		final List<String> sent = new ArrayList<>();
 		final ArrayDeque<HuntClient.Reply> replies = new ArrayDeque<>();
+		final List<Boolean> present = new ArrayList<>();
 		boolean current = true;
 
 		@Override public boolean current() { return current; }
-		@Override public HuntClient.Reply read(String known) throws IOException { return next("read " + known); }
+		@Override public HuntClient.Reply read(String known, Boolean here) throws IOException {
+			present.add(here);
+			return next("read " + known);
+		}
+		@Override public HuntClient.Reply picture(long round, long player) throws IOException { return next("picture " + round + " " + player); }
 		@Override public HuntClient.Reply write(long round, String action, String field, Object value) throws IOException {
 			return next(action + " " + round + " " + field + "=" + value);
 		}
@@ -122,6 +127,45 @@ public class HuntClientTest {
 		answer(200, view("hide_seek", 8, "finished", 0));
 		tick();
 		assertNull("a round that is over has no roles", hunts.nextNews());
+	}
+
+	@Test public void theRoleComesWhenTheHidingStarts() {
+		answer(200, view("hide_seek", 7, "setup", 0));
+		tick();
+		assertNull("staff are still preparing", hunts.nextNews());
+		now += HuntClient.PLAYING_MS;
+		answer(200, view("hide_seek", 7, "hiding", 0));
+		tick();
+		assertEquals(HuntNews.Kind.HIDING_START, hunts.nextNews().kind);
+		assertNull(hunts.nextNews());
+	}
+
+	@Test public void aHiderSaysOnceThatTheyAreReady() {
+		String hiding = view("hide_seek", 7, "hiding", 0).replace("\"role\":\"seeker\",\"can_seek\":true", "\"role\":\"hider\",\"can_seek\":false,\"ready\":false");
+		answer(200, hiding);
+		tick();
+		answer(200, hiding.replace("\"ready\":false", "\"ready\":true"));
+		hunts.pressReady();
+		assertEquals("ready 7 ready=true", site.sent.get(1));
+		hunts.pressReady();
+		assertEquals(2, site.sent.size());
+	}
+
+	@Test public void aSeekerOrAnOlderWebsiteHasNoReadyButton() {
+		answer(200, view("hide_seek", 7, "hiding", 0));
+		tick();
+		hunts.pressReady();
+		assertEquals(1, site.sent.size());
+	}
+
+	@Test public void theNextAutomaticRoundIsReadOnTime() {
+		answer(200, view("hide_seek", 7, "finished", 0).replace("\"hiding_ends_epoch\"", "\"next_round_epoch\":1004,\"hiding_ends_epoch\""));
+		tick();
+		assertEquals(4, hunts.round().secondsToNext(now));
+		now += 5_000;
+		answer(200, view("hide_seek", 8, "hiding", 0));
+		tick();
+		assertEquals(8, hunts.round().round.id);
 	}
 
 	@Test public void outOfGuessesMeansNoMoreGuesses() {
@@ -253,6 +297,10 @@ public class HuntClientTest {
 		assertEquals("", round.placeWarning(420, HERE));
 		assertEquals("Go to world 420", round.placeWarning(301, HERE));
 		assertEquals("Go back to Varrock", round.placeWarning(420, new WorldPoint(3000, 3424, 0)));
+		HuntRound waiting = HuntRound.parse(new Gson(), view("hide_seek", 7, "hiding", 0), now);
+		assertEquals("a seeker waits at home", "", waiting.placeWarning(420, new WorldPoint(3000, 3424, 0)));
+		waiting.me.role = "hider";
+		assertEquals("Go to Varrock", waiting.placeWarning(420, new WorldPoint(3000, 3424, 0)));
 		assertEquals(100, round.secondsLeft(now));
 		assertEquals(70, round.secondsLeft(now + 30_000));
 		assertNotNull(round.target("iron_hyger"));
@@ -280,5 +328,62 @@ public class HuntClientTest {
 			assertTrue(type.websitePath(3).endsWith("/3/"));
 		}
 		assertNull(EventType.of("something_new"));
+	}
+
+	private static java.awt.image.BufferedImage picture() {
+		return new java.awt.image.BufferedImage(200, 200, java.awt.image.BufferedImage.TYPE_INT_RGB);
+	}
+
+	@Test public void onlyYesOrNoIsSentAboutWhereAPlayerIs() {
+		play("hide_seek");
+		now += HuntClient.PLAYING_MS;
+		answer(200, view("hide_seek", 7, "seeking", 1));
+		tick();
+		now += HuntClient.PLAYING_MS;
+		answer(200, view("hide_seek", 7, "seeking", 2));
+		hunts.tick(420, new WorldPoint(3000, 3000, 0));
+		assertEquals(java.util.Arrays.asList(null, true, false), site.present);
+	}
+
+	@Test public void aHiderSeesThePictureBeforeItIsSentAndCanTakeItBack() {
+		hunts.setCamera(done -> done.accept(picture(), ""));
+		String hides = view("hide_seek", 7, "hiding", 0).replace("\"role\":\"seeker\",\"can_seek\":true", "\"role\":\"hider\",\"can_seek\":false,\"may_show_spot\":true");
+		answer(200, hides);
+		tick();
+		hunts.takeSpot();
+		assertNotNull(hunts.spot.preview());
+		assertEquals(1, site.sent.size());
+		answer(200, hides);
+		hunts.showSpot();
+		assertNull(hunts.spot.preview());
+		assertTrue(site.sent.get(1).startsWith("spot 7 image=/9j/"));
+		answer(200, hides);
+		hunts.hideSpot();
+		assertEquals("spot 7 image=", site.sent.get(2));
+	}
+
+	@Test public void aGameWithoutPicturesNeverTakesOne() {
+		hunts.setCamera(done -> fail());
+		answer(200, view("prop_hunt", 7, "hiding", 0).replace("\"role\":\"seeker\",\"can_seek\":true", "\"role\":\"hider\",\"can_seek\":false"));
+		tick();
+		hunts.takeSpot();
+		assertFalse(hunts.mayShowSpot());
+	}
+
+	@Test public void aSeekerGetsEachStepOfAPictureOnce() throws IOException {
+		String image = "{\"image\":\"" + HuntSpot.encode(picture()) + "\"}", row = "\"found\":false,\"claim\":\"\",\"can_claim\":true";
+		answer(200, view("hide_seek", 7, "seeking", 0).replace(row, row + ",\"picture\":0"));
+		answer(200, image);
+		tick();
+		assertEquals("picture 7 2", site.sent.get(1));
+		assertNotNull(hunts.spot.of(2));
+		now += HuntClient.PLAYING_MS;
+		answer(200, view("hide_seek", 7, "seeking", 1).replace(row, row + ",\"picture\":1"));
+		answer(404, "{}");
+		tick();
+		assertEquals(4, site.sent.size());
+		assertNotNull("the older part stays", hunts.spot.of(2));
+		tick();
+		assertEquals(4, site.sent.size());
 	}
 }
