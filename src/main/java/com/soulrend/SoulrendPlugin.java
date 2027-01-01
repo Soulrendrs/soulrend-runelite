@@ -84,6 +84,7 @@ public class SoulrendPlugin extends Plugin {
     private BudgetValueOverlay budgetValueOverlay;
 	/** Round-based events such as Hide & Seek. */
 	volatile HuntClient hunts;
+	private volatile HuntSpotCamera huntCamera;
 	private HuntOverlay huntOverlay;
 	private HuntMomentOverlay huntMoments;
 	private List<HuntAreaOverlay> huntAreas = List.of();
@@ -102,7 +103,8 @@ public class SoulrendPlugin extends Plugin {
 
 	private final Hooks.RenderableDrawListener huntDraw = (renderable, ui) -> {
 		var current = hunts;
-		return current == null || current.draw(renderable, ui);
+		var camera = huntCamera;
+		return (camera == null || camera.draw(renderable)) && (current == null || current.draw(renderable, ui));
 	};
 
 	@Inject
@@ -961,6 +963,8 @@ public class SoulrendPlugin extends Plugin {
 		var client = new HuntClient(apiClient, apiClient.interactiveExecutor(), clientThread::invokeLater);
 		client.setGames(List.of(new HideSeekGame(this.client, client),
 			new PropHuntGame(this.client, client, clientThread::invokeLater, this::namesOnPlayers)));
+		huntCamera = new HuntSpotCamera(this.client, clientThread::invokeLater, this::onEvidenceFrame);
+		client.setCamera(huntCamera);
 		huntOverlay = new HuntOverlay(client);
 		overlayManager.add(huntOverlay);
 		huntMoments = new HuntMomentOverlay(client, this::huntNews);
@@ -1003,6 +1007,7 @@ public class SoulrendPlugin extends Plugin {
 	private void stopHunts() {
 		var current = hunts;
 		hunts = null;
+		huntCamera = null;
 		if (current == null) return;
 		hooks.unregisterRenderableDrawListener(huntDraw);
 		overlayManager.remove(huntOverlay);

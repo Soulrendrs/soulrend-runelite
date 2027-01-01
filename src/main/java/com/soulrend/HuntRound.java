@@ -34,6 +34,8 @@ final class HuntRound {
 		Area next_area;
 		/** When the next round starts by itself. Null while one is played, when staff start it, or on an older website. */
 		Long next_round_epoch;
+		/** Extra guesses for the seeker with every find in this round, or 0. */
+		int find_bonus_guesses;
 	}
 
 	/** World map corners, both included. */
@@ -61,6 +63,8 @@ final class HuntRound {
 		Integer points, place;
 		/** This hider said they are in their spot. Null on an older website, which doesn't know the button. */
 		Boolean ready;
+		/** Whether hiders can show seekers a picture of their spot in this game, and whether this one does. */
+		boolean may_show_spot, shows_spot;
 
 		/** What this player chose, or null. */
 		JsonObject state() { return object(state); }
@@ -72,6 +76,12 @@ final class HuntRound {
 		boolean found, can_claim;
 		/** Who found this hider. Null on an older website. */
 		List<String> found_by;
+		/** "here", "away" from the place of the round, "online" or "offline" for a hider, or "" when nobody knows. */
+		String online;
+		/** This hider was gone for too long and doesn't have to be found any more. */
+		boolean left;
+		/** The step of the picture of this hider's spot that this player may see now, or null without one. */
+		Integer picture;
 		private JsonElement state;
 
 		/** The first who found this hider, or "". */
@@ -142,6 +152,14 @@ final class HuntRound {
 		Player mine = mine();
 		return hider() && mine != null && mine.found && !me.can_seek;
 	}
+
+	/** Hiders who still have to be found. */
+	java.util.stream.Stream<Player> hidden() {
+		return players.stream().filter(player -> "hider".equals(player.role) && !player.found && !player.left);
+	}
+
+	/** Every hider who is left is logged out, so there is nobody to find right now. */
+	boolean nobodyOnline() { return hidden().findAny().isPresent() && hidden().allMatch(player -> "offline".equals(player.online)); }
 
 	/** A find of this player waits until someone confirms it. */
 	boolean waiting() { return players.stream().anyMatch(player -> "pending".equals(player.claim)); }

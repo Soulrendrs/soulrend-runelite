@@ -11,7 +11,9 @@ final class HuntNews {
 	enum Kind {
 		COUNTDOWN_TICK, HIDING_START, ROUND_START, NEW_ROUND, FOUND, YOU_WERE_FOUND, WRONG_GUESS, LAST_HIDER, HINT, ROUND_OVER,
 		/** A find that staff check first, and one they did not accept. */
-		FIND_WAITS("HINT"), FIND_REFUSED("WRONG_GUESS");
+		FIND_WAITS("HINT"), FIND_REFUSED("WRONG_GUESS"),
+		/** A hider who stayed away too long, and a picture of a hiding spot. */
+		HIDER_LEFT("HINT"), PICTURE("HINT");
 
 		/** The sound of the same name, or that of a moment that feels the same. */
 		final BannerSoundService.BingoCue cue;
@@ -89,6 +91,12 @@ final class HuntNews {
 		return news;
 	}
 
+	/** What the seeker of this many finds gets on top, such as "5 extra guesses", or "". */
+	private static String extraGuesses(HuntRound round, long finds) {
+		long extra = round.me == null || round.me.guesses_left == null ? 0 : finds * round.round.find_bonus_guesses;
+		return extra <= 0 ? "" : extra == 1 ? "1 extra guess" : extra + " extra guesses";
+	}
+
 	private static String left(int hiders) {
 		return hiders == 0 ? "Nobody left to find" : hiders == 1 ? "1 hider left" : hiders + " hiders left";
 	}
@@ -105,7 +113,7 @@ final class HuntNews {
 		for (HuntRound.Player player : now.players) {
 			if (!"hider".equals(player.role)) continue;
 			if (!player.found) {
-				left++;
+				if (!player.left) left++;
 				continue;
 			}
 			if (before.players.stream().noneMatch(old -> old.id == player.id && !old.found && "hider".equals(old.role))) continue;
@@ -126,10 +134,13 @@ final class HuntNews {
 			var names = new ArrayList<String>();
 			for (var player : caught) names.add(Ui.plainText(player.name));
 			String who = caught.size() <= 2 ? String.join(" and ", names) : caught.size() + " hiders";
-			var found = new HuntNews(left == 1 ? Kind.LAST_HIDER : Kind.FOUND, id, "Found!", who + ", " + remaining.toLowerCase(Locale.ROOT));
+			String extra = extraGuesses(now, caught.stream().filter(player -> "confirmed".equals(player.claim)).count());
+			var found = new HuntNews(left == 1 ? Kind.LAST_HIDER : Kind.FOUND, id, "Found!", who + ", " + remaining.toLowerCase(Locale.ROOT)
+				+ (extra.isEmpty() ? "" : ". You get " + extra));
 			String finder = caught.size() > 1 ? "" : "confirmed".equals(caught.get(0).claim) ? "you" : caught.get(0).finder();
 			found.popup(who, finder.isEmpty() ? "" : "by " + finder);
 			found.badge(BingoBannerQueue.Badge.Kind.MISSION, left == 1 ? "Only 1 hider left" : remaining);
+			if (!extra.isEmpty()) found.badge(BingoBannerQueue.Badge.Kind.POINTS, "+" + extra);
 			news.add(found);
 		}
 		for (HuntRound.Player player : now.players) {
@@ -139,6 +150,15 @@ final class HuntNews {
 				.popup(name, "Staff check it first"));
 			else if ("rejected".equals(claim)) news.add(new HuntNews(Kind.FIND_REFUSED, id, "Find not accepted.", "Staff did not count " + name)
 				.popup(name, "Staff did not count this one"));
+		}
+		for (HuntRound.Player player : now.players) {
+			HuntRound.Player old = before.players.stream().filter(row -> row.id == player.id).findFirst().orElse(null);
+			String name = Ui.plainText(player.name);
+			if (player.left && old != null && !old.left && !player.found)
+				news.add(new HuntNews(Kind.HIDER_LEFT, id, name + " is gone and no longer counts.", remaining).popup(name, "Gone for too long, no longer counts"));
+			if (player.picture != null && (old == null || old.picture == null))
+				news.add(new HuntNews(Kind.PICTURE, id, "New picture!", "See part of " + name + "'s spot in the side panel")
+					.popup("Picture of " + name + "'s spot", "In the side panel. It zooms out over time"));
 		}
 		// Hiders know where they are; hints are for who looks.
 		if (now.me != null && now.me.can_seek && now.hints.size() > before.hints.size()) {

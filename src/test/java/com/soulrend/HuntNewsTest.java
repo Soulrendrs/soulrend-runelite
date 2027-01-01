@@ -188,4 +188,31 @@ public class HuntNewsTest {
 		new HuntMomentOverlay(null, news -> heard.add(news.kind)).follow(round("hiding", 1, "1,seeker,false"), null, 9000);
 		assertTrue(heard.isEmpty());
 	}
+
+	@Test public void aFindTellsTheSeekerAboutExtraGuesses() throws Exception {
+		var before = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false", "4,hider,false");
+		var now = round("seeking", 1, "1,seeker,false", "2,hider,true", "3,hider,false", "4,hider,false");
+		now.round.find_bonus_guesses = 5;
+		now.me.guesses_left = 20;
+		assertEquals("someone else's find gives nothing", "Found! P2, 2 hiders left.", only(before, now).chat());
+		now.players.get(1).claim = "confirmed";
+		assertEquals("Found! P2, 2 hiders left. You get 5 extra guesses.", only(before, now).chat());
+		assertEquals("+5 extra guesses", only(before, now).card(EventType.PROP_HUNT).badges.get(1).text);
+		now.me.guesses_left = null;
+		assertEquals("without a limit there is nothing to add", "Found! P2, 2 hiders left.", only(before, now).chat());
+	}
+
+	@Test public void hidersWhoAreGoneNoLongerCountAndANewPictureIsAnnounced() throws Exception {
+		var before = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false");
+		var now = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false");
+		now.players.get(1).left = true;
+		assertEquals("P2 is gone and no longer counts. 1 hider left.", only(before, now).chat());
+		assertEquals(1, now.hidden().count());
+		assertFalse(now.nobodyOnline());
+		now.players.get(2).online = "offline";
+		assertTrue(now.nobodyOnline());
+		now.players.get(1).left = false;
+		now.players.get(1).picture = 0;
+		assertEquals("New picture! See part of P2's spot in the side panel.", only(before, now).chat());
+	}
 }
