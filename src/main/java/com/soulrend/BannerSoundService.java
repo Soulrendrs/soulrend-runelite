@@ -40,7 +40,7 @@ public class BannerSoundService {
 		NEW_ROUND("sounds/soulrend-new-round.wav"),
 		FOUND("sounds/soulrend-found.wav"),
 		YOU_WERE_FOUND("sounds/soulrend-you-were-found.wav"),
-		WRONG_GUESS("sounds/soulrend-wrong-guess.wav"),
+		WRONG_GUESS("sounds/soulrend-wrong-guess.wav", 1200),
 		LAST_HIDER("sounds/soulrend-last-hider.wav"),
 		HINT("sounds/soulrend-hint.wav"),
 		ROUND_OVER("sounds/soulrend-round-over.wav"),
@@ -63,6 +63,9 @@ public class BannerSoundService {
 
 		/** A countdown is only right on the second, so it never waits behind another cue. */
 		boolean onTheSecond() { return this == COUNTDOWN_TICK || this == ROUND_START; }
+
+		/** Says what the last click did, so it is heard at once or not at all, however fast someone clicks. */
+		boolean nowOrNever() { return this == WRONG_GUESS; }
 
 		/** Everyday news. Every other sound is a big moment. */
 		boolean small() {
@@ -101,6 +104,7 @@ public class BannerSoundService {
 		try {
 			long now = System.nanoTime();
 			long delay = cueDelay(cue, preview, now);
+			if (delay > 0 && !preview && cue.nowOrNever()) return;
 			executor().schedule(() -> playBingoCueOnWorker(cue, preview), delay, TimeUnit.NANOSECONDS);
 			bingoAudioReady = Math.max(bingoAudioReady, now + delay + TimeUnit.MILLISECONDS.toNanos(cue.spacingMs));
 		} catch (RejectedExecutionException ignored) {

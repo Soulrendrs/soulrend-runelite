@@ -175,11 +175,15 @@ def render(score):
     return x
 
 
+# Heard often, so at half the loudness of the rest.
+QUIETER = {"wrong-guess": .5}
+
+
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else SOUNDS
     out.mkdir(parents=True, exist_ok=True)
     for name, score in SCORES.items():
-        x = render(score)
+        x = render(score) * QUIETER.get(name, 1)
         with wave.open(str(out / f"soulrend-{name}.wav"), "wb") as f:
             f.setnchannels(1)
             f.setsampwidth(2)

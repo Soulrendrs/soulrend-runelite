@@ -26,6 +26,7 @@ import net.runelite.client.events.*;
 import net.runelite.client.game.*;
 import net.runelite.client.plugins.*;
 import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.client.plugins.playerindicators.*;
 import net.runelite.http.api.loottracker.LootRecordType;
 import net.runelite.client.ui.*;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -123,6 +124,9 @@ public class SoulrendPlugin extends Plugin {
 
 	@Inject
 	ConfigManager configManager;
+
+	@Inject
+	PluginManager pluginManager;
 
 	@Inject
 	BingoApiClient apiClient;
@@ -955,13 +959,27 @@ public class SoulrendPlugin extends Plugin {
 	private void startHunts() {
 		var client = new HuntClient(apiClient, apiClient.interactiveExecutor(), clientThread::invokeLater);
 		client.setGames(List.of(new HideSeekGame(this.client, client),
-			new PropHuntGame(this.client, client, clientThread::invokeLater)));
+			new PropHuntGame(this.client, client, clientThread::invokeLater, this::namesOnPlayers)));
 		huntOverlay = new HuntOverlay(client);
 		overlayManager.add(huntOverlay);
 		huntMoments = new HuntMomentOverlay(client, this::huntNews);
 		overlayManager.add(huntMoments);
 		hooks.registerRenderableDrawListener(huntDraw);
 		hunts = client;
+	}
+
+	/** RuneLite's own Player Indicators marks other players with a name or a tile. Only reads its settings. */
+	private boolean namesOnPlayers() {
+		if (pluginManager.getPlugins().stream().noneMatch(plugin -> plugin instanceof PlayerIndicatorsPlugin
+			&& pluginManager.isPluginEnabled(plugin))) return false;
+		return marksPlayers(configManager.getConfig(PlayerIndicatorsConfig.class));
+	}
+
+	static boolean marksPlayers(PlayerIndicatorsConfig config) {
+		return (config.playerNamePosition() != PlayerNameLocation.DISABLED || config.drawTiles() || config.drawMinimapNames())
+			&& java.util.stream.Stream.of(config.highlightPartyMembers(), config.highlightFriends(), config.highlightFriendsChat(),
+				config.highlightTeamMembers(), config.highlightClanMembers(), config.highlightOthers())
+				.anyMatch(PlayerIndicatorsConfig.HighlightSetting.ENABLED::equals);
 	}
 
 	private void huntNews(HuntNews news) {

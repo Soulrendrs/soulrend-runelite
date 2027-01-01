@@ -91,7 +91,7 @@ final class HuntClient implements HuntGame.Reports {
 	boolean plays(String type) { return games.stream().anyMatch(game -> game.type().equals(type)); }
 
 	HuntRound round() { return round; }
-	/** Where to go, or "" when the player is in the right place. */
+	/** What the player has to put right, such as where to go, or "". */
 	String place() { return place; }
 	/** Why the last report was refused, or "". */
 	String notice() { return notice; }
@@ -119,6 +119,7 @@ final class HuntClient implements HuntGame.Reports {
 		}
 		HuntRound now = round;
 		place = now == null ? "" : now.placeWarning(world, position);
+		if (now != null && game != null && place.isEmpty()) place = game.warning(now);
 		work();
 	}
 

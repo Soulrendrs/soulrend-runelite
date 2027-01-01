@@ -47,6 +47,9 @@ interface HuntGame {
 	/** What this player looks like in this round, or null for the picture of the event. */
 	default javax.swing.Icon picture(HuntRound round) { return null; }
 
+	/** Something on this computer that spoils the round, and how to fix it, or "". Asked once per game tick. */
+	default String warning(HuntRound round) { return ""; }
+
 	/** Shown in the round panel while this player hides, or null. Built and used on the Swing thread. */
 	default JComponent panel(VisualComponents visuals) { return null; }
 }

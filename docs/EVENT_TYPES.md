@@ -39,6 +39,9 @@ A game implements `HuntGame` and holds only what is special about it:
   (its pictures in `resources/com/soulrend/props/` are the website's `static/art/props/`).
 
 `tip()` is the one sentence a player gets on how to play their role.
+`warning()` is for something on the player's own computer that spoils the round, such as another plugin that
+names hiders. We may only read another plugin's settings and ask the player: RuneLite's rules don't allow
+changing them, or changing what other plugins draw.
 
 ## Add a type
 
