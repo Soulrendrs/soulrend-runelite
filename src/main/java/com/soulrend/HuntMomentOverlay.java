@@ -10,7 +10,7 @@ import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayPosition;
 
-/** The clock of a round in large words: "Hide!", 3-2-1 and "Go!". Hands all other news to the popups. The same for every game. */
+/** The clock of a round in large words: 3-2-1, "Go!" for seekers and "Stay put!" for hiders. Hands all other news to the popups. The same for every game. */
 final class HuntMomentOverlay extends Overlay {
 	static final long SHOW_MS = 3000;
 	static final int WIDTH = 300, HEIGHT = 74;
@@ -46,7 +46,7 @@ final class HuntMomentOverlay extends Overlay {
 		long left = round == null || round.me == null ? -1 : round.secondsLeft(now);
 		if (left != ticking) {
 			if (left >= 1 && left <= 3) show(new HuntNews(HuntNews.Kind.COUNTDOWN_TICK, round.round.id, String.valueOf(left),
-				round.seeking() ? "Time is almost up" : round.hider() ? "Stay hidden" : "Get ready"), now);
+				round.seeking() ? "Time is almost up" : round.hider() ? "Stay in your spot" : "Get ready to seek"), now);
 			else if (left == 0 && ticking == 1 && round.hiding()) {
 				startedRound = round.round.id;
 				show(HuntNews.started(round), now);

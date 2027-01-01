@@ -124,6 +124,45 @@ public class HuntClientTest {
 		assertNull("a round that is over has no roles", hunts.nextNews());
 	}
 
+	@Test public void theRoleComesWhenTheHidingStarts() {
+		answer(200, view("hide_seek", 7, "setup", 0));
+		tick();
+		assertNull("staff are still preparing", hunts.nextNews());
+		now += HuntClient.PLAYING_MS;
+		answer(200, view("hide_seek", 7, "hiding", 0));
+		tick();
+		assertEquals(HuntNews.Kind.HIDING_START, hunts.nextNews().kind);
+		assertNull(hunts.nextNews());
+	}
+
+	@Test public void aHiderSaysOnceThatTheyAreReady() {
+		String hiding = view("hide_seek", 7, "hiding", 0).replace("\"role\":\"seeker\",\"can_seek\":true", "\"role\":\"hider\",\"can_seek\":false,\"ready\":false");
+		answer(200, hiding);
+		tick();
+		answer(200, hiding.replace("\"ready\":false", "\"ready\":true"));
+		hunts.pressReady();
+		assertEquals("ready 7 ready=true", site.sent.get(1));
+		hunts.pressReady();
+		assertEquals(2, site.sent.size());
+	}
+
+	@Test public void aSeekerOrAnOlderWebsiteHasNoReadyButton() {
+		answer(200, view("hide_seek", 7, "hiding", 0));
+		tick();
+		hunts.pressReady();
+		assertEquals(1, site.sent.size());
+	}
+
+	@Test public void theNextAutomaticRoundIsReadOnTime() {
+		answer(200, view("hide_seek", 7, "finished", 0).replace("\"hiding_ends_epoch\"", "\"next_round_epoch\":1004,\"hiding_ends_epoch\""));
+		tick();
+		assertEquals(4, hunts.round().secondsToNext(now));
+		now += 5_000;
+		answer(200, view("hide_seek", 8, "hiding", 0));
+		tick();
+		assertEquals(8, hunts.round().round.id);
+	}
+
 	@Test public void outOfGuessesMeansNoMoreGuesses() {
 		answer(200, view("prop_hunt", 7, "seeking", 0).replace("\"guesses_left\":null", "\"guesses_left\":2"));
 		tick();
@@ -253,6 +292,10 @@ public class HuntClientTest {
 		assertEquals("", round.placeWarning(420, HERE));
 		assertEquals("Go to world 420", round.placeWarning(301, HERE));
 		assertEquals("Go back to Varrock", round.placeWarning(420, new WorldPoint(3000, 3424, 0)));
+		HuntRound waiting = HuntRound.parse(new Gson(), view("hide_seek", 7, "hiding", 0), now);
+		assertEquals("a seeker waits at home", "", waiting.placeWarning(420, new WorldPoint(3000, 3424, 0)));
+		waiting.me.role = "hider";
+		assertEquals("Go to Varrock", waiting.placeWarning(420, new WorldPoint(3000, 3424, 0)));
 		assertEquals(100, round.secondsLeft(now));
 		assertEquals(70, round.secondsLeft(now + 30_000));
 		assertNotNull(round.target("iron_hyger"));

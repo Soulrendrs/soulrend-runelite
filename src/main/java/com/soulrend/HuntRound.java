@@ -32,6 +32,8 @@ final class HuntRound {
 		/** Where the next round is played, known during the break. Null on an older website. */
 		String next_area_name;
 		Area next_area;
+		/** When the next round starts by itself. Null while one is played, when staff start it, or on an older website. */
+		Long next_round_epoch;
 	}
 
 	/** World map corners, both included. */
@@ -57,6 +59,8 @@ final class HuntRound {
 		Integer guesses_left;
 		/** What this round is worth to this player, and their place in it. Null on an older website. */
 		Integer points, place;
+		/** This hider said they are in their spot. Null on an older website, which doesn't know the button. */
+		Boolean ready;
 
 		/** What this player chose, or null. */
 		JsonObject state() { return object(state); }
@@ -164,13 +168,23 @@ final class HuntRound {
 		return end == null ? -1 : Math.max(0, end - server_time_epoch - (now - receivedAt) / 1000);
 	}
 
+	/** Seconds until the next round starts by itself, or -1 when that is not known. */
+	long secondsToNext(long now) {
+		return !finished() || round.next_round_epoch == null ? -1
+			: Math.max(0, round.next_round_epoch - server_time_epoch - (now - receivedAt) / 1000);
+	}
+
+	/** This hider can still say that they are in their spot. */
+	boolean mayGetReady() { return hider() && hiding() && Boolean.FALSE.equals(me.ready); }
+
 	/** Why this player is not where the round is played, or "". Checked here; the position is never sent. */
 	String placeWarning(int world, WorldPoint position) {
 		if (me == null || finished()) return "";
 		if (round.world != null && round.world != world) return "Go to world " + round.world;
-		if (round.area != null && position != null && !round.area.contains(position))
+		// Before the seeking starts, only hiders have to be there: seekers wait in their house.
+		if (round.area != null && position != null && (hider() || seeking()) && !round.area.contains(position))
 			return round.area_name == null || round.area_name.isEmpty() ? "You are outside the area"
-				: "Go back to " + round.area_name;
+				: (seeking() ? "Go back to " : "Go to ") + round.area_name;
 		return "";
 	}
 }

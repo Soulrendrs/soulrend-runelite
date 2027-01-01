@@ -27,8 +27,13 @@ final class HuntPanel extends JPanel {
 		refresh();
 	}
 
+	/** What the clock counts down to for this player. */
 	static String phase(HuntRound round) {
-		return round.setup() ? "Starts soon" : round.hiding() ? "Time to hide" : round.seeking() ? "Time to seek" : round.round.no_guesses ? "All guesses are used" : "Round over";
+		boolean seeks = round.me != null && (!round.hider() || round.me.can_seek);
+		return round.setup() ? "Starts soon"
+			: round.hiding() ? round.me == null ? "Seeking starts in" : seeks ? "You seek in" : "Time to hide"
+			: round.seeking() ? round.hider() && !seeks && !round.out() ? "Stay hidden for" : seeks ? "Time left to seek" : "Time left"
+			: round.round.no_guesses ? "All guesses are used" : "Round over";
 	}
 
 	static String clock(long seconds) { return String.format("%d:%02d", seconds / 60, seconds % 60); }
@@ -42,14 +47,15 @@ final class HuntPanel extends JPanel {
 		if (!Objects.equals(now, shown)) {
 			shown = now;
 			removeAll();
-			add(round == null ? visuals.message("No round yet", "Your round shows here once staff set one up.",
+			add(round == null ? visuals.message("No round yet", "Your round shows here as soon as it starts.",
 				VisualComponents.State.NEUTRAL) : content(round), BorderLayout.CENTER);
 			revalidate();
 			repaint();
 		}
 		if (round != null && clock != null) {
 			long left = round.secondsLeft(System.currentTimeMillis());
-			clock.setText(left < 0 ? "" : clock(left));
+			if (round.finished()) left = round.secondsToNext(System.currentTimeMillis());
+			clock.setText(left < 0 ? "" : left == 0 && round.finished() ? "Any moment now" : clock(left));
 		}
 	}
 
@@ -61,14 +67,21 @@ final class HuntPanel extends JPanel {
 		role.add(visuals.heading(HuntOverlay.role(round)));
 		role.add(visuals.body("Round " + round.round.number + " · " + phase(round)));
 		clock = visuals.label("", visuals.boldFont().deriveFont(visuals.boldFont().getSize2D() * 2), visuals.theme().text);
-		if (round.hiding() || round.seeking()) role.add(clock);
+		if (round.round.next_round_epoch != null && round.finished()) role.add(visuals.body("Next round starts in"));
+		if (round.hiding() || round.seeking() || round.round.next_round_epoch != null && round.finished()) role.add(clock);
 		if (!round.where().isEmpty()) role.add(visuals.body(round.where()));
 		JComponent extra = game != null && round.hider() && (round.setup() || round.hiding()) ? game.panel(visuals) : null;
 		String tip = extra != null || game == null || round.me == null || round.finished() || round.out() ? "" : game.tip(round.hider() && !round.me.can_seek);
+		if (round.hiding() && round.me != null && !round.hider()) tip = HuntNews.WAIT;
 		if (!tip.isEmpty()) {
 			role.add(Box.createVerticalStrut(4));
 			role.add(visuals.body(tip));
 		}
+		if (round.mayGetReady()) {
+			role.add(Box.createVerticalStrut(6));
+			role.add(visuals.wideButton("I'm ready", hunts::pressReady));
+		} else if (round.hiding() && round.hider() && round.me.ready != null)
+			role.add(visuals.status("You're ready. Stay in your spot.", VisualComponents.State.SUCCESS));
 		if (round.finished() && round.me != null && round.me.points != null)
 			role.add(visuals.status(round.me.points == 1 ? "You scored 1 point" : "You scored " + round.me.points + " points", VisualComponents.State.SUCCESS));
 		rows.add(role);

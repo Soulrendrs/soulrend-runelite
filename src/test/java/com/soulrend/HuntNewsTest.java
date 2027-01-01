@@ -42,17 +42,29 @@ public class HuntNewsTest {
 	}
 
 	@Test public void everyoneHearsTheirRoleWhenARoundAndTheHidingStart() throws Exception {
-		var setup = round("setup", 1, "1,seeker,false", "2,hider,false");
-		var card = HuntNews.newRound(setup, "Stand next to a hider.", 0).card(EventType.HIDE_SEEK);
+		var card = HuntNews.newRound(round("hiding", 1, "1,seeker,false", "2,hider,false"), "Stand next to a hider.", 0)
+			.card(EventType.HIDE_SEEK);
 		assertEquals("Round 1!", card.heading);
 		assertEquals("You seek", card.objective);
-		assertTrue("no clock yet", card.badges.isEmpty());
+		assertEquals("seekers wait first", HuntNews.WAIT, card.detail);
+		assertEquals("0:05 until you seek", card.badges.get(0).text);
 		var hiding = HuntNews.newRound(round("hiding", 2, "1,seeker,false", "2,hider,false"), "", 0);
 		assertEquals("0:05 to hide", hiding.card(EventType.HIDE_SEEK).badges.get(0).text);
 		assertEquals("Round 1! You hide this time.", hiding.chat());
-		assertEquals("Hide!", only(round("setup", 2, "1,seeker,false", "2,hider,false"),
-			round("hiding", 2, "1,seeker,false", "2,hider,false")).title);
-		assertNull("the clock is no popup", only(setup, round("hiding", 1, "1,seeker,false", "2,hider,false")).card(EventType.HIDE_SEEK));
+		assertFalse("a popup, no large words", hiding.words());
+		assertTrue("the role is not told twice", HuntNews.between(round("setup", 2, "1,seeker,false", "2,hider,false"),
+			round("hiding", 2, "1,seeker,false", "2,hider,false")).isEmpty());
+	}
+
+	@Test public void everyRoleHearsWhatTheClockMeansForThem() throws Exception {
+		String[] players = {"1,seeker,false", "2,hider,false"};
+		assertEquals("You seek in", HuntPanel.phase(round("hiding", 1, players)));
+		assertEquals("Time to hide", HuntPanel.phase(round("hiding", 2, players)));
+		assertEquals("Stay hidden for", HuntPanel.phase(round("seeking", 2, players)));
+		assertEquals("Time left to seek", HuntPanel.phase(round("seeking", 1, players)));
+		var hider = only(round("hiding", 2, players), round("seeking", 2, players));
+		assertEquals("Stay put! The seekers are coming.", hider.chat());
+		assertEquals("Go!", only(round("hiding", 1, players), round("seeking", 1, players)).title);
 	}
 
 	@Test public void popupsSayWhoFoundWhomAndWhatTheRoundWasWorth() throws Exception {

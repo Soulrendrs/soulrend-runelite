@@ -122,6 +122,9 @@ final class EventStartAnnouncer {
 	}
 
 	private void show(EventStart row) {
+		// A hunt starts with its first round, and that popup already says what to do.
+		var hunts = plugin.hunts;
+		if (hunts != null && hunts.plays(row.type)) return;
 		plugin.clogBanner.bingoCards.offer(card(row, () -> plugin.bannerSound.playBingoCue(BannerSoundService.BingoCue.EVENT_START)));
 		plugin.sendChatMessage(ChatPalette.Tone.DONE, row.name + " has started. Good luck!");
 	}
