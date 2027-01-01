@@ -30,7 +30,11 @@ website has the matching guide: `docs/EVENT_TYPES.md` in soulrend-bingos.
 event type. `HuntPanel` (sidebar) and `HuntOverlay` (in game) show the round. None of them knows a game.
 `HuntNews` tells a player's role once per round and compares two reads of a round (found, new hint, a find
 that staff check, round over). Each piece of news gives its chat line and its popup card. `HuntMomentOverlay` shows only
-the clock large: "Hide!", 3-2-1 and "Go!". All of it works for every game.
+the clock large: 3-2-1, then "Go!" for seekers and "Stay put!" for hiders, who may not move. The role is told when
+the hiding starts, not while staff prepare a round, and takes the place of the "event has started" popup.
+The words for the clock depend on the role (`HuntPanel.phase`), and a seeker is told to wait in their house
+while the others hide. "I'm ready" in the side panel (`HuntClient.pressReady`) starts the seeking early; between
+automatic rounds the box counts down to the next one. All of it works for every game.
 The round is read every 5 seconds while playing, every 10 in the quarter of an hour after a round, else every 30.
 A game implements `HuntGame` and holds only what is special about it:
 
