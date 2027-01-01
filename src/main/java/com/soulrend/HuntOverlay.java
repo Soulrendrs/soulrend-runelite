@@ -35,8 +35,9 @@ final class HuntOverlay extends Overlay {
 
 	/** Between two rounds that start by themselves. */
 	static ScreenCard nextRound(HuntRound round, long left) {
+		String place = round.round.next_area_name;
 		return new ScreenCard(BingoCompletionCard.eventPicture(EventType.of(round.event.type)), "Next round",
-			Ui.plainText(round.event.name), BingoCompletionCard.GOLD, BingoCompletionCard.EVIDENCE)
+			Ui.plainText(place == null || place.isEmpty() ? round.event.name : "In " + place), BingoCompletionCard.GOLD, BingoCompletionCard.EVIDENCE)
 			.row("Starts in", left == 0 ? "now" : HuntPanel.clock(left), BingoCompletionCard.GOLD, true);
 	}
 

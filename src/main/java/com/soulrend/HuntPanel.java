@@ -68,7 +68,9 @@ final class HuntPanel extends JPanel {
 		role.add(visuals.heading(HuntOverlay.role(round)));
 		role.add(visuals.body("Round " + round.round.number + " · " + phase(round)));
 		clock = visuals.label("", visuals.boldFont().deriveFont(visuals.boldFont().getSize2D() * 2), visuals.theme().text);
-		if (round.round.next_round_epoch != null && round.finished()) role.add(visuals.body("Next round starts in"));
+		if (round.round.next_round_epoch != null && round.finished()) role.add(visuals.body(
+			round.round.next_area_name == null || round.round.next_area_name.isEmpty() ? "Next round starts in"
+				: "Next round in " + round.round.next_area_name + " starts in"));
 		if (round.hiding() || round.seeking() || round.round.next_round_epoch != null && round.finished()) role.add(clock);
 		if (!round.where().isEmpty()) role.add(visuals.body(round.where()));
 		JComponent extra = game != null && round.hider() && (round.setup() || round.hiding()) ? game.panel(visuals) : null;

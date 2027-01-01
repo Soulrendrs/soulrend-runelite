@@ -40,6 +40,14 @@ the break it shows the area of the next round. The website sends the corners (it
 The round is read every 5 seconds while playing, every 10 in the quarter of an hour after a round, else every 30.
 A game implements `HuntGame` and holds only what is special about it:
 
+While a round is shown, each read says `here=1` or `here=0`: whether the player is in its world and area. Nothing more precise
+is sent. The website answers per hider "online", "logged out" or "not in the right place".
+A new request needs its route in `BingoApiClient.productionRequestAllowed`, or the plugin refuses to send it, and a line in `BudgetPilotRouteTest`.
+`HuntSpot` and `HuntSpotCamera` make the picture of a hiding spot for games whose website class has `spot_screenshots`
+(Hide & Seek; not Prop Hunt, where it would show the prop). It is taken only on a button press, leaves out interface and other
+players, and is sent only after the hider saw it and agreed. The website cuts out the part that seekers may see.
+Extra guesses for a find (`find_bonus_guesses`) are counted by the website; the plugin only tells the seeker.
+
 - `HideSeekGame`: a "Found" option on a hider you stand next to.
 - `PropHuntGame`: draws hiders as objects (`PropDisguises`, `PropCatalog`), turns right-clicks into guesses and shows the prop picker
   (its pictures in `resources/com/soulrend/props/` are the website's `static/art/props/`).
