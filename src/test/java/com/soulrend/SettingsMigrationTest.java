@@ -172,6 +172,29 @@ public class SettingsMigrationTest
 		assertEquals("queued screenshots survive a restart", marker, plugin.cfgGet(EvidenceConsent.KEY));
 	}
 
+	@Test
+	public void aProfileWithoutAConnectionTakesTheOneOfThisComputer() throws Exception
+	{
+		var folder = Files.createTempDirectory("soulrend-connection-test-").toRealPath();
+		var constructor = net.runelite.client.util.Filepath.class.getDeclaredConstructor(java.nio.file.Path.class, java.nio.file.Path.class);
+		constructor.setAccessible(true);
+		var root = constructor.newInstance(folder, folder);
+		try
+		{
+			for (String saved : new String[]{GROUP + ".playerToken=tok\n", "", GROUP + ".playerToken=\n"})
+			{
+				SoulrendPlugin plugin = plugin(saved);
+				plugin.savedConnection.setDirectory(root);
+				plugin.shareConnection();
+				assertEquals("tok", plugin.cfgGet("playerToken"));
+			}
+		}
+		finally
+		{
+			root.deleteRecursively();
+		}
+	}
+
 	/** A real config store over a temporary file; the player's own RuneLite profile is never opened. */
 	private SoulrendPlugin plugin(String saved) throws Exception
 	{

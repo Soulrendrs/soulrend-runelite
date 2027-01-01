@@ -144,6 +144,7 @@ public class SoulrendPlugin extends Plugin {
 	final NpcKillEvidenceSignals npcKillEvidenceSignals = new NpcKillEvidenceSignals();
 	final NpcItemEvidenceSignals npcItemEvidenceSignals = new NpcItemEvidenceSignals();
 	final InstallationIdentity installationIdentity = new InstallationIdentity();
+	final SavedConnection savedConnection = new SavedConnection();
 
 	@Inject
 	Gson gson;
@@ -472,6 +473,8 @@ public class SoulrendPlugin extends Plugin {
 			var pluginDir = getPluginDirectory();
 			installationIdentity.setDirectory(pluginDir.join("identity"));
 			apiClient.setInstallationIdentity(installationIdentity);
+			savedConnection.setDirectory(pluginDir.join("connection"));
+			apiClient.savedConnection = savedConnection;
 			pendingSubmissionStore.setRoot(pluginDir);
 		} catch (IOException | RuntimeException e) {
 			log.warn("No plugin directory", e);
@@ -511,6 +514,7 @@ public class SoulrendPlugin extends Plugin {
 		pushSocket = new PushSocket(apiClient, executor, gson, this::onPush);
 		migrateSettings();
 		configureApiClient();
+		submit(this::shareConnection);
 		optedOutAccounts = AccountOptOut.parse(cfgGet(CFG_OPTED_OUT_ACCOUNTS));
 		// Undecided until the first stamp (see the logout reset): closed if anything is opted out.
 		apiClient.setAccountPaused(!optedOutAccounts.isEmpty());
@@ -833,6 +837,7 @@ public class SoulrendPlugin extends Plugin {
         if ("playerToken".equals(key) && !Objects.equals(event.getOldValue(), event.getNewValue())) {
             String oldSession = DiskFiles.fingerprint(event.getOldValue());
             submit(() -> pendingSubmissionStore.discardUnauthorized(oldSession, null));
+            submit(this::shareConnection);
         }
         if (EvidenceConsent.KEY.equals(key)) {
             String session = DiskFiles.fingerprint(config.playerToken());
@@ -1837,6 +1842,13 @@ public class SoulrendPlugin extends Plugin {
 		String token = cfgGet("playerToken");
 		if (token == null || token.isBlank() || EvidenceConsent.reviewed(token, cfgGet(EvidenceConsent.KEY))) return;
 		cfgSet(EvidenceConsent.KEY, EvidenceConsent.freshMarker(token));
+	}
+
+	/** One connection for every RuneLite profile on this computer: save this profile's, or take the saved one. */
+	void shareConnection() {
+		String token = savedConnection.sync(cfgGet("playerToken"));
+		String current = cfgGet("playerToken");
+		if (token != null && (current == null || current.isBlank())) cfgSet("playerToken", token);
 	}
 
 	void configureApiClient() {

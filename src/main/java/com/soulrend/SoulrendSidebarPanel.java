@@ -236,7 +236,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 	void reconnect() {
 		connectedWebsiteUser = null;
 		connectedDeviceName = null;
-		setToken("");
+		endConnection();
 		refresh();
 		startSignIn();
 	}
@@ -299,7 +299,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				if (probe != null && !probe.authorized) {
 					connectedWebsiteUser = null;
 					connectedDeviceName = null;
-					setToken("");
+					endConnection();
 					signInNote = "Your connection has ended. Connect again to go on.";
 					refreshLobby();
 				} else if (probe != null && probe.identity != null &&
@@ -361,6 +361,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				if (result.outcome == DeviceSignIn.Outcome.SIGNED_IN) {
 					// Storing the token fires the plugin's onConfigChanged → client reconfigure,
 					// identity stamp + greet, and a sidebar refresh.
+					api.savedConnection.started(result.token);
 					setToken(result.token);
 
 					// Read it straight back. A signed-in-but-empty config is the one failure mode a
@@ -392,6 +393,12 @@ public class SoulrendSidebarPanel extends PluginPanel {
 				refreshLobby();
 				refresh();
 			}));
+	}
+
+	/** Forget this connection in every RuneLite profile, not only in this one. */
+	private void endConnection() {
+		if (api != null) api.savedConnection.ended(api.playerToken);
+		setToken("");
 	}
 
 	void setToken(String token) {
@@ -427,7 +434,7 @@ public class SoulrendSidebarPanel extends PluginPanel {
 		// Clearing the token fires onConfigChanged, which drops the session state (configureApiClient).
 		// The screenshot setting stays as the player left it; the marker ends with the session.
 		configManager.unsetConfiguration(SoulrendBuild.CONFIG_GROUP, EvidenceConsent.KEY);
-		setToken("");
+		endConnection();
 		signInNote = "";
 		refresh();
 	}
