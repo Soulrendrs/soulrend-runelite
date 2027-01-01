@@ -86,6 +86,7 @@ public class SoulrendPlugin extends Plugin {
 	volatile HuntClient hunts;
 	private HuntOverlay huntOverlay;
 	private HuntMomentOverlay huntMoments;
+	private List<HuntAreaOverlay> huntAreas = List.of();
 	/** The team boards as drawn inside the game. */
 	final TeamScreen teamScreen = new TeamScreen();
 	private final FightQuiet fight = new FightQuiet();
@@ -964,6 +965,8 @@ public class SoulrendPlugin extends Plugin {
 		overlayManager.add(huntOverlay);
 		huntMoments = new HuntMomentOverlay(client, this::huntNews);
 		overlayManager.add(huntMoments);
+		huntAreas = List.of(new HuntAreaOverlay(this.client, client::round, false), new HuntAreaOverlay(this.client, client::round, true));
+		huntAreas.forEach(overlayManager::add);
 		hooks.registerRenderableDrawListener(huntDraw);
 		hunts = client;
 	}
@@ -1004,6 +1007,7 @@ public class SoulrendPlugin extends Plugin {
 		hooks.unregisterRenderableDrawListener(huntDraw);
 		overlayManager.remove(huntOverlay);
 		overlayManager.remove(huntMoments);
+		huntAreas.forEach(overlayManager::remove);
 		clientThread.invokeLater(current::end);
 	}
 

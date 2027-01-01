@@ -369,3 +369,13 @@ RuneLite keeps plugin settings per profile and can pick another profile for anot
 - The connection is also saved in the plugin's own directory (`connection/token`, `SavedConnection`). A profile without a connection takes that one; a profile with its own keeps it.
 - Signing out, or a connection the website ended, also removes the saved copy. Connecting again replaces it.
 - The file is plain text, like the copy in RuneLite's own profile files, and is only read and written by this plugin. Unlike a synced profile it never leaves the computer. It is sent to our website only, as before.
+
+## Border of a hunt's area (1 January 2027)
+
+`HuntAreaOverlay` draws the edge of the area of a Hide & Seek or Prop Hunt round in the world and on the minimap. Checked against Jagex's
+third-party client guidelines and RuneLite's list of rejected features:
+
+- It shows a rule of our own event in a town. Jagex's ban on showing where to stand is about boss fights; the ready-made areas hold none.
+- It draws on top, like RuneLite's ground markers. No game object, menu, click or interface changes, and nothing stops a player from walking out.
+- It reads only the player's own position, on their own computer. Nothing about it, or about other players, is sent or drawn.
+- The website's ready-made areas lie outside the Wilderness (a website test checks that). Inside an instance, such as a house, nothing is drawn.
