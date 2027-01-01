@@ -18,12 +18,17 @@ REQUIRED = {
     *(PACKAGE + "events/" + name + ".png" for name in ("classic_bingo", "lower_the_better", "hide_seek", "prop_hunt")),
     # The website's own pictures of the props in PropCatalog.
     *(PACKAGE + "props/" + name + ".png" for name in (
-        "anvil", "barrel", "bookcase", "boxes", "bucket", "cabbage",
-        "candles", "cauldron", "chair", "chest", "crate", "dead_bush",
-        "flowers", "gravestone", "hay_bale", "log_pile", "mushrooms", "plant",
-        "potted_plant", "rock", "sack", "sacks", "signpost", "skeleton",
-        "spinning_wheel", "statue", "stool", "sunflower", "table", "torch",
-        "tree_stump", "urn",)),
+        "anchor", "anvil", "apple_basket", "armour", "barrel", "basket", "beehive", "bell", "bench",
+        "bird_bath", "bookcase", "boulder", "boxes", "broom", "bucket", "bullrushes", "chopping_block", "cabbage",
+        "cactus", "cactus_cluster", "candles", "cart", "cauldron", "chair", "chest", "clay_pot", "crate",
+        "crates", "dairy_churn", "daisies", "dead_bush", "dead_tree", "drawers", "evergreen", "fern",
+        "fish_barrel", "flowers", "fountain", "fungus", "globe", "grave_marker", "gravestone", "hat_stand",
+        "hay_bale", "hollow_log", "log_pile", "mannequin", "market_stall", "mushrooms", "plant",
+        "potted_fern", "potted_flower", "potted_plant", "rock", "rocking_chair", "sack", "sacks", "scarecrow",
+        "signpost", "skeleton", "stone_bench", "spinning_wheel", "stacked_barrels", "statue", "stepladder",
+        "stool", "sunflower", "table", "tall_mushroom", "thistle", "torch", "training_dummy", "tree",
+        "tree_stump", "tulips", "urn", "vine_pot", "wardrobe", "well", "wheelbarrow",
+    )),
     *(PACKAGE + "sounds/" + name for name in (
         "soulrend-teammate-progress.wav", "soulrend-personal-progress.wav",
         "soulrend-bingo-complete.wav", "soulrend-team-bingo-complete.wav",
