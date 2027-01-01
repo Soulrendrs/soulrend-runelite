@@ -237,6 +237,7 @@ public class BingoApiClient {
 
 	/** Installation metadata is a correlation hint, never a secret or authentication credential. */
 	volatile InstallationIdentity installationIdentity;
+	volatile SavedConnection savedConnection = new SavedConnection();
 
 	void setInstallationIdentity(InstallationIdentity identity) {
 		installationIdentity = identity;
