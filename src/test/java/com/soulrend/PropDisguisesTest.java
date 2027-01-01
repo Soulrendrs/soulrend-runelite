@@ -174,9 +174,13 @@ public class PropDisguisesTest {
     }
 
     @Test public void catalogIsFixedAndComplete() {
-        assertEquals(32, PropCatalog.ALL.size());
-        assertEquals(32, new HashSet<>(Arrays.asList(PropCatalog.ALL.stream().map(p -> p.key).toArray())).size());
-        for (var prop : PropCatalog.ALL) assertEquals(prop.key, prop.find.length, prop.replace.length);
+        assertEquals(80, PropCatalog.ALL.size());
+        assertEquals(80, new HashSet<>(Arrays.asList(PropCatalog.ALL.stream().map(p -> p.key).toArray())).size());
+        for (var prop : PropCatalog.ALL) {
+            assertEquals(prop.key, prop.find.length, prop.replace.length);
+            assertNotNull(prop.key, prop.picture());
+            assertTrue(prop.key, PropCatalog.GROUPS.containsKey(prop.group));
+        }
         assertNull(PropCatalog.find("1565"));
         assertNull(PropCatalog.find(null));
     }

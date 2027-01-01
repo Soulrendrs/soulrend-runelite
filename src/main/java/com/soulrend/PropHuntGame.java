@@ -163,27 +163,33 @@ final class PropHuntGame implements HuntGame {
 			send.run();
 		}));
 		rows.add(Box.createVerticalStrut(6));
-		var grid = new JPanel(new GridLayout(0, 4, 3, 3)) {
-			@Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
-		};
-		grid.setOpaque(false);
-		grid.setAlignmentX(JComponent.LEFT_ALIGNMENT);
 		var buttons = new HashMap<PropCatalog.Prop, JButton>();
-		for (PropCatalog.Prop prop : PropCatalog.ALL) {
-			JButton button = visuals.iconButton(small(prop.picture(), 30), prop.name, () -> {
-				if (buttons.containsKey(chosen[0])) buttons.get(chosen[0]).setSelected(false);
-				chosen[0] = prop;
-				buttons.get(prop).setSelected(true);
-				show.run();
-				send.run();
-			});
-			button.setMargin(new java.awt.Insets(0, 0, 0, 0));
-			button.setPreferredSize(new Dimension(30, 40));
-			button.setSelected(prop == chosen[0]);
-			buttons.put(prop, button);
-			grid.add(button);
+		for (var group : PropCatalog.GROUPS.entrySet()) {
+			rows.add(visuals.heading(group.getValue()));
+			rows.add(Box.createVerticalStrut(3));
+			var grid = new JPanel(new GridLayout(0, 4, 3, 3)) {
+				@Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+			};
+			grid.setOpaque(false);
+			grid.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+			for (PropCatalog.Prop prop : PropCatalog.ALL) {
+				if (!prop.group.equals(group.getKey())) continue;
+				JButton button = visuals.iconButton(small(prop.picture(), 30), prop.name, () -> {
+					if (buttons.containsKey(chosen[0])) buttons.get(chosen[0]).setSelected(false);
+					chosen[0] = prop;
+					buttons.get(prop).setSelected(true);
+					show.run();
+					send.run();
+				});
+				button.setMargin(new java.awt.Insets(0, 0, 0, 0));
+				button.setPreferredSize(new Dimension(30, 40));
+				button.setSelected(prop == chosen[0]);
+				buttons.put(prop, button);
+				grid.add(button);
+			}
+			rows.add(grid);
+			rows.add(Box.createVerticalStrut(6));
 		}
-		rows.add(grid);
 		return rows;
 	}
 
