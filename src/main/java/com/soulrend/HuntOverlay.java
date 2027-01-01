@@ -61,6 +61,7 @@ final class HuntOverlay extends Overlay {
 		var hint = seeks && !round.hints.isEmpty() ? round.hints.get(round.hints.size() - 1) : null;
 		String todo = toDo(round);
 		String line = !warning.isEmpty() ? warning : empty ? "Out of guesses" : seeks && round.waiting() ? "Your find is being checked"
+			: seeks && round.nobodyOnline() ? "The hiders are logged out right now"
 			: hint != null ? (hint.about == null || hint.about.isEmpty() ? "" : hint.about + ": ") + hint.text
 			: !todo.isEmpty() ? todo : round.where().isEmpty() ? "Round " + round.round.number : round.where();
 		Color accent = !warning.isEmpty() || empty ? BingoCompletionCard.RED
@@ -70,8 +71,7 @@ final class HuntOverlay extends Overlay {
 			accent == BingoCompletionCard.RED ? accent : hint != null && line.endsWith(hint.text) ? BingoCompletionCard.PARCHMENT : BingoCompletionCard.EVIDENCE);
 		card.row(HuntPanel.phase(round), left < 0 ? "" : HuntPanel.clock(left),
 			left >= 0 && left <= 10 ? BingoCompletionCard.RED : accent == BingoCompletionCard.RED ? BingoCompletionCard.PARCHMENT : accent, true);
-		if (round.seeking()) card.row("Hiders left", String.valueOf(round.players.stream()
-			.filter(player -> "hider".equals(player.role) && !player.found).count()), BingoCompletionCard.PARCHMENT, false);
+		if (round.seeking()) card.row("Hiders left", String.valueOf(round.hidden().count()), BingoCompletionCard.PARCHMENT, false);
 		if (seeks && guesses >= 0) card.row("Guesses left", String.valueOf(guesses),
 			guesses == 0 ? BingoCompletionCard.RED : BingoCompletionCard.PARCHMENT, false);
 		return card;

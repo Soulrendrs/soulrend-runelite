@@ -10,7 +10,8 @@ public class BudgetPilotRouteTest {
         String site = BingoApiClient.site(), pilots = "/api/runelite/v1/lower-the-better/pilots/", hunts = "/api/runelite/v1/hunts/";
         for (String path : new String[]{pilots + "12/capture", pilots + "discover", "/api/runelite/v1/lower-the-better/attempts/71/killcam",
                 "/api/runelite/v1/events/4/captures/0f0e0d0c-1111-4222-8333-444455556666/killcam",
-                hunts + "rounds/3/find", hunts + "rounds/3/state", hunts + "rounds/3/guesses"}) {
+                hunts + "rounds/3/find", hunts + "rounds/3/state", hunts + "rounds/3/guesses",
+                hunts + "rounds/3/ready", hunts + "rounds/3/spot"}) {
             assertTrue(path, allowed(site + path, "POST"));
             assertFalse(path, allowed(site + path, "GET"));
             assertFalse(path, allowed(site + path + "?character=test", "POST"));
@@ -19,6 +20,9 @@ public class BudgetPilotRouteTest {
         assertTrue(allowed(site + pilots + "12/capture?filming=1", "POST"));
         assertFalse(allowed(site + pilots + "discover?filming=1", "POST"));
         assertTrue(allowed(site + hunts + "current?character=test&known=a", "GET"));
+        assertTrue(allowed(site + hunts + "current?character=test&here=1", "GET"));
+        assertTrue(allowed(site + hunts + "rounds/3/pictures/4?character=test", "GET"));
+        assertFalse(allowed(site + hunts + "rounds/3/pictures/4?character=test&step=5", "GET"));
         assertFalse(allowed(site + hunts + "current?position=1", "GET"));
         assertFalse(allowed(site + pilots + "0/capture", "POST"));
         assertFalse(allowed(site + hunts + "rounds/3/positions", "POST"));
