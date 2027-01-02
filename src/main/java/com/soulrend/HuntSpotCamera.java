@@ -1,5 +1,6 @@
 package com.soulrend;
 
+import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
@@ -18,7 +19,8 @@ import net.runelite.api.widgets.Widget;
 
 /**
  * Takes the picture of a hider's own spot, only after they press the button. It is a square around their character
- * without chat, minimap and side panel, and other players are left out of that one frame.
+ * without chat, minimap and side panel. Players and the border are left out of that one frame: seekers start with the
+ * very middle, and a cape says nothing about the place.
  */
 final class HuntSpotCamera implements HuntSpot.Camera {
 	static final int SIZE = 480;
@@ -30,8 +32,8 @@ final class HuntSpotCamera implements HuntSpot.Camera {
 	private final Client client;
 	private final Consumer<Runnable> clientThread;
 	private final Consumer<Consumer<BufferedImage>> frames;
-	/** Until when other players are not drawn. Client thread. */
-	private long aloneUntil;
+	/** Until when no player is drawn. Client thread. */
+	private long emptyUntil;
 
 	HuntSpotCamera(Client client, Consumer<Runnable> clientThread, Consumer<Consumer<BufferedImage>> frames) {
 		this.client = client;
@@ -40,9 +42,13 @@ final class HuntSpotCamera implements HuntSpot.Camera {
 	}
 
 	boolean draw(Renderable renderable) {
-		if (aloneUntil == 0) return true;
-		if (System.nanoTime() - aloneUntil > 0) aloneUntil = 0;
-		return aloneUntil == 0 || !(renderable instanceof Player) || renderable == client.getLocalPlayer();
+		return !(renderable instanceof Player) || !busy();
+	}
+
+	/** A picture is being taken right now. */
+	boolean busy() {
+		if (emptyUntil != 0 && System.nanoTime() - emptyUntil > 0) emptyUntil = 0;
+		return emptyUntil != 0;
 	}
 
 	@Override public void take(BiConsumer<BufferedImage, String> done) {
@@ -53,13 +59,17 @@ final class HuntSpotCamera implements HuntSpot.Camera {
 				done.accept(null, MOVE_CAMERA);
 				return;
 			}
-			aloneUntil = System.nanoTime() + FRAME_NANOS;
-			frames.accept(image -> {
-				BufferedImage cut = cut(image, square, size.width, size.height);
-				clientThread.accept(() -> {
-					aloneUntil = 0;
-					done.accept(cut, "");
-				});
+			photograph(square, size, done);
+		});
+	}
+
+	void photograph(Rectangle square, Dimension size, BiConsumer<BufferedImage, String> done) {
+		emptyUntil = System.nanoTime() + FRAME_NANOS;
+		frames.accept(image -> {
+			BufferedImage cut = cut(image, square, size.width, size.height);
+			clientThread.accept(() -> {
+				emptyUntil = 0;
+				done.accept(cut, "");
 			});
 		});
 	}

@@ -33,7 +33,7 @@ These run in rounds that staff start, for players who signed up on the website. 
 - **Hide & Seek:** a seeker within two tiles of a hider gets a **Found** option on that player's menu. The option only exists in RuneLite and does nothing in the game.
 - **Prop Hunt:** hiders are drawn as an object from a fixed list, only for the players in that round. A seeker's right-click on the world counts as a guess. The plugin only reads the menu. It never adds, moves or removes an option there. Disguises switch off in the Wilderness and on PvP worlds, and end with the round. Names and tile marks that other plugins draw on players stay visible, because a plugin may not change those. Seekers with RuneLite's Player Indicators on are asked to turn it off for the round.
 
-- **Picture of your spot** (Hide & Seek only, optional): a hider can press **Take a picture** in the side panel. It shows the area around your own character without chat, minimap, side panel or other players. You see it first, and seekers only get it after you press **Show it to the seekers**. They start with a tiny part that slowly zooms out.
+- **Picture of your spot** (Hide & Seek only, optional): a hider can press **Take a picture** in the side panel. It shows the place where you stand, without any player (also not you), chat, minimap or side panel. You see it first, and seekers only get it after you press **Show it to the seekers**. They start with a tiny part that slowly zooms out.
 
 The plugin sends who you found, how many wrong guesses you made, the disguise you chose, the picture you agreed to, and while a round is on whether you are in its world and area: yes or no. So seekers don't look for someone who is logged out. It never sends your position or anyone else's.
 

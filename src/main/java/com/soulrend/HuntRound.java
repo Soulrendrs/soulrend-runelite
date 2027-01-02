@@ -29,6 +29,8 @@ final class HuntRound {
 		Long hiding_ends_epoch, seeking_ends_epoch;
 		/** The round ended because no seeker had a guess left. False on an older website. */
 		boolean no_guesses;
+		/** The results are out and this was the last round. False on an older website. */
+		boolean event_over;
 		/** Where the next round is played, known during the break. Null on an older website. */
 		String next_area_name;
 		Area next_area;
@@ -61,6 +63,8 @@ final class HuntRound {
 		Integer guesses_left;
 		/** What this round is worth to this player, and their place in it. Null on an older website. */
 		Integer points, place;
+		/** All rounds together, once this one is over. Null before that and on an older website. */
+		Integer event_points, event_place;
 		/** This hider said they are in their spot. Null on an older website, which doesn't know the button. */
 		Boolean ready;
 		/** Whether hiders can show seekers a picture of their spot in this game, and whether this one does. */
@@ -192,6 +196,12 @@ final class HuntRound {
 			: Math.max(0, round.next_round_epoch - server_time_epoch - (now - receivedAt) / 1000);
 	}
 
+	/** Where this player stands in the whole event, or "". After one round that is the same as the round itself. */
+	String standing() {
+		return me == null || me.event_points == null || me.event_place == null || me.event_points <= 0 ? ""
+			: "#" + me.event_place + " in the event with " + (me.event_points == 1 ? "1 point" : me.event_points + " points");
+	}
+
 	/** This hider can still say that they are in their spot. */
 	boolean mayGetReady() { return hider() && hiding() && Boolean.FALSE.equals(me.ready); }
 
@@ -202,7 +212,7 @@ final class HuntRound {
 		// Before the seeking starts, only hiders have to be there: seekers wait in their house.
 		if (round.area != null && position != null && (hider() || seeking()) && !round.area.contains(position))
 			return round.area_name == null || round.area_name.isEmpty() ? "You are outside the area"
-				: (seeking() ? "Go back to " : "Go to ") + round.area_name;
+				: "Go to " + round.area_name;
 		return "";
 	}
 }

@@ -969,7 +969,8 @@ public class SoulrendPlugin extends Plugin {
 		overlayManager.add(huntOverlay);
 		huntMoments = new HuntMomentOverlay(client, this::huntNews);
 		overlayManager.add(huntMoments);
-		huntAreas = List.of(new HuntAreaOverlay(this.client, client::round, false), new HuntAreaOverlay(this.client, client::round, true));
+		HuntSpotCamera camera = huntCamera;
+		huntAreas = List.of(new HuntAreaOverlay(this.client, () -> camera.busy() ? null : client.round(), false), new HuntAreaOverlay(this.client, client::round, true));
 		huntAreas.forEach(overlayManager::add);
 		hooks.registerRenderableDrawListener(huntDraw);
 		hunts = client;

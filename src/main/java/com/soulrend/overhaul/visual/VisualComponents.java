@@ -80,6 +80,8 @@ public final class VisualComponents {
     }
 
     public JTextArea body(String value) { return text(value, fonts.regular, theme.text); }
+    /** A full sentence with the colour of its state. It wraps and is as large as other text; status() is a small tag. */
+    public JTextArea body(String value, State state) { return text(value, fonts.regular, stateColor(state)); }
     private JTextArea text(String value, Font font, Color color) {
         JTextArea text = new JTextArea(value) {
             @Override public Dimension getPreferredSize() {

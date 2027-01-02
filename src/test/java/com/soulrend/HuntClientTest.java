@@ -296,7 +296,7 @@ public class HuntClientTest {
 		HuntRound round = HuntRound.parse(new Gson(), view("hide_seek", 7, "seeking", 0), now);
 		assertEquals("", round.placeWarning(420, HERE));
 		assertEquals("Go to world 420", round.placeWarning(301, HERE));
-		assertEquals("Go back to Varrock", round.placeWarning(420, new WorldPoint(3000, 3424, 0)));
+		assertEquals("Go to Varrock", round.placeWarning(420, new WorldPoint(3000, 3424, 0)));
 		HuntRound waiting = HuntRound.parse(new Gson(), view("hide_seek", 7, "hiding", 0), now);
 		assertEquals("a seeker waits at home", "", waiting.placeWarning(420, new WorldPoint(3000, 3424, 0)));
 		waiting.me.role = "hider";

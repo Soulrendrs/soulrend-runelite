@@ -13,7 +13,9 @@ final class HuntNews {
 		/** A find that staff check first, and one they did not accept. */
 		FIND_WAITS("HINT"), FIND_REFUSED("WRONG_GUESS"),
 		/** A hider who stayed away too long, and a picture of a hiding spot. */
-		HIDER_LEFT("HINT"), PICTURE("HINT");
+		HIDER_LEFT("HINT"), PICTURE("HINT"),
+		/** The results are out. */
+		EVENT_OVER("BINGO_END");
 
 		/** The sound of the same name, or that of a moment that feels the same. */
 		final BannerSoundService.BingoCue cue;
@@ -53,7 +55,7 @@ final class HuntNews {
 		switch (kind) {
 			case COUNTDOWN_TICK: return "3".equals(title) ? "3 seconds left. " + line + "." : null;
 			case ROUND_START: return ("Go!".equals(title) ? "The round has started." : title) + " " + line + ".";
-			case LAST_HIDER: return title + " " + line + ". Only the last hider remains.";
+			case LAST_HIDER: return title + " " + line.replace("1 hider left", "only 1 hider left") + ".";
 			default: return line.isEmpty() ? title : title + " " + line + (line.endsWith(".") || line.endsWith("!") || line.endsWith("?") ? "" : ".");
 		}
 	}
@@ -122,6 +124,7 @@ final class HuntNews {
 		}
 		if (now.finished()) {
 			if (!before.finished()) news.add(over(now, left));
+			if (now.round.event_over && !before.round.event_over) news.add(eventOver(now));
 			return news;
 		}
 		String remaining = left(left);
@@ -175,11 +178,21 @@ final class HuntNews {
 			: new HuntNews(Kind.ROUND_START, round.round.id, "Go!", "Find them all");
 	}
 
+	private static HuntNews eventOver(HuntRound round) {
+		boolean played = !round.standing().isEmpty(), won = played && round.me.event_place == 1;
+		String place = won ? "You won" : "You finished #" + (played ? round.me.event_place : ""), points = !played ? "" : round.me.event_points == 1 ? "1 point" : round.me.event_points + " points";
+		var news = new HuntNews(Kind.EVENT_OVER, round.round.id, "The event is over!", played ? place + " with " + points : "See the results on the event page")
+			.popup(played ? place : "Thanks for playing", "See the results on the event page");
+		if (played) news.badge(BingoBannerQueue.Badge.Kind.POINTS, points);
+		return news;
+	}
+
 	private static HuntNews over(HuntRound round, int left) {
 		String line = left == 0 ? "Everyone was found" : left == 1 ? "1 hider was never found" : left + " hiders were never found";
 		var news = new HuntNews(Kind.ROUND_OVER, round.round.id, "Round over!",
 			(round.round.no_guesses ? "All guesses are used. " : "") + line)
 			.popup(round.round.no_guesses ? "All guesses are used" : line, round.round.no_guesses ? line : "");
+		if (!round.standing().isEmpty()) news.badge(BingoBannerQueue.Badge.Kind.MISSION, "#" + round.me.event_place + " in the event");
 		if (round.me != null && round.me.points != null && round.me.points > 0) {
 			news.badge(BingoBannerQueue.Badge.Kind.POINTS, round.me.points == 1 ? "1 point" : round.me.points + " points");
 			if (round.me.place != null && round.me.place == 1)

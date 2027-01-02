@@ -33,8 +33,10 @@ that staff check, round over). Each piece of news gives its chat line and its po
 the clock large: 3-2-1, then "Go!" for seekers and "Stay put!" for hiders, who may not move. The role is told when
 the hiding starts, not while staff prepare a round, and takes the place of the "event has started" popup.
 The words for the clock depend on the role (`HuntPanel.phase`), and a seeker is told to wait in their house
-while the others hide. "I'm ready" in the side panel (`HuntClient.pressReady`) starts the seeking early; between
-automatic rounds the box counts down to the next one. All of it works for every game.
+while the others hide. "I'm ready" in the side panel (`HuntClient.pressReady`) starts the seeking early, after a
+ten-second countdown the website sets once every hider is ready; between
+automatic rounds the box counts down to the next one. When the results are out (`event_over`), a popup
+says how the player finished. All of it works for every game.
 `HuntAreaOverlay` draws the border of the round's area in the world and on the minimap: gold, and red from three tiles before the edge. During
 the break it shows the area of the next round. The website sends the corners (its `hunts/areas.py`); without corners nothing is drawn.
 The round is read every 5 seconds while playing, every 10 in the quarter of an hour after a round, else every 30.
@@ -44,8 +46,8 @@ While a round is shown, each read says `here=1` or `here=0`: whether the player 
 is sent. The website answers per hider "online", "logged out" or "not in the right place".
 A new request needs its route in `BingoApiClient.productionRequestAllowed`, or the plugin refuses to send it, and a line in `BudgetPilotRouteTest`.
 `HuntSpot` and `HuntSpotCamera` make the picture of a hiding spot for games whose website class has `spot_screenshots`
-(Hide & Seek; not Prop Hunt, where it would show the prop). It is taken only on a button press, leaves out interface and other
-players, and is sent only after the hider saw it and agreed. The website cuts out the part that seekers may see.
+(Hide & Seek; not Prop Hunt, where it would show the prop). It is taken only on a button press, leaves out the interface, the
+border and every player (the seekers' first view is the very middle, and that should be the place, not a cape), and is sent only after the hider saw it and agreed. The website cuts out the part that seekers may see.
 Extra guesses for a find (`find_bonus_guesses`) are counted by the website; the plugin only tells the seeker.
 
 - `HideSeekGame`: a "Found" option on a hider you stand next to.

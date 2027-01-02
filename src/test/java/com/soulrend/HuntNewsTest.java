@@ -79,8 +79,25 @@ public class HuntNewsTest {
 		assertTrue(only(found, over).card(EventType.HIDE_SEEK).badges.isEmpty());
 		over.me.points = 5;
 		over.me.place = 1;
-		assertEquals(List.of("5 points", "Best of this round"), only(found, over).card(EventType.HIDE_SEEK).badges.stream()
+		over.me.event_points = 12;
+		over.me.event_place = 2;
+		assertEquals("#2 in the event with 12 points", over.standing());
+		assertEquals(List.of("#2 in the event", "5 points", "Best of this round"), only(found, over).card(EventType.HIDE_SEEK).badges.stream()
 			.map(badge -> badge.text).collect(java.util.stream.Collectors.toList()));
+	}
+
+	@Test public void theEndOfTheEventSaysHowYouDid() throws Exception {
+		String[] players = {"1,seeker,false", "2,hider,true"};
+		var before = round("finished", 1, players);
+		var now = round("finished", 1, players);
+		now.round.event_over = true;
+		assertEquals("The event is over! See the results on the event page.", only(before, now).chat());
+		now.me.event_points = 14;
+		now.me.event_place = 2;
+		assertEquals("The event is over! You finished #2 with 14 points.", only(before, now).chat());
+		now.me.event_place = 1;
+		assertEquals("You won", only(before, now).card(EventType.HIDE_SEEK).objective);
+		assertTrue("told once", HuntNews.between(now, now).isEmpty());
 	}
 
 	@Test public void aNewHintIsToldToWhoSeeks() throws Exception {
@@ -145,7 +162,7 @@ public class HuntNewsTest {
 	@Test public void theChatboxSaysWhatEachSoundMeans() throws Exception {
 		var start = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false");
 		var one = round("seeking", 1, "1,seeker,false", "2,hider,true", "3,hider,false");
-		assertEquals("Found! P2, 1 hider left. Only the last hider remains.", only(start, one).chat());
+		assertEquals("Found! P2, only 1 hider left.", only(start, one).chat());
 		assertEquals("Round over! 1 hider was never found.",
 			only(one, round("finished", 1, "1,seeker,false", "2,hider,true", "3,hider,false")).chat());
 		assertEquals("The round has started. Find them all.",
