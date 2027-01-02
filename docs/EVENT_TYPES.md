@@ -38,7 +38,7 @@ ten-second countdown the website sets once every hider is ready; between
 automatic rounds the box counts down to the next one. When the results are out (`event_over`), a popup
 says how the player finished. All of it works for every game.
 `HuntAreaOverlay` draws the border of the round's area in the world and on the minimap: gold, and red from three tiles before the edge. During
-the break it shows the area of the next round. The website sends the corners (its `hunts/areas.py`); without corners nothing is drawn.
+the break it shows the area of the next round. The website sends the corners (its `hunts/areas.py`); without corners nothing is drawn. A region that is no rectangle has `parts`, boxes that overlap; the border runs around all of them.
 The round is read every 5 seconds while playing, every 10 in the quarter of an hour after a round, else every 30.
 A game implements `HuntGame` and holds only what is special about it:
 

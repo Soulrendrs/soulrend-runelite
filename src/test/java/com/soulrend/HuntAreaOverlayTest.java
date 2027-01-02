@@ -91,6 +91,22 @@ public class HuntAreaOverlayTest {
 		assertNotNull(drawn(paint(client(3210, 3436, false), round("finished", "null", AREA))));
 	}
 
+	@Test public void aRegionOfTwoBoxesHasNoBorderWhereTheyOverlap() throws Exception {
+		// The square, and a second box that goes on to the north.
+		String region = "{\"min_x\":3196,\"min_y\":3407,\"max_x\":3225,\"max_y\":3500,\"parts\":[" + AREA
+			+ ",{\"min_x\":3196,\"min_y\":3430,\"max_x\":3225,\"max_y\":3500}]}";
+		var round = round("seeking", region, "null");
+		var area = round.round.area;
+		assertEquals(7, area.inside(3210, 3437));
+		assertTrue(area.contains(new WorldPoint(3210, 3480, 0)));
+		assertFalse(area.contains(new WorldPoint(3190, 3437, 0)));
+		// The north side of the square is drawn for the square alone, not for the region.
+		var client = client(3210, 3436, false);
+		var foot = Perspective.localToCanvas(client, new LocalPoint((3210 - BASE_X) * 128, (3445 - BASE_Y) * 128, WorldView.TOPLEVEL), 0);
+		assertEquals(0, paint(client, round).getRGB(foot.getX(), foot.getY()) >>> 24);
+		assertNotNull(drawn(paint(client, round)));
+	}
+
 	@Test public void distanceToTheEdge() throws Exception {
 		var area = round("seeking", AREA, "null").round.area;
 		assertEquals(0, area.inside(3196, 3420));
