@@ -31,6 +31,24 @@ public class HuntSpotCameraTest {
 		for (int at : new int[]{2, 240, 477}) assertEquals(Color.GREEN.getRGB(), cut.getRGB(at, at));
 	}
 
+	private static <T> T nothing(Class<T> type) {
+		return type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (self, method, args) -> null));
+	}
+
+	@Test public void nobodyIsInThePicture() {
+		var me = nothing(net.runelite.api.Player.class);
+		var frames = new java.util.ArrayList<java.util.function.Consumer<BufferedImage>>();
+		var camera = new HuntSpotCamera(null, Runnable::run, frames::add);
+		assertTrue(camera.draw(me));
+		camera.photograph(new Rectangle(0, 0, 200, 200), new java.awt.Dimension(200, 200), (image, problem) -> assertNotNull(image));
+		assertTrue(camera.busy());
+		assertFalse("a cape says nothing about the place", camera.draw(me));
+		assertTrue("the place itself stays", camera.draw(nothing(net.runelite.api.NPC.class)));
+		frames.get(0).accept(new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB));
+		assertFalse(camera.busy());
+		assertTrue(camera.draw(me));
+	}
+
 	@Test public void theFirstPartIsTheMiddle() {
 		assertEquals(67, HuntSpot.first(new BufferedImage(480, 480, BufferedImage.TYPE_INT_RGB)).getWidth());
 	}

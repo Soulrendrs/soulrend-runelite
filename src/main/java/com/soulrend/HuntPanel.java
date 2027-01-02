@@ -72,9 +72,11 @@ final class HuntPanel extends JPanel {
 			round.round.next_area_name == null || round.round.next_area_name.isEmpty() ? "Next round starts in"
 				: "Next round in " + round.round.next_area_name + " starts in"));
 		if (round.hiding() || round.seeking() || round.round.next_round_epoch != null && round.finished()) role.add(clock);
-		if (!round.where().isEmpty()) role.add(visuals.body(round.where()));
+		if (!round.where().isEmpty() && !round.finished()) role.add(visuals.body(round.where()));
 		JComponent extra = game != null && round.hider() && (round.setup() || round.hiding()) ? game.panel(visuals) : null;
 		String tip = extra != null || game == null || round.me == null || round.finished() || round.out() ? "" : game.tip(round.hider() && !round.me.can_seek);
+		// Their tip is about finding a spot or a disguise, and that time is over.
+		if (round.seeking() && round.hider() && !round.me.can_seek && !tip.isEmpty()) tip = "Stay in your spot.";
 		if (round.hiding() && round.me != null && !round.hider()) tip = HuntNews.WAIT;
 		if (!tip.isEmpty()) {
 			role.add(Box.createVerticalStrut(4));
@@ -84,9 +86,10 @@ final class HuntPanel extends JPanel {
 			role.add(Box.createVerticalStrut(6));
 			role.add(visuals.wideButton("I'm ready", hunts::pressReady));
 		} else if (round.hiding() && round.hider() && round.me.ready != null)
-			role.add(visuals.status("You're ready. Stay in your spot.", VisualComponents.State.SUCCESS));
+			role.add(visuals.body("You're ready. Stay in your spot.", VisualComponents.State.SUCCESS));
 		if (round.finished() && round.me != null && round.me.points != null)
-			role.add(visuals.status(round.me.points == 1 ? "You scored 1 point" : "You scored " + round.me.points + " points", VisualComponents.State.SUCCESS));
+			role.add(visuals.body(round.me.points == 1 ? "You scored 1 point" : "You scored " + round.me.points + " points", VisualComponents.State.SUCCESS));
+		if (!round.standing().isEmpty()) role.add(visuals.body("You are " + round.standing()));
 		rows.add(role);
 		for (String warning : new String[]{hunts.place(), hunts.notice()})
 			if (!warning.isEmpty()) {
@@ -111,7 +114,7 @@ final class HuntPanel extends JPanel {
 		rows.add(visuals.heading("Hiders"));
 		for (HuntRound.Player player : round.players) {
 			if (!"hider".equals(player.role)) continue;
-			rows.add(visuals.status(player.name + state(player),
+			rows.add(visuals.body(player.name + state(player),
 				player.found ? VisualComponents.State.SUCCESS : "pending".equals(player.claim) ? VisualComponents.State.WARNING
 					: VisualComponents.State.NEUTRAL));
 			var picture = player.picture == null ? null : hunts.spot.of(player.id);
@@ -154,8 +157,8 @@ final class HuntPanel extends JPanel {
 			card.add(visuals.wideButton("Don't show it", hunts::dropSpot));
 			return card;
 		}
-		card.add(round.me.shows_spot ? visuals.status("Seekers can see it. It zooms out over time.", VisualComponents.State.SUCCESS)
-			: visuals.body("Optional. Seekers see a tiny part that slowly zooms out. You see it first."));
+		card.add(round.me.shows_spot ? visuals.body("Seekers can see it. It zooms out over time.", VisualComponents.State.SUCCESS)
+			: visuals.body("Optional. Seekers see a tiny part that slowly zooms out. You are not in it, and you see it first."));
 		card.add(Box.createVerticalStrut(6));
 		card.add(visuals.wideButton(round.me.shows_spot ? "Take a new picture" : "Take a picture", hunts::takeSpot));
 		if (round.me.shows_spot) {

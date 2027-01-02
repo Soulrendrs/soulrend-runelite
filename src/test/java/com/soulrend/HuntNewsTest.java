@@ -79,7 +79,10 @@ public class HuntNewsTest {
 		assertTrue(only(found, over).card(EventType.HIDE_SEEK).badges.isEmpty());
 		over.me.points = 5;
 		over.me.place = 1;
-		assertEquals(List.of("5 points", "Best of this round"), only(found, over).card(EventType.HIDE_SEEK).badges.stream()
+		over.me.event_points = 12;
+		over.me.event_place = 2;
+		assertEquals("#2 in the event with 12 points", over.standing());
+		assertEquals(List.of("#2 in the event", "5 points", "Best of this round"), only(found, over).card(EventType.HIDE_SEEK).badges.stream()
 			.map(badge -> badge.text).collect(java.util.stream.Collectors.toList()));
 	}
 
@@ -145,7 +148,7 @@ public class HuntNewsTest {
 	@Test public void theChatboxSaysWhatEachSoundMeans() throws Exception {
 		var start = round("seeking", 1, "1,seeker,false", "2,hider,false", "3,hider,false");
 		var one = round("seeking", 1, "1,seeker,false", "2,hider,true", "3,hider,false");
-		assertEquals("Found! P2, 1 hider left. Only the last hider remains.", only(start, one).chat());
+		assertEquals("Found! P2, only 1 hider left.", only(start, one).chat());
 		assertEquals("Round over! 1 hider was never found.",
 			only(one, round("finished", 1, "1,seeker,false", "2,hider,true", "3,hider,false")).chat());
 		assertEquals("The round has started. Find them all.",

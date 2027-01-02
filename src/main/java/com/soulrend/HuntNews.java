@@ -53,7 +53,7 @@ final class HuntNews {
 		switch (kind) {
 			case COUNTDOWN_TICK: return "3".equals(title) ? "3 seconds left. " + line + "." : null;
 			case ROUND_START: return ("Go!".equals(title) ? "The round has started." : title) + " " + line + ".";
-			case LAST_HIDER: return title + " " + line + ". Only the last hider remains.";
+			case LAST_HIDER: return title + " " + line.replace("1 hider left", "only 1 hider left") + ".";
 			default: return line.isEmpty() ? title : title + " " + line + (line.endsWith(".") || line.endsWith("!") || line.endsWith("?") ? "" : ".");
 		}
 	}
@@ -180,6 +180,7 @@ final class HuntNews {
 		var news = new HuntNews(Kind.ROUND_OVER, round.round.id, "Round over!",
 			(round.round.no_guesses ? "All guesses are used. " : "") + line)
 			.popup(round.round.no_guesses ? "All guesses are used" : line, round.round.no_guesses ? line : "");
+		if (!round.standing().isEmpty()) news.badge(BingoBannerQueue.Badge.Kind.MISSION, "#" + round.me.event_place + " in the event");
 		if (round.me != null && round.me.points != null && round.me.points > 0) {
 			news.badge(BingoBannerQueue.Badge.Kind.POINTS, round.me.points == 1 ? "1 point" : round.me.points + " points");
 			if (round.me.place != null && round.me.place == 1)
