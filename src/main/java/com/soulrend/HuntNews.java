@@ -13,7 +13,9 @@ final class HuntNews {
 		/** A find that staff check first, and one they did not accept. */
 		FIND_WAITS("HINT"), FIND_REFUSED("WRONG_GUESS"),
 		/** A hider who stayed away too long, and a picture of a hiding spot. */
-		HIDER_LEFT("HINT"), PICTURE("HINT");
+		HIDER_LEFT("HINT"), PICTURE("HINT"),
+		/** The results are out. */
+		EVENT_OVER("BINGO_END");
 
 		/** The sound of the same name, or that of a moment that feels the same. */
 		final BannerSoundService.BingoCue cue;
@@ -122,6 +124,7 @@ final class HuntNews {
 		}
 		if (now.finished()) {
 			if (!before.finished()) news.add(over(now, left));
+			if (now.round.event_over && !before.round.event_over) news.add(eventOver(now));
 			return news;
 		}
 		String remaining = left(left);
@@ -173,6 +176,15 @@ final class HuntNews {
 		// "Go!" is for who may walk now. Hiders stay where they are.
 		return round.hider() ? new HuntNews(Kind.ROUND_START, round.round.id, "Stay put!", "The seekers are coming")
 			: new HuntNews(Kind.ROUND_START, round.round.id, "Go!", "Find them all");
+	}
+
+	private static HuntNews eventOver(HuntRound round) {
+		boolean played = !round.standing().isEmpty(), won = played && round.me.event_place == 1;
+		String place = won ? "You won" : "You finished #" + (played ? round.me.event_place : ""), points = !played ? "" : round.me.event_points == 1 ? "1 point" : round.me.event_points + " points";
+		var news = new HuntNews(Kind.EVENT_OVER, round.round.id, "The event is over!", played ? place + " with " + points : "See the results on the event page")
+			.popup(played ? place : "Thanks for playing", "See the results on the event page");
+		if (played) news.badge(BingoBannerQueue.Badge.Kind.POINTS, points);
+		return news;
 	}
 
 	private static HuntNews over(HuntRound round, int left) {

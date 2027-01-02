@@ -86,6 +86,20 @@ public class HuntNewsTest {
 			.map(badge -> badge.text).collect(java.util.stream.Collectors.toList()));
 	}
 
+	@Test public void theEndOfTheEventSaysHowYouDid() throws Exception {
+		String[] players = {"1,seeker,false", "2,hider,true"};
+		var before = round("finished", 1, players);
+		var now = round("finished", 1, players);
+		now.round.event_over = true;
+		assertEquals("The event is over! See the results on the event page.", only(before, now).chat());
+		now.me.event_points = 14;
+		now.me.event_place = 2;
+		assertEquals("The event is over! You finished #2 with 14 points.", only(before, now).chat());
+		now.me.event_place = 1;
+		assertEquals("You won", only(before, now).card(EventType.HIDE_SEEK).objective);
+		assertTrue("told once", HuntNews.between(now, now).isEmpty());
+	}
+
 	@Test public void aNewHintIsToldToWhoSeeks() throws Exception {
 		for (boolean seeks : new boolean[]{true, false}) {
 			var before = round("seeking", 1, "1,seeker,false", "2,hider,false");

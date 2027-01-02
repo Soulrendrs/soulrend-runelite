@@ -29,6 +29,8 @@ final class HuntRound {
 		Long hiding_ends_epoch, seeking_ends_epoch;
 		/** The round ended because no seeker had a guess left. False on an older website. */
 		boolean no_guesses;
+		/** The results are out and this was the last round. False on an older website. */
+		boolean event_over;
 		/** Where the next round is played, known during the break. Null on an older website. */
 		String next_area_name;
 		Area next_area;

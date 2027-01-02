@@ -35,7 +35,8 @@ the hiding starts, not while staff prepare a round, and takes the place of the "
 The words for the clock depend on the role (`HuntPanel.phase`), and a seeker is told to wait in their house
 while the others hide. "I'm ready" in the side panel (`HuntClient.pressReady`) starts the seeking early, after a
 ten-second countdown the website sets once every hider is ready; between
-automatic rounds the box counts down to the next one. All of it works for every game.
+automatic rounds the box counts down to the next one. When the results are out (`event_over`), a popup
+says how the player finished. All of it works for every game.
 `HuntAreaOverlay` draws the border of the round's area in the world and on the minimap: gold, and red from three tiles before the edge. During
 the break it shows the area of the next round. The website sends the corners (its `hunts/areas.py`); without corners nothing is drawn.
 The round is read every 5 seconds while playing, every 10 in the quarter of an hour after a round, else every 30.
