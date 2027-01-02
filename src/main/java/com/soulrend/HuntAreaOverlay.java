@@ -55,13 +55,17 @@ final class HuntAreaOverlay extends Overlay {
 		try {
 			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 			// The border runs along the outer edge of the last tiles that are still inside.
-			for (int i = Math.max(area.min_x, x - REACH); i <= Math.min(area.max_x, x + REACH); i++) {
-				if (Math.abs(area.min_y - y) <= REACH) side(g, view, color, i, area.min_y, i + 1, area.min_y, x, y);
-				if (Math.abs(area.max_y + 1 - y) <= REACH) side(g, view, color, i, area.max_y + 1, i + 1, area.max_y + 1, x, y);
-			}
-			for (int i = Math.max(area.min_y, y - REACH); i <= Math.min(area.max_y, y + REACH); i++) {
-				if (Math.abs(area.min_x - x) <= REACH) side(g, view, color, area.min_x, i, area.min_x, i + 1, x, y);
-				if (Math.abs(area.max_x + 1 - x) <= REACH) side(g, view, color, area.max_x + 1, i, area.max_x + 1, i + 1, x, y);
+			// Where two boxes of a region overlap there is no border: the next tile is inside too.
+			for (HuntRound.Area box : area.boxes()) {
+				int top = box.max_y + 1, right = box.max_x + 1;
+				for (int i = Math.max(box.min_x, x - REACH); i <= Math.min(box.max_x, x + REACH); i++) {
+					if (Math.abs(box.min_y - y) <= REACH && area.inside(i, box.min_y - 1) < 0) side(g, view, color, i, box.min_y, i + 1, box.min_y, x, y);
+					if (Math.abs(top - y) <= REACH && area.inside(i, top) < 0) side(g, view, color, i, top, i + 1, top, x, y);
+				}
+				for (int i = Math.max(box.min_y, y - REACH); i <= Math.min(box.max_y, y + REACH); i++) {
+					if (Math.abs(box.min_x - x) <= REACH && area.inside(box.min_x - 1, i) < 0) side(g, view, color, box.min_x, i, box.min_x, i + 1, x, y);
+					if (Math.abs(right - x) <= REACH && area.inside(right, i) < 0) side(g, view, color, right, i, right, i + 1, x, y);
+				}
 			}
 		} finally {
 			g.dispose();

@@ -43,6 +43,10 @@ final class HuntRound {
 	/** World map corners, both included. */
 	static final class Area {
 		int min_x, min_y, max_x, max_y;
+		/** The overlapping boxes of a shape that is no rectangle; the corners above are then around all of them. Or null. */
+		List<Area> parts;
+
+		List<Area> boxes() { return parts == null || parts.isEmpty() ? List.of(this) : parts; }
 
 		boolean contains(WorldPoint point) {
 			return inside(point.getX(), point.getY()) >= 0;
@@ -50,7 +54,10 @@ final class HuntRound {
 
 		/** How many tiles this tile is from the edge: 0 on the last tile inside, negative outside. */
 		int inside(int x, int y) {
-			return Math.min(Math.min(x - min_x, max_x - x), Math.min(y - min_y, max_y - y));
+			int best = Integer.MIN_VALUE;
+			for (Area box : boxes())
+				best = Math.max(best, Math.min(Math.min(x - box.min_x, box.max_x - x), Math.min(y - box.min_y, box.max_y - y)));
+			return best;
 		}
 	}
 
